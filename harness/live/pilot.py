@@ -33,6 +33,7 @@ MODE_ROUTES = {"D16": ROUTES["payment"], "R10": ROUTES["shipping"], "N12": ROUTE
 VARIANT_WORKLOADS = {"C01": ("checkout",), "C04": ("accounting",), "N12": ("shipping",), "T22": ("cart",),
                      "V24": ("shipping",), "V28": ("shipping",), "I34": ("product-catalog",),
                      "K30": ("checkout",), "K31": ("checkout", "shipping")}
+RECOVERY_OBSERVATION_TIMEOUT = 720
 
 
 def until(check, seconds):
@@ -146,7 +147,9 @@ def pilot(args):
         stage = "recovery"
         recovered = time.time()
         stages[stage] = recovered
-        confirmed = until(lambda: verifier.healthy_since(lane, recovered, time.time(), 300, mechanism), 540)
+        recovery_seconds = mechanism["verifier"]["recovery_seconds"]
+        confirmed = until(lambda: verifier.healthy_since(lane, recovered, time.time(), recovery_seconds, mechanism),
+                          RECOVERY_OBSERVATION_TIMEOUT)
         reported = samples(controls, lane, since=f"{int(time.time() - started) + 60}s")
         at_risk = [row for start, rows in reported.items() if started - 15 <= start < recovered
                    for row in rows if row["order"] and row.get("generation") == run]
