@@ -133,6 +133,16 @@ def markdown(events):
             signals = set(spec["signals"])
             slo = spec["slo"]
             observed = stages.get("pilot_observations", {}).get("windows", [])
+            if lease.get("repeat") and "warmup_started" in stages and "baseline_started" in stages:
+                warmup = [item for item in observed if stages["warmup_started"]["start"] <= item["start"]
+                          and item["end"] <= stages["baseline_started"]["start"]]
+                facts.extend(window_diagnostics(warmup, "暖機期間"))
+                if elapsed := stages.get("restore_effective"):
+                    propagating = [item for item in observed if stages["restore"]["stamp"] <= item["start"]
+                                   and item["end"] <= elapsed["confirmed_at"]]
+                    residual = sum(not signals.isdisjoint(item["signals"]) for item in propagating)
+                    if residual:
+                        facts.append(f"還原設定寫入後、生效前仍有 {residual} 個窗帶機制訊號")
             if "pilot_observations" in stages and "inject" in stages:
                 end = stages.get("restore", {}).get("stamp", float("inf"))
                 windows = [item for item in observed
