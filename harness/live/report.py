@@ -54,6 +54,11 @@ def window_diagnostics(windows, phase):
         affected = "、".join(f"`{slo}` {count} 個" for slo, count in sorted(counts.items()) if count)
         if affected:
             facts.append(f"{phase}的 {description} 分布為 {affected}")
+    for slo in ("checkout", "shipping"):
+        points = [window.get("counts", {}).get(f"{slo}_p95_ms") for window in windows if slo in window["breached"]]
+        measured = [point for point in points if point is not None]
+        if measured:
+            facts.append(f"{phase}的 `{slo}` breach 窗 p95 最高為 {max(measured):g} ms")
     return facts
 
 
@@ -154,9 +159,14 @@ def markdown(events):
                 facts.extend(window_diagnostics(warmup, "暖機期間"))
                 baseline_end = stages.get("inject", {}).get("started")
                 if baseline_end is not None:
+                    verified_end = stages["baseline"]["confirmed_at"]
                     baseline = [item for item in observed if stages["baseline_started"]["start"] <= item["start"]
-                                and item["end"] <= baseline_end]
-                    facts.extend(window_diagnostics(baseline, "基線期間"))
+                                and item["end"] <= verified_end]
+                    facts.extend(window_diagnostics(baseline, "基線起算至驗收時間"))
+                    before_inject = [item for item in observed if verified_end <= item["start"]
+                                     and item["end"] <= baseline_end]
+                    if any(item["breached"] or set(item["measured"]) != SLOS for item in before_inject):
+                        facts.extend(window_diagnostics(before_inject, "基線驗收時間至注入前"))
                 if elapsed := stages.get("restore_effective"):
                     propagating = [item for item in observed if stages["restore"]["stamp"] <= item["start"]
                                    and item["end"] <= elapsed["confirmed_at"]]
