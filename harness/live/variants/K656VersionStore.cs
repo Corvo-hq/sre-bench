@@ -25,7 +25,7 @@ internal sealed class K656VersionStore
     private static async Task<IDatabase> Database(char tenant) =>
         (await (tenant == 'a' ? TenantA.Value : TenantB.Value)).GetDatabase();
 
-    internal async Task Remember(string userId)
+    internal static async Task Remember(string userId)
     {
         var match = User.Match(userId);
         if (!match.Success) return;

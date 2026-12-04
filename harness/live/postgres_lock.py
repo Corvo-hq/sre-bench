@@ -11,6 +11,7 @@ from .deploy import command
 NAME = re.compile(r"[0-9a-f]{32}")
 PSQL = ("psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "astronomy_db")
 FIXTURE = "k656_harness.accounting_order_keys"
+HOLD_SECONDS = {5, 10, 20, 60}
 
 
 def psql(client, lane, sql):
@@ -66,7 +67,7 @@ class PostgresLockFault:
     def inject(self, lane, run_id, intensity):
         _, profile = self.client.read(lane)
         if NAME.fullmatch(run_id) is None or not profile or profile["run_id"] != run_id or (
-            profile["condition"] not in {"dataset-a", "dataset-b"} or intensity not in {5, 10, 20}
+            profile["condition"] not in {"dataset-a", "dataset-b"} or intensity not in HOLD_SECONDS
         ):
             raise ValueError("Unexpected synthetic order-key lock profile")
         require_fixture(self.client, lane)

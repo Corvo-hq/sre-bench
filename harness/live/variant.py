@@ -46,8 +46,8 @@ def prepare(source, destination, workload):
         subprocess.run(["git", "apply", "--unidiff-zero", str(ROOT / f"{patch}.patch")],
                        cwd=destination, check=True)
     config = {
-        "steps": [{"name": "gcr.io/cloud-builders/docker", "args": ["build", "-f",
-                   dockerfile, "-t", "$_IMAGE", "."]}],
+        "steps": [{"name": "gcr.io/cloud-builders/docker", "env": ["DOCKER_BUILDKIT=1"],
+                   "args": ["build", "-f", dockerfile, "-t", "$_IMAGE", "."]}],
         "images": ["$_IMAGE"],
         "timeout": "1200s",
     }
