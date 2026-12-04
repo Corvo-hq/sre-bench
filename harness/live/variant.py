@@ -9,13 +9,14 @@ UPSTREAM = "dedc0178918e260823323b8d95005a8cb924b007"
 ROOT = Path(__file__).with_name("variants")
 REPOSITORY = "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656"
 VARIANTS = {"checkout": "checkout-deadline", "shipping": "shipping-quote-retry",
-            "product-catalog": "catalog-compression", "payment-hop": "payment-hop"}
+            "product-catalog": "catalog-compression", "payment-hop": "payment-hop",
+            "accounting": "accounting-pool", "cart": "cart-version"}
 
 
 def prepare(source, destination, workload):
     destination.mkdir(parents=True, exist_ok=False)
     paths = ["src/checkout"] if workload == "payment-hop" else [f"src/{workload}"]
-    if workload == "shipping":
+    if workload in {"shipping", "accounting", "cart"}:
         paths.append("pb")
     git = ["git", "-C", str(source)]
     archive = subprocess.run([*git, "archive", "--format=tar", UPSTREAM, *paths],
@@ -23,7 +24,7 @@ def prepare(source, destination, workload):
     subprocess.run(["tar", "-xf", "-", "-C", str(destination)], input=archive, check=True)
     patches = [] if workload == "payment-hop" else [VARIANTS[workload]]
     if workload == "checkout":
-        patches.append("checkout-pool")
+        patches.extend(("checkout-pool", "checkout-kafka"))
         copyfile(ROOT / "k656_checkout.go", destination / "src/checkout/k656_checkout.go")
     if workload == "shipping":
         patches.append("shipping-contract")
@@ -31,7 +32,12 @@ def prepare(source, destination, workload):
                  destination / "src/shipping/src/shipping_service/profile.rs")
     if workload == "product-catalog":
         copyfile(ROOT / "k656_compression.go", destination / "src/product-catalog/k656_compression.go")
+    if workload == "accounting":
+        copyfile(ROOT / "K656AccountingPool.cs", destination / "src/accounting/K656AccountingPool.cs")
     dockerfile = f"src/{workload}/Dockerfile"
+    if workload == "cart":
+        dockerfile = "src/cart/src/Dockerfile"
+        copyfile(ROOT / "K656VersionStore.cs", destination / "src/cart/src/cartstore/K656VersionStore.cs")
     if workload == "payment-hop":
         dockerfile = "payment_hop.Dockerfile"
         copyfile(ROOT / dockerfile, destination / dockerfile)

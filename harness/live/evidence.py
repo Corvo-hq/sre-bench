@@ -62,19 +62,36 @@ def dependency_signals(client, lane):
                 signals[start].add(markers[marker])
                 if marker in {"QUOTE_RESET", "QUOTE_RETRY_ERROR"}:
                     resets[start].add(event["trace"])
-    for workload, marker, signal in (
-        ("checkout", "PAYMENT_DEADLINE ", "checkout.payment_deadline"),
-        ("checkout", "CHECKOUT_SHIPPING_POOL_WAIT ", "checkout.shipping_pool_wait"),
-        ("shipping", "SHIPPING_QUOTE_RETRY ", "shipping.retry_amplification"),
-        ("product-catalog", "CATALOG_COMPRESSION_WAIT ", "catalog.compression_contention"),
+    for workload, markers in (
+        ("checkout", {"PAYMENT_DEADLINE": "checkout.payment_deadline",
+                      "CHECKOUT_SHIPPING_POOL_WAIT": "checkout.shipping_pool_wait",
+                      "CHECKOUT_KAFKA_QUEUE": "checkout.worker_queue",
+                      "KAFKA_PRODUCER_THROTTLE": "kafka.producer_throttled"}),
+        ("shipping", {"SHIPPING_QUOTE_RETRY": "shipping.retry_amplification"}),
+        ("product-catalog", {"CATALOG_COMPRESSION_WAIT": "catalog.compression_contention"}),
+        ("accounting", {"ACCOUNTING_POOL_WAIT": "accounting.pool_wait"}),
     ):
         logs = cmd(client, lane, "logs", f"deployment/{workload}", "--since=90s")
         for line in logs.splitlines():
-            if line.startswith(marker):
-                _, trace, stamp = line.split()
+            marker, _, content = line.partition(" ")
+            if marker in markers:
+                trace, stamp = content.split()
                 start = int(stamp) // 15 * 15
                 if workload != "shipping" or any(trace in resets[window] for window in (start, start - 15)):
-                    signals[start].add(signal)
+                    signals[start].add(markers[marker])
+    logs = cmd(client, lane, "logs", "deployment/cart", "--since=90s")
+    misses, evictions = set(), set()
+    for line in logs.splitlines():
+        if line.startswith("CART_VERSION_MISSING "):
+            _, tenant, stamp = line.split()
+            misses.add((tenant, int(stamp) // 15 * 15))
+        elif line.startswith("CART_VERSION_EVICTIONS "):
+            _, tenant, stamp, count = line.split()
+            if int(count) > 0:
+                evictions.add((tenant, int(stamp) // 15 * 15))
+    for tenant, start in misses:
+        if {(tenant, start), (tenant, start - 15)} & evictions:
+            signals[start].add("cart.version_key_evicted")
     try:
         logs = cmd(client, lane, "logs", "deployment/sre-bench-payment-hop-proxy", "--since=90s")
     except subprocess.CalledProcessError:
