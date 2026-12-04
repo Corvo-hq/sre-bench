@@ -23,10 +23,17 @@ gc() {
 
 # A denied or unsuccessful lookup is not evidence that a name is free.
 lookup() {
-    local response
-    if response=$(gc "$@" --format=json 2>&1); then
+    local diagnostics response
+    mkdir -p "$cache" || return 1
+    diagnostics=$(mktemp "$cache/gcloud-lookup.XXXXXX") || return 1
+    if response=$(gc "$@" --format=json 2>"$diagnostics"); then
+        rm -f "$diagnostics"
         printf '%s\n' "$response"
-    elif [[ $response != *'NOT_FOUND'* && $response != *'was not found'* && $response != *'code=404,'* ]]; then
+        return 0
+    fi
+    response=$(<"$diagnostics")
+    rm -f "$diagnostics"
+    if [[ $response != *'NOT_FOUND'* && $response != *'was not found'* && $response != *'code=404,'* ]]; then
         printf '%s\n' "$response" >&2
         return 1
     fi
