@@ -1,0 +1,91 @@
+"""Stage a built K656 image digest for healthy-traffic smoke, or restore the base image."""
+import argparse
+import json
+from pathlib import Path
+import re
+
+from injector.control import CONTROL, KubeConfigMaps, Lane
+
+from .deploy import command
+from .variant import REPOSITORY, VARIANTS
+
+BASE_IMAGES = {
+    "checkout": "ghcr.io/open-telemetry/demo:3.1.0-checkout@sha256:d4448ff541290fc57cca71d4bfd35d522959edf62a8bb55158467583f9fad4e2",
+    "shipping": "ghcr.io/open-telemetry/demo:3.1.0-shipping@sha256:7130dba0e77e90575b3f04fa8be39182cffe05f39df586a6620e9d221ee31e77",
+}
+VOLUME = "sre-bench-variant-profile"
+
+
+def matches(image, workload):
+    return re.fullmatch(re.escape(f"{REPOSITORY}/{VARIANTS[workload]}@sha256:") + r"[0-9a-f]{64}", image) is not None
+
+
+def state(client, lane, workload):
+    path = ('jsonpath={.metadata.namespace}{"|"}{.metadata.labels.sre-bench}{"|"}'
+            '{.metadata.labels.sre-bench-card}{"|"}{.metadata.labels.sre-bench-lane}{"|"}'
+            '{.metadata.resourceVersion}{"|"}{.spec.template.spec.containers[*].name}{"|"}'
+            '{.spec.template.spec.containers[*].image}{"|"}{.spec.template.spec.volumes}{"|"}'
+            '{.spec.template.spec.containers[0].volumeMounts}')
+    namespace, owned, card, lane_name, version, name, image, volumes, mounts = command(
+        client, lane, ["get", "deployment", workload, "-o", path]
+    ).split("|")
+    if (namespace, owned, card, lane_name, name) != (lane.namespace, "true", "k656", lane.name, workload):
+        raise PermissionError("Unexpected lane deployment or container")
+    return version, image, json.loads(volumes) if volumes else None, json.loads(mounts) if mounts else None
+
+
+def rollout(client, lane, workload, image=None):
+    if client.read(lane)[1] is not None:
+        raise RuntimeError("Clear the active profile before changing workload images")
+    base = BASE_IMAGES[workload]
+    if image and not matches(image, workload):
+        raise ValueError("Use a built digest from the owned variant repository")
+    version, current, volumes, mounts = state(client, lane, workload)
+    if current != base and not matches(current, workload):
+        raise RuntimeError("Unexpected current image")
+    desired = image or base
+    if current == desired:
+        return
+    if current != base and desired != base:
+        raise RuntimeError("Restore the base image before staging another variant")
+    pod = "/spec/template/spec"
+    patch = [
+        {"op": "test", "path": "/metadata/resourceVersion", "value": version},
+        {"op": "replace", "path": f"{pod}/containers/0/image", "value": desired},
+    ]
+    if workload == "checkout":
+        resources = (
+            (f"{pod}/volumes", volumes, {"name": VOLUME, "configMap": {"name": CONTROL,
+                "defaultMode": 420, "items": [{"key": "profile.json", "path": "profile.json"}]}}),
+            (f"{pod}/containers/0/volumeMounts", mounts, {"name": VOLUME,
+                "mountPath": "/sre-bench", "readOnly": True}),
+        )
+        for path, items, item in resources:
+            matching = [index for index, value in enumerate(items or []) if value["name"] == VOLUME]
+            if image:
+                if matching or any(value.get("mountPath") == "/sre-bench" for value in items or []):
+                    raise RuntimeError("The fault mount is already occupied")
+                patch.append({"op": "add", "path": path if items is None else path + "/-",
+                              "value": [item] if items is None else item})
+            else:
+                if len(matching) != 1 or items[matching[0]] != item:
+                    raise RuntimeError("The fault mount changed outside this rollout")
+                patch.append({"op": "remove", "path": path if len(items) == 1 else f"{path}/{matching[0]}"})
+    command(client, lane, ["patch", "deployment", workload, "--type=json", "--patch", json.dumps(patch),
+                           "-o", "name"])
+    command(client, lane, ["rollout", "status", f"deployment/{workload}", "--timeout=12s"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kubeconfig", type=Path, required=True)
+    parser.add_argument("--context", required=True)
+    parser.add_argument("lane", type=Lane)
+    parser.add_argument("workload", choices=sorted(VARIANTS))
+    parser.add_argument("--image", help="Built registry digest. Omit to restore the base image")
+    args = parser.parse_args()
+    rollout(KubeConfigMaps(args.kubeconfig, args.context, writable=True), args.lane, args.workload, args.image)
+
+
+if __name__ == "__main__":
+    main()

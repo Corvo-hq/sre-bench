@@ -3,6 +3,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from math import ceil
 import json
+from threading import BoundedSemaphore
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -50,8 +51,9 @@ def checkout(generation, product):
     if status != 200:
         return {"trace": trace, "order": None, "status": status, "latency": 0, "stage": "cart"}
     started = time.time()
+    order_address = ADDRESS | {"streetAddress": "1 K656 Pilot Way" if tenant.endswith("a") else "2 K656 Pilot Way"}
     status, body, latency = http(f"{FRONTEND}/api/checkout?currencyCode=USD", {
-        "userId": user, "userCurrency": "USD", "address": ADDRESS, "email": "shopper@example.invalid",
+        "userId": user, "userCurrency": "USD", "address": order_address, "email": "shopper@example.invalid",
         "creditCard": CARD,
     }, {"traceparent": f"00-{trace}-0000000000000001-01"})
     order = None
@@ -64,10 +66,17 @@ def checkout(generation, product):
             "started": started, "stage": "checkout"}
 
 
-def shipping():
+def shipping(cache_slot=None, region_a=None):
+    token = uuid4().hex
+    if region_a is None:
+        region_a = int(token[-1], 16) % 2 == 0
+    suffix = token[8:] if cache_slot is None else f"35{cache_slot:x}" + token[11:]
+    trace = ("6546560a" if region_a else "6546560b") + suffix
+    address = ADDRESS if region_a else {**ADDRESS, "city": "Seattle", "state": "WA",
+                                       "country": "US", "zipCode": "98101"}
     status, value, latency = http("http://shipping:8080/get-quote", {
-        "address": ADDRESS, "items": [{"productId": PRODUCTS[0], "quantity": 1}],
-    })
+        "address": address, "items": [{"productId": PRODUCTS[0], "quantity": 1}],
+    }, {"traceparent": f"00-{trace}-0000000000000001-01"})
     return status == 200 and value is not None, latency
 
 
@@ -109,8 +118,9 @@ def window(start, orders, quotes, payments, ledger, signals, payment_failures):
         measured.add("ledger")
         for row in successes:
             item = ledger.get(row["order"])
-            if item and item["shipping"] == 1 and item["items"] >= 1:
-                on_time += item["recorded"] - row["started"] <= 30
+            if item and item["shipping"] == item["items"] == 1:
+                elapsed = item["recorded"] - row["started"]
+                on_time += -1 <= elapsed <= 30
         if on_time / len(successes) < 0.95:
             breached.add("ledger")
 
@@ -131,7 +141,15 @@ def main():
     work = {}
     logged = set()
     next_sample = time.time()
+    slots = BoundedSemaphore(96)
     with ThreadPoolExecutor(max_workers=24) as pool:
+        def submit(task, *args):
+            if not slots.acquire(blocking=False):
+                return None
+            future = pool.submit(task, *args)
+            future.add_done_callback(lambda _future: slots.release())
+            return future
+
         while True:
             now = time.time()
             if now < next_sample:
@@ -150,11 +168,18 @@ def main():
                     work[start] = ([], [])
             if start in work:
                 orders, quotes = work[start]
-                orders.append(pool.submit(checkout, generation, PRODUCTS[len(orders) % len(PRODUCTS)]))
-                quotes.append(pool.submit(shipping))
-                if traffic == "browse-peak":
-                    for _ in range(7):
-                        pool.submit(http, f"{FRONTEND}/api/products?currencyCode=USD")
+                if order := submit(checkout, generation, PRODUCTS[len(orders) % len(PRODUCTS)]):
+                    orders.append(order)
+                if traffic == "shipping-peak" and int(now * 2) % 2 == 0:
+                    quotes.extend(result for _ in range(16) if (result := submit(shipping)))
+                elif traffic == "quote-expiry" and int(now * 2) % 8 == 0:
+                    quotes.extend(result for slot in range(16)
+                                  if (result := submit(shipping, slot, int(now / 4) % 2 == 0)))
+                elif traffic not in {"shipping-peak", "quote-expiry"} and (quote := submit(shipping)):
+                    quotes.append(quote)
+                if traffic in {"browse-peak", "browse-step"}:
+                    for _ in range(17 if traffic == "browse-step" else 7):
+                        submit(http, f"{FRONTEND}/api/products?currencyCode=USD")
             for bucket, (old_orders, old_quotes) in list(work.items()):
                 if now >= bucket + BUCKET + 6 and all(f.done() for f in old_orders + old_quotes):
                     ready = [f.result() for f in old_orders]
@@ -167,6 +192,8 @@ def main():
                     try:
                         status, receipts, _ = http("http://payment-mock:8080/transactions")
                         evidence = read(resource(LEDGER), "evidence.json", {}).get(str(bucket), {})
+                        if not evidence and now < bucket + BUCKET + 54:
+                            continue
                         value = window(bucket, ready, [f.result() for f in old_quotes],
                                        receipts if status == 200 else None,
                                        evidence.get("orders"), evidence.get("signals", []),

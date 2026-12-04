@@ -1,0 +1,106 @@
+"""Operate the reversible, synthetic-only lane Accounting lock fixture."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+
+from injector.control import KubeConfigMaps, Lane
+
+from .deploy import command
+
+NAME = re.compile(r"[0-9a-f]{32}")
+PSQL = ("psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "astronomy_db")
+FIXTURE = "k656_harness.accounting_order_keys"
+
+
+def psql(client, lane, sql):
+    return command(client, lane, ["exec", "deploy/astronomy-db", "--", *PSQL, "-c", sql]).strip()
+
+
+def require_fixture(client, lane):
+    if psql(client, lane, """SELECT count(*) FROM pg_trigger
+       WHERE tgname='k656_lock_synthetic_order_key'
+         AND tgrelid='accounting.shipping'::regclass AND tgenabled='O'
+         AND tgfoid=to_regprocedure('k656_harness.lock_synthetic_order_key()');""") != "1":
+        raise RuntimeError("Install the synthetic Accounting order-key fixture before the baseline")
+
+
+def install(client, lane):
+    if client.read(lane)[1] is not None:
+        raise RuntimeError("Clear the fault profile before installing the SQL fixture")
+    psql(client, lane, f"""BEGIN;
+    SET LOCAL lock_timeout='2s';
+    CREATE SCHEMA IF NOT EXISTS k656_harness;
+    CREATE TABLE IF NOT EXISTS {FIXTURE} (fixture_key text PRIMARY KEY);
+    INSERT INTO {FIXTURE} VALUES ('dataset-a'), ('dataset-b') ON CONFLICT DO NOTHING;
+    CREATE OR REPLACE FUNCTION k656_harness.lock_synthetic_order_key() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+    BEGIN
+        IF NEW.street_address IN ('1 K656 Pilot Way', '2 K656 Pilot Way') THEN
+            PERFORM 1 FROM {FIXTURE}
+            WHERE fixture_key = CASE NEW.street_address
+                WHEN '1 K656 Pilot Way' THEN 'dataset-a' ELSE 'dataset-b' END FOR UPDATE;
+        END IF;
+        RETURN NEW;
+    END $$;
+    CREATE OR REPLACE TRIGGER k656_lock_synthetic_order_key
+        BEFORE INSERT ON accounting.shipping FOR EACH ROW
+        EXECUTE FUNCTION k656_harness.lock_synthetic_order_key();
+    COMMIT;""")
+    require_fixture(client, lane)
+
+
+def waiting(client, lane):
+    return psql(client, lane, """SELECT count(*) FROM pg_stat_activity writer
+      JOIN pg_stat_activity holder ON holder.pid = ANY(pg_blocking_pids(writer.pid))
+      WHERE writer.datname=current_database() AND writer.wait_event_type='Lock'
+        AND holder.application_name ~ '^k656-lock-[0-9a-f]{32}$'
+        AND holder.query LIKE '%pg_sleep%';""") != "0"
+
+
+class PostgresLockFault:
+    def __init__(self, client):
+        self.client = client
+        self.process = None
+
+    def inject(self, lane, run_id, intensity):
+        _, profile = self.client.read(lane)
+        if NAME.fullmatch(run_id) is None or not profile or profile["run_id"] != run_id or (
+            profile["condition"] not in {"dataset-a", "dataset-b"} or intensity not in {5, 10, 20}
+        ):
+            raise ValueError("Unexpected synthetic order-key lock profile")
+        require_fixture(self.client, lane)
+        dataset = profile["condition"]
+        sql = f"""BEGIN;
+        SET LOCAL application_name='k656-lock-{run_id}';
+        SET LOCAL statement_timeout='{intensity + 2}s';
+        SET LOCAL lock_timeout='1s';
+        SELECT fixture_key FROM {FIXTURE} WHERE fixture_key='{dataset}' FOR UPDATE;
+        SELECT pg_sleep({intensity});
+        ROLLBACK;"""
+        self.process = subprocess.Popen([*self.client.command, "--namespace", lane.namespace,
+            "exec", "deploy/astronomy-db", "--", *PSQL, "-c", sql],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def restore(self, lane, run_id):
+        if NAME.fullmatch(run_id) is None:
+            raise ValueError("Unexpected synthetic order-key lock run ID")
+        psql(self.client, lane, f"""SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+        WHERE datname=current_database() AND usename=current_user AND backend_type='client backend'
+          AND application_name='k656-lock-{run_id}' AND query LIKE '%pg_sleep%';""")
+        if self.process:
+            self.process.wait(timeout=10)
+            self.process = None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kubeconfig", type=Path, required=True)
+    parser.add_argument("--context", required=True)
+    parser.add_argument("lane", type=Lane)
+    args = parser.parse_args()
+    install(KubeConfigMaps(args.kubeconfig, args.context, writable=True), args.lane)
+
+
+if __name__ == "__main__":
+    main()
