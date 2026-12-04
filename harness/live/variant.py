@@ -2,28 +2,46 @@
 import argparse
 import json
 from pathlib import Path
+from shutil import copyfile
 import subprocess
 
 UPSTREAM = "dedc0178918e260823323b8d95005a8cb924b007"
 ROOT = Path(__file__).with_name("variants")
 REPOSITORY = "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656"
-VARIANTS = {"checkout": "checkout-deadline", "shipping": "shipping-quote-retry"}
+VARIANTS = {"checkout": "checkout-deadline", "shipping": "shipping-quote-retry",
+            "product-catalog": "catalog-compression", "payment-hop": "payment-hop"}
 
 
 def prepare(source, destination, workload):
     destination.mkdir(parents=True, exist_ok=False)
-    paths = [f"src/{workload}"]
+    paths = ["src/checkout"] if workload == "payment-hop" else [f"src/{workload}"]
     if workload == "shipping":
         paths.append("pb")
     git = ["git", "-C", str(source)]
     archive = subprocess.run([*git, "archive", "--format=tar", UPSTREAM, *paths],
                              check=True, capture_output=True).stdout
     subprocess.run(["tar", "-xf", "-", "-C", str(destination)], input=archive, check=True)
-    patch = ROOT / f"{VARIANTS[workload]}.patch"
-    subprocess.run(["git", "apply", "--unidiff-zero", str(patch)], cwd=destination, check=True)
+    patches = [] if workload == "payment-hop" else [VARIANTS[workload]]
+    if workload == "checkout":
+        patches.append("checkout-pool")
+        copyfile(ROOT / "k656_checkout.go", destination / "src/checkout/k656_checkout.go")
+    if workload == "shipping":
+        patches.append("shipping-contract")
+        copyfile(ROOT / "shipping_profile.rs",
+                 destination / "src/shipping/src/shipping_service/profile.rs")
+    if workload == "product-catalog":
+        copyfile(ROOT / "k656_compression.go", destination / "src/product-catalog/k656_compression.go")
+    dockerfile = f"src/{workload}/Dockerfile"
+    if workload == "payment-hop":
+        dockerfile = "payment_hop.Dockerfile"
+        copyfile(ROOT / dockerfile, destination / dockerfile)
+        copyfile(ROOT / "payment_hop.go", destination / "payment_hop.go")
+    for patch in patches:
+        subprocess.run(["git", "apply", "--unidiff-zero", str(ROOT / f"{patch}.patch")],
+                       cwd=destination, check=True)
     config = {
         "steps": [{"name": "gcr.io/cloud-builders/docker", "args": ["build", "-f",
-                   f"src/{workload}/Dockerfile", "-t", "$_IMAGE", "."]}],
+                   dockerfile, "-t", "$_IMAGE", "."]}],
         "images": ["$_IMAGE"],
         "timeout": "1200s",
     }

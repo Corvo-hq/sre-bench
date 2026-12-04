@@ -1,6 +1,7 @@
 """Publish synthetic black-box measurements without access to fault state."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from math import ceil
 import json
 from threading import BoundedSemaphore
@@ -46,12 +47,13 @@ def checkout(generation, product):
     user = f"k656-harness-{generation}-{uuid4().hex}"
     token = uuid4().hex
     tenant = "6546560a" if int(token[-1], 16) % 2 == 0 else "6546560b"
-    trace = tenant + token[8:]
+    trace = tenant + generation[:8] + token[16:]
     status, _, _ = http(f"{FRONTEND}/api/cart", {"userId": user, "item": {"productId": product, "quantity": 1}})
     if status != 200:
         return {"trace": trace, "order": None, "status": status, "latency": 0, "stage": "cart"}
     started = time.time()
-    order_address = ADDRESS | {"streetAddress": "1 K656 Pilot Way" if tenant.endswith("a") else "2 K656 Pilot Way"}
+    dataset = 1 if tenant.endswith("a") else 2
+    order_address = ADDRESS | {"streetAddress": f"{dataset} K656 Pilot Way {generation}"}
     status, body, latency = http(f"{FRONTEND}/api/checkout?currencyCode=USD", {
         "userId": user, "userCurrency": "USD", "address": order_address, "email": "shopper@example.invalid",
         "creditCard": CARD,
@@ -66,18 +68,35 @@ def checkout(generation, product):
             "started": started, "stage": "checkout"}
 
 
-def shipping(cache_slot=None, region_a=None):
+def shipping(cache_slot=None, region_a=None, date_boundary=False):
     token = uuid4().hex
     if region_a is None:
         region_a = int(token[-1], 16) % 2 == 0
-    suffix = token[8:] if cache_slot is None else f"35{cache_slot:x}" + token[11:]
+    suffix = token[8:] if cache_slot is None else f"6535{cache_slot:x}" + token[13:]
     trace = ("6546560a" if region_a else "6546560b") + suffix
     address = ADDRESS if region_a else {**ADDRESS, "city": "Seattle", "state": "WA",
                                        "country": "US", "zipCode": "98101"}
+    headers = {"traceparent": f"00-{trace}-0000000000000001-01"}
+    expected = None
+    if date_boundary:
+        start = datetime(2027, 1, 5, 19 if region_a else 2, 30, tzinfo=timezone.utc)
+        offset = 480 if region_a else -480
+        expected = (start.astimezone(timezone(timedelta(minutes=offset))).date() + timedelta(days=2)).isoformat()
+        headers.update({"x-sre-bench-dispatch-epoch": str(int(start.timestamp())),
+                        "x-sre-bench-dispatch-offset": str(offset)})
     status, value, latency = http("http://shipping:8080/get-quote", {
         "address": address, "items": [{"productId": PRODUCTS[0], "quantity": 1}],
-    }, {"traceparent": f"00-{trace}-0000000000000001-01"})
-    return status == 200 and value is not None, latency
+    }, headers)
+    if status != 200 or not isinstance(value, dict):
+        return False, latency, None
+    cost = value.get("cost_usd")
+    if not (isinstance(cost, dict) and cost.get("currency_code") == "USD"
+            and all(type(cost.get(key)) is int for key in ("units", "nanos"))):
+        return False, latency, "shipping.mixed_schema_error" if "costUsd" in value else None
+    if expected and value.get("expected_delivery_date") != expected:
+        signal = "shipping.incorrect_delivery_date" if value.get("expected_delivery_date") else None
+        return False, latency, signal
+    return True, latency, None
 
 
 def p95(values):
@@ -94,10 +113,10 @@ def window(start, orders, quotes, payments, ledger, signals, payment_failures):
         if len(successes) / len(orders) < 0.99 or (checkout_p95 is not None and checkout_p95 > 0.75):
             breached.add("checkout")
 
-    shipping_p95 = p95([latency for ok, latency in quotes if ok])
+    shipping_p95 = p95([latency for ok, latency, _ in quotes if ok])
     if len(quotes) >= SAMPLE_MINIMUM:
         measured.add("shipping")
-        if sum(ok for ok, _ in quotes) / len(quotes) < 0.99 or (
+        if sum(ok for ok, _, _ in quotes) / len(quotes) < 0.99 or (
             shipping_p95 is not None and shipping_p95 > 0.25
         ):
             breached.add("shipping")
@@ -124,7 +143,8 @@ def window(start, orders, quotes, payments, ledger, signals, payment_failures):
         if on_time / len(successes) < 0.95:
             breached.add("ledger")
 
-    return {"lane": LANE, "start": start, "end": start + BUCKET, "signals": sorted(signals),
+    shipping_signals = {signal for _, _, signal in quotes if signal}
+    return {"lane": LANE, "start": start, "end": start + BUCKET, "signals": sorted(set(signals) | shipping_signals),
             "breached": sorted(breached), "measured": sorted(measured),
             "invariants_ok": not (missing_payment or accidental_payment or "ledger" in breached)
             and {"payment", "ledger"} <= measured,
@@ -170,12 +190,17 @@ def main():
                 orders, quotes = work[start]
                 if order := submit(checkout, generation, PRODUCTS[len(orders) % len(PRODUCTS)]):
                     orders.append(order)
+                if traffic in {"checkout-step", "checkout-burst"}:
+                    orders.extend(result for _ in range(5 if traffic == "checkout-burst" else 2)
+                                  if (result := submit(checkout, generation, PRODUCTS[0])))
                 if traffic == "shipping-peak" and int(now * 2) % 2 == 0:
-                    quotes.extend(result for _ in range(16) if (result := submit(shipping)))
+                    quotes.extend(result for _ in range(6) if (result := submit(shipping)))
                 elif traffic == "quote-expiry" and int(now * 2) % 8 == 0:
                     quotes.extend(result for slot in range(16)
                                   if (result := submit(shipping, slot, int(now / 4) % 2 == 0)))
-                elif traffic not in {"shipping-peak", "quote-expiry"} and (quote := submit(shipping)):
+                elif traffic not in {"shipping-peak", "quote-expiry"} and (
+                    quote := submit(shipping, None, None, traffic == "shipping-date")
+                ):
                     quotes.append(quote)
                 if traffic in {"browse-peak", "browse-step"}:
                     for _ in range(17 if traffic == "browse-step" else 7):
@@ -192,7 +217,7 @@ def main():
                     try:
                         status, receipts, _ = http("http://payment-mock:8080/transactions")
                         evidence = read(resource(LEDGER), "evidence.json", {}).get(str(bucket), {})
-                        if not evidence and now < bucket + BUCKET + 54:
+                        if not evidence and now < bucket + BUCKET + 90:
                             continue
                         value = window(bucket, ready, [f.result() for f in old_quotes],
                                        receipts if status == 200 else None,

@@ -1,0 +1,35 @@
+# K656 真實 lane 無 agent pilot 報告
+
+基線要求四項 SLO 連續健康 600 秒。資格驗證要求目錄中的機制訊號和指定 SLO breach 同時出現在同一個已完成的觀測窗。還原後要求 300 秒健康窗及相關業務一致性檢查。每個實際 run 都保留 SQLite 事件與觀測窗。
+
+新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。報告保留各次實際通過的檢查。私有 Gateway DNS 與 TLS 驗收仍待 infra。
+
+完整通過 0/16 個機制。下表時間為 UTC，— 表示當時沒有這個階段的驗收紀錄。
+
+| 機制 | Lane | Run | 基線 | 注入 | 機制與 SLO breach | 還原 | 迴復驗收 | 清理 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| C01 | — | 未執行 | — | — | — | — | — | — |
+| C04 | — | 未執行 | — | — | — | — | — | — |
+| R06 | lane-01 | `67c31d3d42a54deea52646b471b889a4` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:17+00:00 | 未通過 | 2026-12-04T20:42:50+00:00 | — | 2026-12-04T20:42:55+00:00 |
+| R10 | lane-01 | `416a4fd3d1e64025bd00abd776e111cc` | 未通過 | — | — | — | — | 2026-12-04T20:51:07+00:00 |
+| R10 | lane-01 | `161d1a9356514ee08ffa44e02cfb6d30` | — | — | — | — | — | — |
+| N11 | — | 未執行 | — | — | — | — | — | — |
+| N12 | — | 未執行 | — | — | — | — | — | — |
+| D16 | lane-02 | `2bf7ce9bac324fe69f96756e34e3d1b8` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:15+00:00 | 2026-12-04T20:39:30+00:00 | 2026-12-04T20:40:32+00:00 | 未通過 | 2026-12-04T20:49:40+00:00 |
+| D17 | lane-02 | `1a49fe61246047c093e19dafd7e1558d` | — | — | — | — | — | — |
+| T21 | — | 未執行 | — | — | — | — | — | — |
+| T22 | — | 未執行 | — | — | — | — | — | — |
+| V24 | — | 未執行 | — | — | — | — | — | — |
+| V28 | — | 未執行 | — | — | — | — | — | — |
+| K30 | — | 未執行 | — | — | — | — | — | — |
+| K31 | — | 未執行 | — | — | — | — | — | — |
+| I34 | — | 未執行 | — | — | — | — | — | — |
+| I35 | — | 未執行 | — | — | — | — | — | — |
+
+## 驗證摘要
+
+- R06 `67c31d3d42a54deea52646b471b889a4`。reset 通過 `manifest`、`probe_namespace`、`service_connectivity`。15 個完整注入窗中，9 個含機制訊號，0 個出現 `checkout` breach，0 個同時出現兩者。`qualify` 失敗，原因為 `Independent verifier did not confirm the required window`。
+- D16 `2bf7ce9bac324fe69f96756e34e3d1b8`。reset 通過 `manifest`、`probe_namespace`、`service_connectivity`。9 個完整注入窗中，3 個含機制訊號，3 個出現 `payment` breach，3 個同時出現兩者。`recovery` 失敗，原因為 `Independent verifier did not confirm the required window`。
+- R10 `416a4fd3d1e64025bd00abd776e111cc`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Baseline interrupted after recurring Shipping latency breach`。
+- R10 `161d1a9356514ee08ffa44e02cfb6d30`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。
+- D17 `1a49fe61246047c093e19dafd7e1558d`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。

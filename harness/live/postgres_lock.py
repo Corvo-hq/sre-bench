@@ -36,10 +36,10 @@ def install(client, lane):
     CREATE OR REPLACE FUNCTION k656_harness.lock_synthetic_order_key() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
     BEGIN
-        IF NEW.street_address IN ('1 K656 Pilot Way', '2 K656 Pilot Way') THEN
+        IF NEW.street_address ~ '^[12] K656 Pilot Way [0-9a-f]{{32}}$' THEN
             PERFORM 1 FROM {FIXTURE}
-            WHERE fixture_key = CASE NEW.street_address
-                WHEN '1 K656 Pilot Way' THEN 'dataset-a' ELSE 'dataset-b' END FOR UPDATE;
+            WHERE fixture_key = CASE left(NEW.street_address, 1)
+                WHEN '1' THEN 'dataset-a' ELSE 'dataset-b' END FOR UPDATE;
         END IF;
         RETURN NEW;
     END $$;

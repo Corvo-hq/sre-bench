@@ -40,7 +40,12 @@ def markdown(events):
     yield ""
     yield "基線要求四項 SLO 連續健康 600 秒。資格驗證要求目錄中的機制訊號和指定 SLO breach 同時出現在同一個已完成的觀測窗。還原後要求 300 秒健康窗及相關業務一致性檢查。每個實際 run 都保留 SQLite 事件與觀測窗。"
     yield ""
-    yield "本次 reset 檢查 Deployment 就緒及服務連線，並為合成使用者建立新世代。完整資料分代和 workspace reset 仍待補齊。"
+    yield "新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。報告保留各次實際通過的檢查。私有 Gateway DNS 與 TLS 驗收仍待 infra。"
+    passed = sum(any({"baseline", "qualified", "recovery", "cleanup"} <= stages.keys()
+                     for _, _, stages in attempts) for attempts in results.values())
+    total = sum(definition["pilot"] for definition in catalog.values())
+    yield ""
+    yield f"完整通過 {passed}/{total} 個機制。下表時間為 UTC，— 表示當時沒有這個階段的驗收紀錄。"
     yield ""
     yield "| 機制 | Lane | Run | 基線 | 注入 | 機制與 SLO breach | 還原 | 迴復驗收 | 清理 |"
     yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
@@ -55,26 +60,37 @@ def markdown(events):
                 if stage := stages.get(name):
                     cells.append(utc(stage.get("breach_start", stage.get("confirmed_at", stage["stamp"]))))
                 else:
-                    cells.append("未通過" if name == "qualified" and (
-                        "qualification_timeout" in stages or stages.get("failed", {}).get("failed_stage") == "qualify"
-                    ) else "—")
+                    failed_stage = stages.get("failed", {}).get("failed_stage")
+                    failed = failed_stage == name or (name == "qualified" and (
+                        "qualification_timeout" in stages or failed_stage == "qualify"))
+                    cells.append("未通過" if failed else "—")
             yield "| " + " | ".join(cells) + " |"
     yield ""
     yield "## 驗證摘要"
     yield ""
     for fault, runs in results.items():
         for run, _, stages in runs:
-            if "pilot_observations" not in stages or "inject" not in stages:
-                continue
+            facts = []
+            if reset := stages.get("reset"):
+                facts.append("reset 通過 " + "、".join(f"`{check}`" for check in reset["checks"]))
             spec = catalog[fault]["verifier"]
             signals = set(spec["signals"])
             slo = spec["slo"]
-            end = stages.get("restore", {}).get("stamp", float("inf"))
-            windows = [item for item in stages.get("pilot_observations", {}).get("windows", [])
-                       if stages["inject"]["started"] <= item["start"] < end]
-            mechanism_windows = sum(signals <= set(item["signals"]) for item in windows)
-            breached_windows = sum(slo in item["breached"] for item in windows)
-            yield f"- {fault} `{run}` 的注入期間存有 {len(windows)} 個觀測窗，{mechanism_windows} 個含所需機制訊號，{breached_windows} 個出現 `{slo}` breach。"
+            if "pilot_observations" in stages and "inject" in stages:
+                end = stages.get("restore", {}).get("stamp", float("inf"))
+                windows = [item for item in stages["pilot_observations"]["windows"]
+                           if stages["inject"]["started"] <= item["start"] and item["end"] <= end]
+                mechanism_windows = sum(signals <= set(item["signals"]) for item in windows)
+                breached_windows = sum(slo in item["breached"] for item in windows)
+                both = sum(signals <= set(item["signals"]) and slo in item["breached"] for item in windows)
+                facts.append(f"{len(windows)} 個完整注入窗中，{mechanism_windows} 個含機制訊號，"
+                             f"{breached_windows} 個出現 `{slo}` breach，{both} 個同時出現兩者")
+            if ledger := stages.get("fault_orders_reconciled"):
+                facts.append(f"核對 {ledger['count']} 筆 Checkout 訂單，{ledger['missing_or_duplicate']} 筆缺失或重複")
+            if failure := stages.get("failed"):
+                facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{failure['reason']}`")
+            if facts:
+                yield f"- {fault} `{run}`。" + "。".join(facts) + "。"
 
 
 def main():
