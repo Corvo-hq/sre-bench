@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 
 from catalog.loader import load_catalog
+from injector.verifier import SLOS
 
 
 def utc(value):
@@ -37,6 +38,19 @@ def summarize(events):
         lease = stages["pilot_lease_acquired"]
         by_mechanism[lease["mechanism"]].append((run_id, lease["lane"], stages))
     return by_mechanism
+
+
+def window_diagnostics(windows, phase):
+    if not windows:
+        return []
+    facts = [f"{phase}收集到 {len(windows)} 個完整觀測窗"]
+    breached = {slo: sum(slo in window["breached"] for window in windows) for slo in SLOS}
+    missing = {slo: sum(slo not in window["measured"] for window in windows) for slo in SLOS}
+    for description, counts in (("SLO breach", breached), ("SLO 量測缺口", missing)):
+        affected = "、".join(f"`{slo}` {count} 個" for slo, count in sorted(counts.items()) if count)
+        if affected:
+            facts.append(f"{phase}的 {description} 分布為 {affected}")
+    return facts
 
 
 def markdown(events):
@@ -87,9 +101,10 @@ def markdown(events):
             spec = catalog[fault]["verifier"]
             signals = set(spec["signals"])
             slo = spec["slo"]
+            observed = stages.get("pilot_observations", {}).get("windows", [])
             if "pilot_observations" in stages and "inject" in stages:
                 end = stages.get("restore", {}).get("stamp", float("inf"))
-                windows = [item for item in stages["pilot_observations"]["windows"]
+                windows = [item for item in observed
                            if stages["inject"]["started"] <= item["start"] and item["end"] <= end]
                 mechanism_windows = sum(signals <= set(item["signals"]) for item in windows)
                 breached_windows = sum(slo in item["breached"] for item in windows)
@@ -100,16 +115,13 @@ def markdown(events):
                 facts.append(f"核對 {ledger['count']} 筆 Checkout 訂單，{ledger['missing_or_duplicate']} 筆缺失或重複")
             if failure := stages.get("failed"):
                 facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{failure['reason']}`")
-                if failure["failed_stage"] == "baseline" and "reset" in stages:
-                    baseline = [window for window in stages.get("pilot_observations", {}).get("windows", [])
-                                if stages["reset"]["stamp"] <= window["start"]
-                                and window["end"] <= failure["stamp"]]
-                    if baseline:
-                        counts = {slo: sum(slo in window["breached"] for window in baseline)
-                                  for slo in sorted({slo for window in baseline for slo in window["breached"]})}
-                        affected = "、".join(f"`{slo}` {count} 個" for slo, count in counts.items())
-                        facts.append(f"基線收集到 {len(baseline)} 個完整觀測窗" + (
-                            f"，SLO breach 分布為 {affected}" if affected else ""))
+                bounds = {"baseline": ("reset", "基線"), "recovery": ("restore", "還原後")}
+                if failed_phase := bounds.get(failure["failed_stage"]):
+                    begin, phase = failed_phase
+                    if begin in stages:
+                        period = [window for window in observed if stages[begin]["stamp"] <= window["start"]
+                                  and window["end"] <= failure["stamp"]]
+                        facts.extend(window_diagnostics(period, phase))
             if cleanup_error := stages.get("cleanup_error"):
                 facts.append(f"清理期間回報 `{cleanup_error['reason']}`")
             for additional in stages.get("additional_failures", []):
