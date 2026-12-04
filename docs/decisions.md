@@ -94,7 +94,9 @@ Gateway namespace 保存 DB 密碼與 TLS 簽發 CA。叢集內 runner 在獨立
 - 注入器以 CAS 更新 lane 已存在且有擁有標籤的 ConfigMap。它提交宣告式 profile，lane 控制器負責消化 profile 和補償實際變更。獨立 verifier 根據服務探針與觀測窗口驗證機制及業務後果。間歇性故障須看到至少兩次發作，中間含一個已測且達標的窗口。
 - 本地測試使用記憶體儲存及獨立合成觀測窗口，覆蓋目錄各列的介面、作用域、注入冪等及回復條件。真實驗收須有 profile 消費端、實際負載、觀測發布端及映像來源。
 - T21 保留 5、10、20 秒的資料鎖測試，另提供 60 秒合成資料列鎖供入帳 SLO 驗收。入帳延遲門檻為 30 秒，SQL 交易與查詢逾時限制持鎖時間，獨立 verifier 會讀取實際阻塞與入帳紀錄。
+- I35 的配送報價代理以單一上游結算席位重現集中過期的排隊。單筆結算的最短服務時間設為 35 ms。本機並行重播時，四筆分散過期的 p95 約 140 ms，十六筆集中過期的 p95 約 559 ms。
+- 真實 lane 的 baseline 最多等候 20 分鐘，通過條件仍為連續十分鐘的 SLO 達標。還原後最多等候 12 分鐘，須取得連續五分鐘的 SLO 達標並核對故障期間的成功訂單。
 - S05 使用單機 SQLite 台帳和每 lane 檔案鎖。未清理完成的試驗保留租約，完成操作員補償及健康重驗才放行。共同軌保存快照與原始觸發，以獨立 session 重跑。
 - Gateway 以 input 等價 token、output token 及美金百萬分位記帳，開跑前預留 API 費用與 GCP 後續費用。雲端估值過期或上游用量無法確認會停發。Anthropic token 計數屬估值，因此預留安全餘量，回執超過預留會停止發放。
 - 正式 rubric 的證據條件由評分端與同 lane、同時窗且 agent 曾取得的快照列比對。盲審抽樣按產品、軌別和類別分層，匯出移除產品欄位。
-- R06 另有直接調整 Catalog CPU limit 的 K656 lane driver，保存原值並用 UID 與 resourceVersion 驗證變更。真實叢集已核對 lane-02 Catalog 就緒，並通過 200m 的伺服器端 dry-run。這項驗證涵蓋 admission，SLO 與回復留待負載和獨立探針接線後實測。
+- R06 的 lane executor 直接調整 Catalog CPU limit，保存原值並用 UID 與 resourceVersion 驗證變更。第一輪真實試跑已觀察到 CPU 限流並完成還原，Checkout 維持在 SLO 內。後續以較高的階梯流量查驗同窗 SLO breach。
