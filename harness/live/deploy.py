@@ -10,16 +10,15 @@ from harness.lanes import LIFECYCLE_REQUEST, LIFECYCLE_STATUS
 from injector.control import CONTROL, OBSERVATIONS, KubeConfigMaps, Lane
 
 from . import controller
+from .api import LEGACY_EVIDENCE, OBSERVER_EVIDENCE
 
 SOURCE = Path(__file__).parent
 MANAGER = "sre-bench-harness"
-LEDGER = "sre-bench-ledger-evidence"
 CODE = "sre-bench-harness-runtime"
 IMAGE = "docker.io/library/python:3.13.9-alpine@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1"
 DATA = {
     CONTROL: {"profile.json": "null"}, OBSERVATIONS: {"windows.json": "[]"},
     LIFECYCLE_REQUEST: {"request.json": "null"}, LIFECYCLE_STATUS: {"status.json": "null"},
-    LEDGER: {"evidence.json": "{}"},
 }
 
 
@@ -28,7 +27,7 @@ def labels(lane):
             "app.kubernetes.io/managed-by": MANAGER}
 
 
-def manifest(lane, api_networks):
+def manifest(lane, api_networks, *, observer=False):
     def obj(version, kind, name, **body):
         return {"apiVersion": version, "kind": kind, "metadata": {
             "name": name, "namespace": lane.namespace, "labels": labels(lane),
@@ -37,12 +36,16 @@ def manifest(lane, api_networks):
     code = {name: (SOURCE / name).read_text() for name in ("api.py", "controller.py", "probe.py")}
     digest = sha256(json.dumps(code, sort_keys=True).encode()).hexdigest()
     output = [obj("v1", "ConfigMap", CODE, data=code)]
+    evidence = OBSERVER_EVIDENCE if observer else LEGACY_EVIDENCE
     for name, script, reads, writes, deployments in (
         ("sre-bench-lifecycle", "controller.py", [CONTROL, LIFECYCLE_REQUEST],
          [LIFECYCLE_STATUS], list(controller.WORKLOADS)),
-        ("sre-bench-publisher", "probe.py", [LIFECYCLE_STATUS, LEDGER], [OBSERVATIONS], []),
+        ("sre-bench-publisher", "probe.py", [LIFECYCLE_STATUS, evidence], [OBSERVATIONS], []),
     ):
         selector = {"app": name}
+        env = [{"name": "LANE", "value": lane.name}]
+        if script == "probe.py":
+            env.append({"name": "EVIDENCE_CONFIGMAP", "value": evidence})
         output.extend([
             obj("v1", "ServiceAccount", name),
             obj("rbac.authorization.k8s.io/v1", "Role", name, rules=[
@@ -65,7 +68,7 @@ def manifest(lane, api_networks):
                                             "seccompProfile": {"type": "RuntimeDefault"}},
                         "containers": [{
                             "name": name, "image": IMAGE, "command": ["python", "-Bu", f"/app/{script}"],
-                            "env": [{"name": "LANE", "value": lane.name}],
+                            "env": env,
                             "securityContext": {"readOnlyRootFilesystem": True, "allowPrivilegeEscalation": False,
                                                 "capabilities": {"drop": ["ALL"]}},
                             "volumeMounts": [{"name": "code", "mountPath": "/app", "readOnly": True}],
@@ -106,14 +109,15 @@ def wait_ready(client, lane, workload):
                 raise
 
 
-def install(client, lane, api_networks):
+def install(client, lane, api_networks, *, observer=False):
     selector = "jsonpath={.metadata.labels.sre-bench}{'|'}{.metadata.labels.sre-bench-card}{'|'}{.metadata.labels.sre-bench-lane}"
     selector = selector.replace("'", '"')
     namespace = command(client, lane, ["get", "namespace", lane.namespace, "-o", selector])
     if namespace != f"true|k656|{lane.name}":
         raise PermissionError("Namespace does not belong to the K656 lane")
-    resources = manifest(lane, api_networks)
-    for name, data in DATA.items():
+    resources = manifest(lane, api_networks, observer=observer)
+    evidence = OBSERVER_EVIDENCE if observer else LEGACY_EVIDENCE
+    for name, data in (DATA | {evidence: {"evidence.json": "{}"}}).items():
         previous = command(client, lane, ["get", "configmap", name, "--ignore-not-found", "-o",
             selector + '{"|"}{.metadata.labels.sre-bench\\.corvo\\.dev/lane}'])
         if not previous:
@@ -148,11 +152,12 @@ def main():
     parser.add_argument("--kubeconfig", type=Path, required=True)
     parser.add_argument("--context", required=True)
     parser.add_argument("--api-address", type=ip_network, action="append", required=True)
+    parser.add_argument("--observer", action="store_true", help="Read the dedicated lane observer's evidence")
     parser.add_argument("lanes", nargs="+", type=Lane)
     args = parser.parse_args()
     client = KubeConfigMaps(args.kubeconfig, args.context, writable=True)
     for lane in args.lanes:
-        install(client, lane, args.api_address)
+        install(client, lane, args.api_address, observer=args.observer)
 
 
 if __name__ == "__main__":
