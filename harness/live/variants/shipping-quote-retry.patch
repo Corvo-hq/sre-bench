@@ -1,0 +1,26 @@
+--- a/src/shipping/src/shipping_service/quote.rs
++++ b/src/shipping/src/shipping_service/quote.rs
+@@ -68,5 +68,18 @@
+-    let mut response = client
+-        .post(quote_service_addr)
+-        .trace_request()
+-        .send_json(&reqbody)
+-        .await
++    let attempt = || {
++        client
++            .post(quote_service_addr.as_str())
++            .trace_request()
++            .send_json(&reqbody)
++    };
++    let mut result = attempt().await;
++    if result.is_err() {
++        let timestamp = std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .unwrap_or_default()
++            .as_secs();
++        let trace = get_active_span(|span| span.span_context().trace_id());
++        eprintln!("SHIPPING_QUOTE_RETRY {trace} {timestamp}");
++        actix_web::rt::time::sleep(std::time::Duration::from_millis(35)).await;
++        result = attempt().await;
++    }
++    let mut response = result
