@@ -36,8 +36,21 @@ Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/ale
 - 無 agent 驗證用獨立 bridge 查唯讀 SQL，根據合成 Checkout 回應的 UUID 比對 Accounting 配送、商品行數及入帳時間，並擷取實際工作負載的事件。長期 lane 內部署需要從 infra 取得唯讀 SQL 身分、DSN 掛載和 lane 不可越權的遙測查詢身分。
 - 無 agent pilot 為每次執行建立短保留 Kafka topic，驗證初始 partition offset，並將 Checkout 和 Accounting 一起換到新 topic。它檢查空的 Valkey 世代 keyspace、無既有合成交易、付款 fixture 就緒及清空的 0700 workspace。還原時保護原 workload env 值。共用種子資料保留在原 lane 資料庫，正式案例需要另行驗證其 schema 與 seed 基準。
 - K30 在自己的 topic 使用兩個 partition，以同一世代下的專用 Kafka client ID 設定與清除 producer quota。T22 使用兩個 lane 內各自獨立的 Valkey，透過原生 eviction 計數與相同租戶的應用版本缺失取樣。C04 在 Accounting 內為該世代建立 Npgsql 連線池，讓合成訂單用相同 pool 寫入原本的 Accounting tables。
-- T21 的 60 秒設定依序在同一合成 key 上開三個 20 秒的列鎖交易，讓入帳佇列累積延遲，每次 SQL 寫入的鎖等待維持在 Npgsql 預設的 30 秒命令逾時以內。還原終止該 run 的持鎖連線，並核對實際成功的 Checkout 訂單是否入帳。[Npgsql 命令逾時](https://www.npgsql.org/doc/connection-string-parameters.html#timeouts-and-keepalive)
+- T21 的 60 秒設定依序在同一合成 key 上開三個 20 秒的列鎖交易，讓入帳佇列累積延遲。每段持鎖以 22 秒 SQL statement timeout 為上限，替 Npgsql 預設的 30 秒命令逾時保留餘裕。還原終止該 run 的持鎖連線，並核對實際成功的 Checkout 訂單是否入帳。[Npgsql 命令逾時](https://www.npgsql.org/doc/connection-string-parameters.html#timeouts-and-keepalive)
 - V24 啟動同 lane 的舊版 Shipping 工作負載，從發布器驗證其正常報價。新版用自己的 digest 過完整基線。注入期間 Shipping 代理將連線交替送至兩個版本，獨立 verifier 要求兩個版本的路由訊號、配送欄位錯誤與 SLO breach 同窗出現。
 - 私有 Gateway 目前只有 HTTP listener。正式 reset 的 `dns_tls` 需要 infra 提供私有 DNS 解析、HTTPS listener、lane hostname 憑證及受控端信任根。現有 pilot 驗證 Kubernetes API TLS 及 lane 內 Service 連線，這兩項獨立保存。
 - Gateway 預算守衛每 15 分鐘要求新 GCP 估算或費用樣本。目前 corvo-qa 帳號看不到費用匯出資料集。資源盤點估算以 K656 cluster、node pool、VM、磁碟及 registry 為篩選條件，採節點數上限，另含 GKE、Gateway、用量與 Cloud Build 餘裕。樣本寫入來源、盤點與時間戳。費用為規劃估算，無法對帳。
   [GKE 定價](https://cloud.google.com/kubernetes-engine/pricing)・[Compute Engine 定價](https://cloud.google.com/products/compute/pricing/general-purpose)・[Cloud Load Balancing 定價](https://cloud.google.com/load-balancing/pricing)・[Cloud Build 定價](https://cloud.google.com/build/pricing)
+
+## Pilot 映像變體
+
+| Cloud Build 來源 | 需要這個變體的機制 |
+| --- | --- |
+| `checkout` | C01、K30、K31 |
+| `accounting` | C04 |
+| `payment-hop` | N11 |
+| `shipping` | N12、V24、V28、K31 |
+| `cart` | T22 |
+| `product-catalog` | I34 |
+
+K31 同時需要 Checkout 與 Shipping 的 digest。N11 的 `payment-hop` 先以 `harness.live.proxy` 安裝並接到付款路徑。其餘變體以 `harness.live.variant_rollout` 部署，pilot 在基線後重新確認 digest，再注入故障。

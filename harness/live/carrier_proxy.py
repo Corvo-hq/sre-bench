@@ -19,6 +19,7 @@ TTL = 40
 CACHE = {}
 CACHE_LOCK = Lock()
 ORIGIN_SLOT = Lock()
+ORIGIN_SERVICE_SECONDS = 0.035
 MAX_ORIGIN_WAIT = 0.8
 
 
@@ -78,7 +79,7 @@ class Carrier(BaseHTTPRequestHandler):
                 return 200, cached[1]
             started = time.monotonic()
             code, data = self.forward(body)
-            time.sleep(max(0, 0.045 - (time.monotonic() - started)))
+            time.sleep(max(0, ORIGIN_SERVICE_SECONDS - (time.monotonic() - started)))
             if code == 200:
                 with CACHE_LOCK:
                     CACHE[key] = (deadline, data)
