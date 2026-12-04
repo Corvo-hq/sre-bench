@@ -1,0 +1,44 @@
+--- a/src/checkout/main.go
++++ b/src/checkout/main.go
+@@ -572,0 +573,26 @@
++func k656PaymentDeadline(ctx context.Context) time.Duration {
++	id := trace.SpanContextFromContext(ctx).TraceID().String()
++	if id[:8] != "6546560a" && id[:8] != "6546560b" {
++		return 0
++	}
++	data, err := os.ReadFile("/sre-bench/profile.json")
++	if err != nil {
++		return 0
++	}
++	var profile struct {
++		Profile   string `json:"profile"`
++		Condition string `json:"condition"`
++		Intensity int    `json:"intensity"`
++	}
++	if json.Unmarshal(data, &profile) != nil || profile.Profile != "payment-deadline" ||
++		(profile.Condition != "steady" && profile.Condition != "peak") {
++		return 0
++	}
++	switch profile.Intensity {
++	case 80, 120, 180:
++		return time.Duration(profile.Intensity) * time.Millisecond
++	default:
++		return 0
++	}
++}
++
+@@ -581 +607,8 @@
+-	paymentResp, err := paymentService.Charge(ctx, &pb.ChargeRequest{
++	deadline := k656PaymentDeadline(ctx)
++	paymentCtx := ctx
++	if deadline > 0 {
++		var cancel context.CancelFunc
++		paymentCtx, cancel = context.WithTimeout(ctx, deadline)
++		defer cancel()
++	}
++	paymentResp, err := paymentService.Charge(paymentCtx, &pb.ChargeRequest{
+@@ -585,0 +619,4 @@
++		if deadline > 0 && ctx.Err() == nil && status.Code(err) == codes.DeadlineExceeded {
++			fmt.Fprintf(os.Stderr, "PAYMENT_DEADLINE %s %d\n",
++				trace.SpanContextFromContext(ctx).TraceID(), time.Now().Unix())
++		}

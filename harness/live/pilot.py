@@ -15,9 +15,15 @@ from harness.gateway import Budget
 from harness.lanes import KubeLifecycle
 from harness.storage import Journal
 
-from .payments import NEW, payment_service
+from .proxy import ROUTES, service
+from .evidence import ledger, samples
+from .postgres_lock import PostgresLockFault, require_fixture
+from .variant_rollout import matches, state
 
-SUPPORTED = {"R06", "D16"}
+SUPPORTED = {"C01", "R06", "D16", "R10", "N12", "D17", "T21", "I35"}
+MODE_ROUTES = {"D16": ROUTES["payment"], "R10": ROUTES["shipping"], "N12": ROUTES["quote"],
+               "D17": ROUTES["quote"], "I35": ROUTES["quote"]}
+VARIANT_WORKLOADS = {"C01": "checkout", "N12": "shipping"}
 
 
 def until(check, seconds):
@@ -40,9 +46,17 @@ def pilot(args):
     lifecycle = KubeLifecycle(args.kubeconfig, args.context, writable=True)
     verifier = Verifier(KubeConfigMaps(args.kubeconfig, args.context))
     driver = CatalogCPUFault(CatalogCPUClient(args.kubeconfig, args.context), journal)
-    injector = Injector(controls, catalog, {"catalog-cpu-cap": driver})
-    if args.fault == "D16" and payment_service(controls, lane)["spec"]["selector"] != NEW:
-        raise RuntimeError("The payment fixture proxy must be connected before the baseline")
+    injector = Injector(controls, catalog, {"catalog-cpu-cap": driver,
+                                           "ledger-row-hold": PostgresLockFault(controls)})
+    if args.fault == "T21":
+        require_fixture(controls, lane)
+    route = MODE_ROUTES.get(args.fault)
+    if route and service(controls, lane, route)["spec"]["selector"] != route.proxy_selector:
+        raise RuntimeError("The fixture proxy must be connected before the baseline")
+    workload = VARIANT_WORKLOADS.get(args.fault)
+    image = state(controls, lane, workload)[1] if workload else None
+    if workload and not matches(image, workload):
+        raise RuntimeError("Stage the built variant image before the baseline")
     run = uuid4().hex
     stages = {}
 
@@ -59,32 +73,58 @@ def pilot(args):
     try:
         if controls.read(lane)[1] is not None:
             raise RuntimeError("A different run owns this lane")
-        traffic = args.condition if args.fault == "R06" else "steady"
+        catalog_traffic = "browse-step" if args.step_traffic and args.condition == "browse-peak" else args.condition
+        traffic = {"R06": catalog_traffic, "R10": "shipping-peak", "I35": "quote-expiry",
+                   "C01": "browse-peak" if args.condition == "peak" else "steady"}.get(args.fault, "steady")
         reset = lifecycle.request(lane, "reset", f"{run}:reset", time.time() + 80, traffic=traffic)
         record("reset", checks=reset["checks"])
         stage = "baseline"
         started = time.time()
         stages[stage] = started
         healthy = until(lambda: verifier.healthy_since(lane, started, time.time(), 600), 800)
-        record("baseline", start=started, confirmed_at=healthy)
+        record("baseline", start=started, confirmed_at=healthy, variant_image=image)
         stage = "inject"
         budget.preflight()
+        if workload and state(controls, lane, workload)[1] != image:
+            raise RuntimeError("The workload digest changed after baseline smoke")
         started = time.time()
         stages[stage] = started
+        injector.inject(lane, run, args.fault, args.condition, args.intensity)
+        record("inject", started=started)
+        qualification_error = None
         try:
-            injector.inject(lane, run, args.fault, args.condition, args.intensity)
-            record("inject", started=started)
             stage = "qualify"
             activated = until(lambda: verifier.qualify(lane, mechanism, started, time.time()), 270)
             record("qualified", breach_start=activated)
+        except TimeoutError as error:
+            qualification_error = error
+            record("qualification_timeout", reason=str(error))
         finally:
+            stage = "restore"
             injector.restore(lane, run)
             record("restore")
         stage = "recovery"
         recovered = time.time()
         stages[stage] = recovered
         confirmed = until(lambda: verifier.healthy_since(lane, recovered, time.time(), 300, mechanism), 540)
+        reported = samples(controls, lane, since=f"{int(time.time() - started) + 60}s")
+        at_risk = [row for start, rows in reported.items() if started - 15 <= start < recovered
+                   for row in rows if row["order"]]
+        if not at_risk:
+            raise RuntimeError("No fault-period Checkout orders are available for reconciliation")
+        missing = 0
+        for offset in range(0, len(at_risk), 100):
+            batch = at_risk[offset:offset + 100]
+            orders = ledger(controls, lane, batch)
+            missing += sum(not (order := orders.get(row["order"])) or order["shipping"] != 1
+                           or order["items"] != 1 for row in batch)
+        record("fault_orders_reconciled", count=len(at_risk), missing_or_duplicate=missing)
+        if missing:
+            raise RuntimeError("Fault-period Checkout orders did not all reach Accounting")
         record("recovery", confirmed_at=confirmed)
+        if qualification_error:
+            stage = "qualify"
+            raise qualification_error
     except (RuntimeError, ValueError, KeyError, TimeoutError, KeyboardInterrupt) as error:
         record("failed", failed_stage=stage, reason=str(error))
         return 1
@@ -118,6 +158,7 @@ def main():
     parser.add_argument("fault", choices=sorted(SUPPORTED))
     parser.add_argument("condition")
     parser.add_argument("intensity", type=int)
+    parser.add_argument("--step-traffic", action="store_true", help="Run R06 browse peak at 40 requests per second")
     args = parser.parse_args()
 
     def interrupt(_signum, _frame):

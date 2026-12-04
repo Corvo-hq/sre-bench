@@ -1,0 +1,144 @@
+"""Private carrier fixture with a region-specific response latency tail."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from os import close
+from pathlib import Path
+import re
+from socket import SOL_SOCKET, SO_LINGER
+from struct import pack
+from threading import Lock
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+PROFILE = Path("/fault/profile.json")
+ORIGIN = "http://sre-bench-quote-origin:8080"
+REGIONS = {"6546560a": "region-a", "6546560b": "region-b"}
+TRACE = re.compile(r"00-(6546560[ab])[a-f0-9]{24}-[a-f0-9]{16}-[a-f0-9]{2}")
+TTL = 40
+CACHE = {}
+CACHE_LOCK = Lock()
+ORIGIN_SLOT = Lock()
+MAX_ORIGIN_WAIT = 0.8
+
+
+def current():
+    try:
+        return json.loads(PROFILE.read_bytes()) or {}
+    except (ValueError, OSError):
+        return {}
+
+
+class Carrier(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def forward(self, body=None):
+        try:
+            headers = {"Content-Type": "application/json"}
+            if trace := self.headers.get("traceparent"):
+                headers["traceparent"] = trace
+            request = Request(ORIGIN + self.path, data=body, headers=headers)
+            with urlopen(request, timeout=1.2) as response:
+                data = response.read(4097)
+                code = response.status if len(data) <= 4096 else 502
+        except HTTPError as error:
+            error.close()
+            code, data = error.code, b""
+        except OSError:
+            code, data = 502, b""
+        return code, data
+
+    def cached_quote(self, body, bucket, region, settings):
+        now = time.monotonic()
+        aligned = settings.get("profile") == "quote-aligned-expiry" and (
+            settings.get("condition") == region and settings.get("intensity") in (10, 20, 40)
+        )
+        ttl = settings["intensity"] if aligned else TTL
+        offset = 0 if aligned else bucket * TTL / 16
+        deadline = ((now - offset) // ttl + 1) * ttl + offset
+        key = (region, bucket, body)
+        with CACHE_LOCK:
+            if len(CACHE) >= 128 and key not in CACHE:
+                return 503, b""
+            cached = CACHE.get(key)
+        if cached and cached[0] == deadline:
+            return 200, cached[1]
+        if not ORIGIN_SLOT.acquire(timeout=MAX_ORIGIN_WAIT):
+            return 503, b""
+        waited = time.monotonic() - now
+        try:
+            with CACHE_LOCK:
+                cached = CACHE.get(key)
+            if cached and cached[0] == deadline:
+                return 200, cached[1]
+            started = time.monotonic()
+            code, data = self.forward(body)
+            time.sleep(max(0, 0.045 - (time.monotonic() - started)))
+            if code == 200:
+                with CACHE_LOCK:
+                    CACHE[key] = (deadline, data)
+            if aligned and waited >= 0.15:
+                print("QUOTE_ORIGIN_PRESSURE " + json.dumps({"time": time.time(), "seconds": waited,
+                      "region": region}), flush=True)
+            return code, data
+        finally:
+            ORIGIN_SLOT.release()
+
+    def respond(self, status, body):
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/ready":
+            self.respond(*self.forward())
+        else:
+            self.respond(404, b"")
+
+    def do_POST(self):
+        if self.path != "/getquote":
+            self.respond(404, b"")
+            return
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4096:
+                raise ValueError("Invalid quote size")
+            body = self.rfile.read(size)
+        except ValueError:
+            self.respond(400, b"")
+            return
+        trace = self.headers.get("traceparent", "")
+        match = TRACE.fullmatch(trace)
+        started = time.monotonic()
+        settings = current()
+        if (match and settings.get("profile") == "quote-hop-resets"
+                and settings.get("condition") == {"6546560a": "route-a", "6546560b": "route-b"}[match[1]]
+                and settings.get("intensity") in (5, 10, 20)
+                and int(trace[10:18], 16) % 100 < settings["intensity"]):
+            self.connection.setsockopt(SOL_SOCKET, SO_LINGER, pack("ii", 1, 0))
+            self.close_connection = True
+            close(self.connection.detach())
+            print("QUOTE_RESET " + json.dumps({"time": time.time(), "trace": trace[3:35]}), flush=True)
+            return
+        trace_id = trace[3:35]
+        if match and trace_id[8:10] == "35":
+            code, data = self.cached_quote(body, int(trace_id[10], 16), REGIONS[match[1]], settings)
+        else:
+            code, data = self.forward(body)
+        if (code == 200 and match and settings.get("profile") == "carrier-mock-tail"
+                and settings.get("condition") == REGIONS[match[1]] and settings.get("intensity") in (
+                    250, 400, 650
+                ) and int(trace[26:32], 16) % 4 == 0):
+            time.sleep(settings["intensity"] / 1000)
+            elapsed = time.monotonic() - started
+            if elapsed >= 0.25:
+                print("CARRIER_LATENCY " + json.dumps({"time": time.time(), "seconds": elapsed,
+                      "region": REGIONS[match[1]]}), flush=True)
+        self.respond(code, data)
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("0.0.0.0", 8080), Carrier).serve_forever()

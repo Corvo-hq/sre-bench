@@ -30,7 +30,7 @@ Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/ale
 
 ## K656 pilot 所需的叢集層級依賴
 
-- Cloud Build API 需由 infra 在 corvo-qa 啟用，建置身分需能推送到 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656`，GKE node identity 需能拉取此 repository 的 digest。K656 harness 目前從 API 收到 `SERVICE_DISABLED`。影像變體需先以未啟用 fault 的同一 digest 通過正常流量，再開啟故障機制。
+- Cloud Build API 需由 infra 在 corvo-qa 啟用，並指定 K656 專用 GCS 原始碼暫存位置。建置身分需能讀取暫存來源並推送到 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656`，GKE node identity 需能拉取此 repository 的 digest。K656 harness 目前從 API 收到 `SERVICE_DISABLED`。影像變體需先以未啟用 fault 的同一 digest 通過正常流量，再開啟故障機制。
 - R06 verifier 需要 lane Product Catalog cgroup 的 `container_cpu_cfs_throttled_periods_total`。目前維運 kubeconfig 可讀 kubelet cAdvisor。長期發布請由 infra 提供 lane 篩選後的查詢介面，並確認開啟 CPU cap 後有對應時序。
 - Lifecycle 和 publisher 各用獨立 ServiceAccount，以固定名稱的 ConfigMap 和 Deployment 權限存取 Kubernetes API。部署命令需要 control-plane Service IP 與私有 endpoint，為兩個 Pod 的 TCP 443 例外，並走既有 lane 內 DNS。兩者沒有叢集 RBAC。
 - 無 agent 驗證的 ledger bridge 使用維運身分執行唯讀 SQL，根據合成 Checkout 回應的 UUID 比對 Accounting 訂單及入帳時間。若需全自動 lane 部署，由 infra 提供 scoped 唯讀 SQL 身分與 lane DSN 的掛載契約。

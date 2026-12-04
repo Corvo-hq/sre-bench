@@ -9,6 +9,8 @@ from uuid import UUID
 
 from injector.control import KubeConfigMaps, Lane
 
+from .postgres_lock import waiting
+
 LEDGER = "sre-bench-ledger-evidence"
 COUNTER = "container_cpu_cfs_throttled_periods_total"
 INTERVAL = 5
@@ -36,6 +38,40 @@ def declined_payments(client, lane):
     except subprocess.CalledProcessError:
         return set()
     return {json.loads(line[14:])["trace"] for line in stdout.splitlines() if line.startswith("PAYMENT_LIMIT ")}
+
+
+def dependency_signals(client, lane):
+    signals = defaultdict(set)
+    resets = defaultdict(set)
+    for workload, markers in (
+        ("sre-bench-shipping-proxy", {"TRANSPORT": "shipping.connection_rejected"}),
+        ("sre-bench-quote-proxy", {"CARRIER_LATENCY": "quote.carrier_tail", "QUOTE_RESET": "quote.hop_resets",
+                                  "QUOTE_ORIGIN_PRESSURE": "quote.aligned_expiry_origin_pressure"}),
+    ):
+        try:
+            logs = cmd(client, lane, "logs", f"deployment/{workload}", "--since=90s")
+        except subprocess.CalledProcessError:
+            continue
+        for line in logs.splitlines():
+            marker, _, payload = line.partition(" ")
+            if marker in markers:
+                event = json.loads(payload)
+                start = int(event["time"]) // 15 * 15
+                signals[start].add(markers[marker])
+                if marker == "QUOTE_RESET":
+                    resets[start].add(event["trace"])
+    for workload, marker, signal in (
+        ("checkout", "PAYMENT_DEADLINE ", "checkout.payment_deadline"),
+        ("shipping", "SHIPPING_QUOTE_RETRY ", "shipping.retry_amplification"),
+    ):
+        logs = cmd(client, lane, "logs", f"deployment/{workload}", "--since=90s")
+        for line in logs.splitlines():
+            if line.startswith(marker):
+                _, trace, stamp = line.split()
+                start = int(stamp) // 15 * 15
+                if workload == "checkout" or trace in resets[start]:
+                    signals[start].add(signal)
+    return signals
 
 
 def ledger(client, lane, rows):
@@ -68,8 +104,9 @@ def cpu_counters(client, lane):
             if line.startswith(COUNTER + "{") and f'namespace="{lane.namespace}"' in line and (
                 'container="product-catalog"' in line
             ):
-                name, value, *_ = line.rsplit(maxsplit=2)
-                series[name] = float(value)
+                name, _, values = line.rpartition("} ")
+                if name:
+                    series[name] = float(values.split()[0])
     return series
 
 
@@ -78,7 +115,7 @@ class Evidence:
         self.client = client
         self.lane = lane
         self.cpu = {}
-        self.signal_buckets = set()
+        self.signals = defaultdict(set)
 
     def publish(self):
         now = time.time()
@@ -86,27 +123,31 @@ class Evidence:
         try:
             counters = cpu_counters(self.client, self.lane)
             if any(value > self.cpu.get(dimensions, value) for dimensions, value in counters.items()):
-                self.signal_buckets.add(bucket)
+                self.signals[bucket].add("catalog.cpu_throttled")
             self.cpu = counters
         except (OSError, ValueError, subprocess.SubprocessError):
             self.cpu = {}
+        if waiting(self.client, self.lane):
+            self.signals[bucket].add("postgres.accounting_row_lock_wait")
         obj = self.client._get(self.lane, LEDGER)
         data = json.loads(obj.get("data", {}).get("evidence.json", "{}"))
         new = {key: value for key, value in data.items() if int(key) >= bucket - 150}
         reported = samples(self.client, self.lane)
-        declined = declined_payments(self.client, self.lane)
-        for start, samples_at_start in reported.items():
-            key = str(start)
-            if now >= start + 15 + 33 and "payment_failures" not in new.get(key, {}):
+        fresh = {start: rows for start, rows in reported.items()
+                 if now >= start + 15 + 33 and "payment_failures" not in new.get(str(start), {})}
+        if fresh:
+            declined = declined_payments(self.client, self.lane)
+            dependency = dependency_signals(self.client, self.lane)
+            for start, samples_at_start in fresh.items():
                 payment_failures = sum(row["trace"] in declined for row in samples_at_start)
-                signals = []
-                if start in self.signal_buckets:
-                    signals.append("catalog.cpu_throttled")
+                signals = dependency[start] | self.signals[start]
                 if payment_failures:
-                    signals.append("payment.mock_rate_limited")
-                new[key] = {"orders": ledger(self.client, self.lane, samples_at_start),
-                            "signals": signals, "payment_failures": payment_failures}
-        self.signal_buckets = {start for start in self.signal_buckets if start >= bucket - 150}
+                    signals.add("payment.mock_rate_limited")
+                new[str(start)] = {"orders": ledger(self.client, self.lane, samples_at_start),
+                                   "signals": sorted(signals), "payment_failures": payment_failures}
+        for start in list(self.signals):
+            if start < bucket - 150:
+                del self.signals[start]
         if data != new:
             obj["data"]["evidence.json"] = json.dumps(new, separators=(",", ":"), sort_keys=True)
             self.client._call(self.lane, ["replace", "-f", "-", "-o", "json"], obj)
