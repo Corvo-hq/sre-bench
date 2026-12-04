@@ -1,0 +1,98 @@
+"""Prepare a fresh generation of real lane state without clearing prior runs."""
+import json
+import re
+
+from .deploy import command, wait_ready
+from .postgres_lock import psql
+
+GENERATION = re.compile(r"[0-9a-f]{32}")
+TOPIC = re.compile(r"k656-pilot-[0-9a-f]{32}")
+TOPICS_CLI = "/opt/kafka/bin/kafka-topics.sh"
+KAFKA_TOPIC = "KAFKA_TOPIC"
+WORKLOADS = ("accounting", "checkout")
+
+
+def kafka(client, lane, *args):
+    return command(client, lane, ["exec", "deploy/kafka", "--", TOPICS_CLI,
+                                  "--bootstrap-server", "kafka:9092", *args])
+
+
+def topic_env(client, lane, workload):
+    path = ('jsonpath={.metadata.labels.sre-bench}{"|"}{.metadata.labels.sre-bench-card}{"|"}'
+            '{.metadata.labels.sre-bench-lane}{"|"}{.metadata.resourceVersion}{"|"}'
+            '{.spec.template.spec.containers[*].name}{"|"}'
+            '{.spec.template.spec.containers[0].env[*].name}{"|"}'
+            '{.spec.template.spec.containers[0].env[?(@.name=="KAFKA_TOPIC")].value}')
+    owned, card, name, rv, container, env, topic = command(
+        client, lane, ["get", "deployment", workload, "-o", path]).split("|")
+    if (owned, card, name, container) != ("true", "k656", lane.name, workload):
+        raise PermissionError("Unexpected topic consumer or producer")
+    names = env.split()
+    if not names or names.count(KAFKA_TOPIC) > 1 or (
+        KAFKA_TOPIC in names and topic != "orders" and not TOPIC.fullmatch(topic)
+    ):
+        raise RuntimeError("A K656 topic rollout requires a known literal topic")
+    return rv, names.index(KAFKA_TOPIC) if KAFKA_TOPIC in names else None, topic or None
+
+
+def set_topic(client, lane, workload, before, after):
+    version, index, current = topic_env(client, lane, workload)
+    if current == after:
+        return
+    if current != before:
+        raise RuntimeError("Another writer changed the Kafka topic")
+    path = "/spec/template/spec/containers/0/env"
+    patch = [{"op": "test", "path": "/metadata/resourceVersion", "value": version}]
+    if index is None:
+        patch.append({"op": "add", "path": f"{path}/-", "value": {"name": KAFKA_TOPIC, "value": after}})
+    elif after:
+        patch.append({"op": "replace", "path": f"{path}/{index}/value", "value": after})
+    else:
+        patch.append({"op": "remove", "path": f"{path}/{index}"})
+    command(client, lane, ["patch", "deployment", workload, "--type=json", "-p", json.dumps(patch), "-o", "name"])
+
+
+def prepare(client, lane, run_id, workspaces, before_rollout):
+    if GENERATION.fullmatch(run_id) is None or client.read(lane)[1] is not None:
+        raise RuntimeError("A fresh K656 generation requires an idle lane")
+    workspace = workspaces / lane.name / run_id
+    workspace.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if workspace.is_symlink() or any(workspace.iterdir()):
+        raise RuntimeError("The generation workspace must be private and empty")
+    topic = f"k656-pilot-{run_id}"
+    before = {name: topic_env(client, lane, name)[2] for name in WORKLOADS}
+    if len(set(before.values())) != 1 or any(value not in (None, "orders") for value in before.values()):
+        raise RuntimeError("Producer and consumer must share the baseline topic")
+    recorded = psql(client, lane, "SELECT count(*) FROM accounting.shipping "
+                    f"WHERE street_address IN ('1 K656 Pilot Way {run_id}', '2 K656 Pilot Way {run_id}');")
+    cart = command(client, lane, ["exec", "deploy/valkey-cart", "--", "valkey-cli", "--scan", "--pattern",
+                                  f"k656-harness-{run_id}-*"])
+    if recorded != "0" or cart.strip():
+        raise RuntimeError("The synthetic SQL or Valkey generation already exists")
+    kafka(client, lane, "--create", "--if-not-exists", "--topic", topic,
+          "--partitions", "1", "--replication-factor", "1", "--config", "retention.ms=7200000")
+    offsets = command(client, lane, ["exec", "deploy/kafka", "--", "/opt/kafka/bin/kafka-get-offsets.sh",
+                                     "--bootstrap-server", "kafka:9092", "--topic", topic, "--time", "latest"])
+    if f"{topic}:0:0" not in offsets.splitlines():
+        raise RuntimeError("The generation Kafka partition is not empty")
+    before_rollout(topic, before)
+    try:
+        for name in WORKLOADS:
+            set_topic(client, lane, name, before[name], topic)
+        for name in WORKLOADS:
+            wait_ready(client, lane, name)
+    except BaseException:
+        restore(client, lane, topic, before)
+        raise
+    return topic, before, ["database", "kafka", "valkey", "workspace"]
+
+
+def restore(client, lane, topic, previous):
+    if not TOPIC.fullmatch(topic) or set(previous) != set(WORKLOADS) or any(
+        value not in (None, "orders") for value in previous.values()
+    ):
+        raise ValueError("Unexpected generation rollback plan")
+    for name in reversed(WORKLOADS):
+        set_topic(client, lane, name, topic, previous[name])
+    for name in WORKLOADS:
+        wait_ready(client, lane, name)

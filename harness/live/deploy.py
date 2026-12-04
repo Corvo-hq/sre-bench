@@ -96,6 +96,16 @@ def command(client, lane, args, obj=None):
     return result.stdout
 
 
+def wait_ready(client, lane, workload):
+    for attempt in range(6):
+        try:
+            command(client, lane, ["rollout", "status", f"deploy/{workload}", "--timeout=12s"])
+            return
+        except RuntimeError:
+            if attempt == 5:
+                raise
+
+
 def install(client, lane, api_networks):
     selector = "jsonpath={.metadata.labels.sre-bench}{'|'}{.metadata.labels.sre-bench-card}{'|'}{.metadata.labels.sre-bench-lane}"
     selector = selector.replace("'", '"')

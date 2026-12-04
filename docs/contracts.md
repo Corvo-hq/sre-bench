@@ -33,7 +33,8 @@ Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/ale
 - Cloud Build API 需由 infra 在 corvo-qa 啟用，並指定 K656 專用 GCS 原始碼暫存位置。建置身分需能讀取暫存來源並推送到 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656`，GKE node identity 需能拉取此 repository 的 digest。K656 harness 目前從 API 收到 `SERVICE_DISABLED`。影像變體需先以未啟用 fault 的同一 digest 通過正常流量，再開啟故障機制。
 - R06 verifier 需要 lane Product Catalog cgroup 的 `container_cpu_cfs_throttled_periods_total`。目前維運 kubeconfig 可讀 kubelet cAdvisor。長期發布請由 infra 提供 lane 篩選後的查詢介面，並確認開啟 CPU cap 後有對應時序。
 - Lifecycle 和 publisher 各用獨立 ServiceAccount，以固定名稱的 ConfigMap 和 Deployment 權限存取 Kubernetes API。部署命令需要 control-plane Service IP 與私有 endpoint，為兩個 Pod 的 TCP 443 例外，並走既有 lane 內 DNS。兩者沒有叢集 RBAC。
-- 無 agent 驗證的 ledger bridge 使用維運身分執行唯讀 SQL，根據合成 Checkout 回應的 UUID 比對 Accounting 訂單及入帳時間。若需全自動 lane 部署，由 infra 提供 scoped 唯讀 SQL 身分與 lane DSN 的掛載契約。
-- Lifecycle 現有 reset 建立全新的 probe session 命名空間，檢查 lane Deployment 和服務連線。完整 reset 還需要 seed／schema 與測試資料的基準、Kafka topic／offset 及 Valkey keyspace 的分代，加上憑證及隔離 workspace 的驗證。正式 harness 繼續按這些條件拒絕未完整重置的 lane。
+- 無 agent 驗證用獨立 bridge 查唯讀 SQL，根據合成 Checkout 回應的 UUID 比對 Accounting 配送、商品行數及入帳時間，並擷取實際工作負載的事件。長期 lane 內部署需要從 infra 取得唯讀 SQL 身分、DSN 掛載和 lane 不可越權的遙測查詢身分。
+- 無 agent pilot 為每次執行建立短保留 Kafka topic，驗證初始 partition offset，並將 Checkout 和 Accounting 一起換到新 topic。它檢查空的 Valkey 世代 keyspace、無既有合成交易、付款 fixture 就緒及清空的 0700 workspace。還原時保護原 workload env 值。共用種子資料保留在原 lane 資料庫，正式案例需要另行驗證其 schema 與 seed 基準。
+- 私有 Gateway 目前只有 HTTP listener。正式 reset 的 `dns_tls` 需要 infra 提供私有 DNS 解析、HTTPS listener、lane hostname 憑證及受控端信任根。現有 pilot 驗證 Kubernetes API TLS 及 lane 內 Service 連線，這兩項獨立保存。
 - Gateway 預算守衛每 15 分鐘要求新 GCP 估算或費用樣本。目前 corvo-qa 帳號看不到費用匯出資料集。資源盤點估算以 K656 cluster、node pool、VM、磁碟及 registry 為篩選條件，採節點數上限，另含 GKE、Gateway、用量與 Cloud Build 餘裕。樣本寫入來源、盤點與時間戳。費用為規劃估算，無法對帳。
   [GKE 定價](https://cloud.google.com/kubernetes-engine/pricing)・[Compute Engine 定價](https://cloud.google.com/products/compute/pricing/general-purpose)・[Cloud Load Balancing 定價](https://cloud.google.com/load-balancing/pricing)・[Cloud Build 定價](https://cloud.google.com/build/pricing)

@@ -6,12 +6,13 @@ import re
 
 from injector.control import CONTROL, KubeConfigMaps, Lane
 
-from .deploy import command
+from .deploy import command, wait_ready
 from .variant import REPOSITORY, VARIANTS
 
 BASE_IMAGES = {
     "checkout": "ghcr.io/open-telemetry/demo:3.1.0-checkout@sha256:d4448ff541290fc57cca71d4bfd35d522959edf62a8bb55158467583f9fad4e2",
     "shipping": "ghcr.io/open-telemetry/demo:3.1.0-shipping@sha256:7130dba0e77e90575b3f04fa8be39182cffe05f39df586a6620e9d221ee31e77",
+    "product-catalog": "ghcr.io/open-telemetry/demo:3.1.0-product-catalog@sha256:7578cbf65fa4f0fc68e077e4f299ecccaa31d9778d407e41ab5973d247fd4b8e",
 }
 VOLUME = "sre-bench-variant-profile"
 
@@ -53,27 +54,26 @@ def rollout(client, lane, workload, image=None):
         {"op": "test", "path": "/metadata/resourceVersion", "value": version},
         {"op": "replace", "path": f"{pod}/containers/0/image", "value": desired},
     ]
-    if workload == "checkout":
-        resources = (
-            (f"{pod}/volumes", volumes, {"name": VOLUME, "configMap": {"name": CONTROL,
-                "defaultMode": 420, "items": [{"key": "profile.json", "path": "profile.json"}]}}),
-            (f"{pod}/containers/0/volumeMounts", mounts, {"name": VOLUME,
-                "mountPath": "/sre-bench", "readOnly": True}),
-        )
-        for path, items, item in resources:
-            matching = [index for index, value in enumerate(items or []) if value["name"] == VOLUME]
-            if image:
-                if matching or any(value.get("mountPath") == "/sre-bench" for value in items or []):
-                    raise RuntimeError("The fault mount is already occupied")
-                patch.append({"op": "add", "path": path if items is None else path + "/-",
-                              "value": [item] if items is None else item})
-            else:
-                if len(matching) != 1 or items[matching[0]] != item:
-                    raise RuntimeError("The fault mount changed outside this rollout")
-                patch.append({"op": "remove", "path": path if len(items) == 1 else f"{path}/{matching[0]}"})
+    resources = (
+        (f"{pod}/volumes", volumes, {"name": VOLUME, "configMap": {"name": CONTROL,
+            "defaultMode": 420, "items": [{"key": "profile.json", "path": "profile.json"}]}}),
+        (f"{pod}/containers/0/volumeMounts", mounts, {"name": VOLUME,
+            "mountPath": "/sre-bench", "readOnly": True}),
+    )
+    for path, items, item in resources:
+        matching = [index for index, value in enumerate(items or []) if value["name"] == VOLUME]
+        if image:
+            if matching or any(value.get("mountPath") == "/sre-bench" for value in items or []):
+                raise RuntimeError("The fault mount is already occupied")
+            patch.append({"op": "add", "path": path if items is None else path + "/-",
+                          "value": [item] if items is None else item})
+        else:
+            if len(matching) != 1 or items[matching[0]] != item:
+                raise RuntimeError("The fault mount changed outside this rollout")
+            patch.append({"op": "remove", "path": path if len(items) == 1 else f"{path}/{matching[0]}"})
     command(client, lane, ["patch", "deployment", workload, "--type=json", "--patch", json.dumps(patch),
                            "-o", "name"])
-    command(client, lane, ["rollout", "status", f"deployment/{workload}", "--timeout=12s"])
+    wait_ready(client, lane, workload)
 
 
 def main():
@@ -81,7 +81,7 @@ def main():
     parser.add_argument("--kubeconfig", type=Path, required=True)
     parser.add_argument("--context", required=True)
     parser.add_argument("lane", type=Lane)
-    parser.add_argument("workload", choices=sorted(VARIANTS))
+    parser.add_argument("workload", choices=sorted(BASE_IMAGES))
     parser.add_argument("--image", help="Built registry digest. Omit to restore the base image")
     args = parser.parse_args()
     rollout(KubeConfigMaps(args.kubeconfig, args.context, writable=True), args.lane, args.workload, args.image)
