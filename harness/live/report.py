@@ -163,6 +163,10 @@ def markdown(events):
                     residual = sum(not signals.isdisjoint(item["signals"]) for item in propagating)
                     if residual:
                         facts.append(f"還原設定寫入後、生效前仍有 {residual} 個窗帶機制訊號")
+                if "recovery_started" in stages and (recovery := stages.get("recovery")):
+                    recovering = [item for item in observed if stages["recovery_started"]["start"] <= item["start"]
+                                  and item["end"] <= recovery["confirmed_at"]]
+                    facts.extend(window_diagnostics(recovering, "還原後"))
             if "pilot_observations" in stages and "inject" in stages:
                 end = stages.get("restore", {}).get("stamp", float("inf"))
                 windows = [item for item in observed

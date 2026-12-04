@@ -54,3 +54,5 @@ Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/ale
 | `product-catalog` | I34 |
 
 K31 同時需要 Checkout 與 Shipping 的 digest。N11 的 `payment-hop` 先以 `harness.live.proxy` 安裝並接到付款路徑。其餘變體以 `harness.live.variant_rollout` 部署，pilot 在基線後重新確認 digest，再注入故障。
+
+正式還原窗從工作負載收到空設定後開始。變體和 N11 代理的單一 replica 以唯讀 sidecar 檢查同一個 ConfigMap 掛載檔，Python 代理直接讀取其掛載檔。還原及清理時，sidecar 不寫入故障設定，變體回復原映像時一併移除。

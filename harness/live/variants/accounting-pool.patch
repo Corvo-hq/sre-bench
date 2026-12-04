@@ -15,19 +15,25 @@
 @@ -50,0 +56,2 @@
 +        if (_dbConnectionString != null)
 +            _fixturePool = new K656AccountingPool(_dbConnectionString);
-@@ -95 +102,10 @@
+@@ -95 +102,16 @@
 -            using var dbContext = new DBContext();
 +            var address = order.ShippingAddress ?? throw new InvalidOperationException("Order has no shipping address");
 +            var fixturePool = _fixturePool?.ForOrder(address.StreetAddress);
 +            using var dbContext = new DBContext(fixturePool);
 +            if (fixturePool != null)
 +            {
-+                var wait = Stopwatch.StartNew();
-+                dbContext.Database.OpenConnection();
-+                if (wait.ElapsedMilliseconds >= 200)
++                var pending = dbContext.Database.OpenConnectionAsync();
++                var delay = TimeSpan.FromMilliseconds(200);
++                while (Task.WhenAny(pending, Task.Delay(delay)).GetAwaiter().GetResult() != pending)
++                {
++                    if (pending.IsCompleted)
++                        break;
 +                    Console.WriteLine($"ACCOUNTING_POOL_WAIT {order.OrderId} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
++                    delay = TimeSpan.FromSeconds(5);
++                }
++                pending.GetAwaiter().GetResult();
 +            }
-@@ -122,5 +138,5 @@
+@@ -122,5 +144,5 @@
 -                StreetAddress = order.ShippingAddress.StreetAddress,
 -                City = order.ShippingAddress.City,
 -                State = order.ShippingAddress.State,
@@ -38,5 +44,5 @@
 +                State = address.State,
 +                Country = address.Country,
 +                ZipCode = address.ZipCode,
-@@ -158,0 +175 @@
+@@ -158,0 +181 @@
 +        _fixturePool?.Dispose();
