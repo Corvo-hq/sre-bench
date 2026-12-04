@@ -39,7 +39,7 @@ Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/ale
 - T21 的 60 秒設定依序在同一合成 key 上開三個 20 秒的列鎖交易，讓入帳佇列累積延遲。每段持鎖以 22 秒 SQL statement timeout 為上限，替 Npgsql 預設的 30 秒命令逾時保留餘裕。還原終止該 run 的持鎖連線，並核對實際成功的 Checkout 訂單是否入帳。[Npgsql 命令逾時](https://www.npgsql.org/doc/connection-string-parameters.html#timeouts-and-keepalive)
 - V24 啟動同 lane 的舊版 Shipping 工作負載，從發布器驗證其正常報價。新版用自己的 digest 過完整基線。注入期間 Shipping 代理將連線交替送至兩個版本，獨立 verifier 要求兩個版本的路由訊號、配送欄位錯誤與 SLO breach 同窗出現。
 - 私有 Gateway 目前只有 HTTP listener。正式 reset 的 `dns_tls` 需要 infra 提供私有 DNS 解析、HTTPS listener、lane hostname 憑證及受控端信任根。現有 pilot 驗證 Kubernetes API TLS 及 lane 內 Service 連線，這兩項獨立保存。
-- Gateway 預算守衛每 15 分鐘要求新 GCP 估算或費用樣本。目前 corvo-qa 帳號看不到費用匯出資料集。資源盤點估算以 K656 cluster、node pool、VM、磁碟及 registry 為篩選條件，採節點數上限，另含 GKE、Gateway、用量與 Cloud Build 餘裕。樣本寫入來源、盤點與時間戳。費用為規劃估算，無法對帳。
+- Gateway 預算守衛每 15 分鐘要求新 GCP 估算或費用樣本。目前 corvo-qa 帳號看不到費用匯出資料集。資源盤點估算以 K656 cluster、node pool、VM、磁碟及 registry 為篩選條件，採節點數上限，另含 GKE、Gateway、用量與 Cloud Build 餘裕。樣本寫入來源、盤點與時間戳。API 暫時失敗時按原間隔重試，樣本過期時預算守衛停發。費用為規劃估算，無法對帳。
   [GKE 定價](https://cloud.google.com/kubernetes-engine/pricing)・[Compute Engine 定價](https://cloud.google.com/products/compute/pricing/general-purpose)・[Cloud Load Balancing 定價](https://cloud.google.com/load-balancing/pricing)・[Cloud Build 定價](https://cloud.google.com/build/pricing)
 
 ## Pilot 映像變體
