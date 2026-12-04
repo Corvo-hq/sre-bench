@@ -5,6 +5,7 @@ import re
 from .deploy import command, wait_ready
 from .postgres_lock import psql
 from .receipts import read_receipts
+from .variant_rollout import READER
 
 GENERATION = re.compile(r"[0-9a-f]{32}")
 TOPIC = re.compile(r"k656-pilot-(?:k30-)?[0-9a-f]{32}")
@@ -24,9 +25,11 @@ def topic_env(client, lane, workload):
             '{.spec.template.spec.containers[*].name}{"|"}'
             '{.spec.template.spec.containers[0].env[*].name}{"|"}'
             '{.spec.template.spec.containers[0].env[?(@.name=="KAFKA_TOPIC")].value}')
-    owned, card, name, rv, container, env, topic = command(
+    owned, card, name, rv, containers, env, topic = command(
         client, lane, ["get", "deployment", workload, "-o", path]).split("|")
-    if (owned, card, name, container) != ("true", "k656", lane.name, workload):
+    if (owned, card, name) != ("true", "k656", lane.name) or containers.split() not in (
+        [workload], [workload, READER],
+    ):
         raise PermissionError("Unexpected topic consumer or producer")
     names = env.split()
     if not names or names.count(KAFKA_TOPIC) > 1 or (
