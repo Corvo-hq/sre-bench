@@ -16,9 +16,10 @@ from harness.gateway import Budget
 from harness.lanes import KubeLifecycle
 from harness.storage import Journal
 
+from . import shipping_legacy
 from .cart_cache import NAMES as CART_CACHES
 from .deploy import wait_ready
-from .proxy import ROUTES, image as proxy_image, service
+from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
 from .evidence import ledger, samples
 from .kafka_quota import KafkaQuotaFault
 from .postgres_lock import PostgresLockFault, require_fixture
@@ -29,7 +30,7 @@ SUPPORTED = {"C01", "C04", "R06", "D16", "R10", "N11", "N12", "D17", "T21", "T22
              "V24", "V28", "K30", "K31", "I34", "I35"}
 MODE_ROUTES = {"D16": ROUTES["payment"], "R10": ROUTES["shipping"], "N12": ROUTES["quote"],
                "D17": ROUTES["quote"], "I35": ROUTES["quote"], "N11": ROUTES["payment-hop"],
-               "K31": ROUTES["quote"]}
+               "K31": ROUTES["quote"], "V24": ROUTES["shipping"]}
 VARIANT_WORKLOADS = {"C01": ("checkout",), "C04": ("accounting",), "N12": ("shipping",), "T22": ("cart",),
                      "V24": ("shipping",), "V28": ("shipping",), "I34": ("product-catalog",),
                      "K30": ("checkout",), "K31": ("checkout", "shipping")}
@@ -94,6 +95,7 @@ def pilot(args):
     cleanup_ok = False
     topic = None
     previous = None
+    legacy_started = False
 
     def remember_generation(topic_name, baseline):
         nonlocal topic, previous
@@ -103,6 +105,12 @@ def pilot(args):
     try:
         if controls.read(lane)[1] is not None:
             raise RuntimeError("A different run owns this lane")
+        if args.fault == "V24":
+            install_proxy(controls, lane, route)
+            wait_ready(controls, lane, route.proxy)
+            legacy_started = True
+            shipping_legacy.install(controls, lane)
+            record("legacy_shipping_smoke")
         catalog_traffic = "browse-step" if args.step_traffic and args.condition == "browse-peak" else args.condition
         traffic = {"R06": catalog_traffic, "R10": "shipping-peak", "I35": "quote-expiry", "V28": "shipping-date",
                    "N11": "checkout-step", "K30": "checkout-step", "K31": "checkout-burst",
@@ -187,6 +195,8 @@ def pilot(args):
                 restore_topic(controls, lane, topic, previous)
             for workload in workloads:
                 rollout(controls, lane, workload)
+            if legacy_started:
+                shipping_legacy.remove(controls, lane)
             record("cleanup")
             cleanup_ok = True
             if stages:

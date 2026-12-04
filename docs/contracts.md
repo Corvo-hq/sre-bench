@@ -30,12 +30,13 @@ Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/ale
 
 ## K656 pilot 所需的叢集層級依賴
 
-- Cloud Build API 需由 infra 在 corvo-qa 啟用，並指定 K656 專用 GCS 原始碼暫存位置。建置身分需能讀取暫存來源並推送到 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656`，GKE node identity 需能拉取此 repository 的 digest。K656 harness 目前從 API 收到 `SERVICE_DISABLED`。影像變體需先以未啟用 fault 的同一 digest 通過正常流量，再開啟故障機制。
+- Cloud Build API 需由 infra 在 corvo-qa 啟用，並指定 K656 專用 GCS 原始碼暫存位置。送件身分需能上傳來源及使用建置身分。建置身分需能讀取暫存來源、寫入 Cloud Logging 並推送到 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656`。GKE node identity 需能拉取此 repository 的 digest。K656 harness 目前從 API 收到 `SERVICE_DISABLED`。影像變體需先以未啟用 fault 的同一 digest 通過正常流量，再開啟故障機制。[Cloud Build 建置身分](https://docs.cloud.google.com/build/docs/securing-builds/configure-user-specified-service-accounts)
 - R06 verifier 需要 lane Product Catalog cgroup 的 `container_cpu_cfs_throttled_periods_total`。目前維運 kubeconfig 可讀 kubelet cAdvisor。長期發布請由 infra 提供 lane 篩選後的查詢介面，並確認開啟 CPU cap 後有對應時序。
 - Lifecycle 和 publisher 各用獨立 ServiceAccount，以固定名稱的 ConfigMap 和 Deployment 權限存取 Kubernetes API。部署命令需要 control-plane Service IP 與私有 endpoint，為兩個 Pod 的 TCP 443 例外，並走既有 lane 內 DNS。兩者沒有叢集 RBAC。
 - 無 agent 驗證用獨立 bridge 查唯讀 SQL，根據合成 Checkout 回應的 UUID 比對 Accounting 配送、商品行數及入帳時間，並擷取實際工作負載的事件。長期 lane 內部署需要從 infra 取得唯讀 SQL 身分、DSN 掛載和 lane 不可越權的遙測查詢身分。
 - 無 agent pilot 為每次執行建立短保留 Kafka topic，驗證初始 partition offset，並將 Checkout 和 Accounting 一起換到新 topic。它檢查空的 Valkey 世代 keyspace、無既有合成交易、付款 fixture 就緒及清空的 0700 workspace。還原時保護原 workload env 值。共用種子資料保留在原 lane 資料庫，正式案例需要另行驗證其 schema 與 seed 基準。
 - K30 在自己的 topic 使用兩個 partition，以同一世代下的專用 Kafka client ID 設定與清除 producer quota。T22 使用兩個 lane 內各自獨立的 Valkey，透過原生 eviction 計數與相同租戶的應用版本缺失取樣。C04 在 Accounting 內為該世代建立 Npgsql 連線池，讓合成訂單用相同 pool 寫入原本的 Accounting tables。
+- V24 啟動同 lane 的舊版 Shipping 工作負載，從發布器驗證其正常報價。新版用自己的 digest 過完整基線。注入期間 Shipping 代理將連線交替送至兩個版本，獨立 verifier 要求兩個版本的路由訊號、配送欄位錯誤與 SLO breach 同窗出現。
 - 私有 Gateway 目前只有 HTTP listener。正式 reset 的 `dns_tls` 需要 infra 提供私有 DNS 解析、HTTPS listener、lane hostname 憑證及受控端信任根。現有 pilot 驗證 Kubernetes API TLS 及 lane 內 Service 連線，這兩項獨立保存。
 - Gateway 預算守衛每 15 分鐘要求新 GCP 估算或費用樣本。目前 corvo-qa 帳號看不到費用匯出資料集。資源盤點估算以 K656 cluster、node pool、VM、磁碟及 registry 為篩選條件，採節點數上限，另含 GKE、Gateway、用量與 Cloud Build 餘裕。樣本寫入來源、盤點與時間戳。費用為規劃估算，無法對帳。
   [GKE 定價](https://cloud.google.com/kubernetes-engine/pricing)・[Compute Engine 定價](https://cloud.google.com/products/compute/pricing/general-purpose)・[Cloud Load Balancing 定價](https://cloud.google.com/load-balancing/pricing)・[Cloud Build 定價](https://cloud.google.com/build/pricing)

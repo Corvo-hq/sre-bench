@@ -49,6 +49,7 @@ def prepare(source, destination, workload):
         "steps": [{"name": "gcr.io/cloud-builders/docker", "env": ["DOCKER_BUILDKIT=1"],
                    "args": ["build", "-f", dockerfile, "-t", "$_IMAGE", "."]}],
         "images": ["$_IMAGE"],
+        "options": {"logging": "CLOUD_LOGGING_ONLY"},
         "timeout": "1200s",
     }
     (destination / "cloudbuild.json").write_text(json.dumps(config, indent=2) + "\n")
