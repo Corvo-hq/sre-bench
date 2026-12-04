@@ -86,3 +86,10 @@
 原生 SigNoz Viewer 可向與 Collector 共用的可寫 ClickHouse 帳號送 SQL。P01–P04 使用獨立的私有 HTTPS 查詢入口。應用層只接受 lane、時間窗及查詢篩選參數；資料庫層以獨立密碼、固定唯讀設定和四張表的 SELECT grants 保護判分資料。入口使用既有觀測池與 ClickHouse，沒有新增 node pool、LoadBalancer 或公開 DNS。每個請求的時間窗和同時查詢數都有上限，以維持觀測寫入和 lane 基線的可比較性。部署及輪替見 [觀測維護](observability.md#p01p04-產品唯讀查詢)。
 
 Gateway namespace 保存 DB 密碼與 TLS 簽發 CA。叢集內 runner 在獨立 namespace，只取得產品 API key 和公開信任憑證。TLS 每日檢查並提前續發，使用同一 CA 讓 runner 沿用既有信任設定。
+
+## K656 Harness 實作取捨
+
+- 首批 16 種試跑候選為 C01、C04、R06、R10、N11、N12、D16、D17、T21、T22、V24、V28、K30、K31、I34、I35。每類兩種，兼顧同步結帳、非同步入帳、版本相容性與可在診斷時限內重現的週期故障。
+- 公開目錄定義可測機制、允許的控制項與參數範圍。正式案例選中的組合、種子和評分資料須留在私人 holdout，測試代理只接收不透明案號及診斷證據。
+- 注入器以 CAS 更新 lane 已存在且有擁有標籤的 ConfigMap。它提交宣告式 profile，lane 控制器負責消化 profile 和補償實際變更。獨立 verifier 根據服務探針與觀測窗口驗證機制及業務後果。間歇性故障須看到至少兩次發作，中間含一個已測且達標的窗口。
+- 本地測試使用記憶體儲存及獨立合成觀測窗口，覆蓋目錄各列的介面、作用域、注入冪等及回復條件。真實驗收須有 profile 消費端、實際負載、觀測發布端及映像來源。
