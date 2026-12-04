@@ -58,16 +58,22 @@ def markdown(events):
     catalog = load_catalog()
     yield "# K656 真實 lane 無 agent pilot 報告"
     yield ""
-    yield "基線要求四項 SLO 連續健康 600 秒。資格驗證要求目錄中的機制訊號和指定 SLO breach 同時出現在同一個已完成的觀測窗。還原後要求 300 秒健康窗及相關業務一致性檢查。每個實際 run 都保留 SQLite 事件與觀測窗。"
+    yield "基線要求四項 SLO 連續健康 600 秒。資格驗證要求目錄中的機制訊號和指定 SLO breach 同時出現在同一個已完成的觀測窗。還原後要求 300 秒健康窗及訂單逐筆核對。完整通過也要求釋放 lane 租約並保存觀測窗。"
     yield ""
     yield "新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。報告保留各次實際通過的檢查。私有 Gateway DNS 與 TLS 驗收仍待 infra。"
-    passed = sum(any({"baseline", "qualified", "recovery", "cleanup"} <= stages.keys()
-                     for _, _, stages in attempts) for attempts in results.values())
+    required = {"baseline", "inject", "qualified", "restore", "recovery", "cleanup", "pilot_lease_released"}
+    passed = sum(
+        any(required <= stages.keys()
+            and stages.get("fault_orders_reconciled", {}).get("missing_or_duplicate") == 0
+            and bool(stages.get("pilot_observations", {}).get("windows"))
+            for _, _, stages in attempts)
+        for attempts in results.values()
+    )
     total = sum(definition["pilot"] for definition in catalog.values())
     yield ""
     yield f"完整通過 {passed}/{total} 個機制。下表時間為 UTC，— 表示當時沒有這個階段的驗收紀錄。"
     yield ""
-    yield "| 機制 | Lane | Run | 基線 | 注入 | 機制與 SLO breach | 還原 | 迴復驗收 | 清理 |"
+    yield "| 機制 | Lane | Run | 基線 | 注入 | 機制與 SLO breach | 還原 | 恢復驗收 | 清理 |"
     yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
     for fault, definition in catalog.items():
         if not definition["pilot"]:
