@@ -1,0 +1,319 @@
+"""Run lifecycle and crash-safe lane ownership."""
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+import fcntl
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import time
+from typing import Callable, Protocol
+
+from injector.control import ImageAttestation, Injector, Lane
+from injector.verifier import Verifier
+
+from . import webhook
+from .adapters import Adapter, AgentRequest, Answer, Trigger
+from .evidence import EvidenceTools, Snapshot, encode
+from .storage import Journal
+
+RESET_CHECKS = frozenset({"manifest", "database", "kafka", "valkey", "mocks", "dns_tls", "workspace"})
+PHASE_SECONDS = {
+    "reset": 600, "baseline": 660, "inject": 60, "qualify": 300, "run": 1200,
+    "verify": 360, "cleanup": 660,
+}
+RUN_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}")
+
+
+class Stopped(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class KillSwitch:
+    flag: Path
+
+    def check(self):
+        if self.flag.exists():
+            raise Stopped("Benchmark kill switch is active")
+
+
+@dataclass(frozen=True)
+class Case:
+    id: str
+    seed: int
+    symptoms: str
+    fault_id: str | None = None
+    condition: str | None = None
+    intensity: int | None = None
+    image: ImageAttestation | None = None
+    traffic: str = "steady"
+    phase: str = "early"
+
+
+@dataclass(frozen=True)
+class Run:
+    id: str
+    lane: Lane
+    track: str
+    case: Case
+
+    def __post_init__(self):
+        if not RUN_ID.fullmatch(self.id) or self.track not in {"common", "native", "oracle"}:
+            raise ValueError("Invalid run identity")
+
+
+class LanePorts(Protocol):
+    def reset(self, lane: Lane, seed: int, traffic: str, phase: str, key: str, deadline: float) -> set[str]: ...
+    def cleanup(self, lane: Lane, key: str, deadline: float) -> None: ...
+    def capture(self, lane: Lane, start: float, end: float, deadline: float) -> Snapshot: ...
+    def persist(self, run_id: str, snapshot: Snapshot, event: Trigger) -> None: ...
+
+
+class AgentSessions(Protocol):
+    def open(self, run: Run, event: Trigger, tools: EvidenceTools | None,
+             deadline: float, check: Callable[[], None]) -> AgentRequest: ...
+    def close(self, run_id: str) -> None: ...
+
+
+class Runner:
+    def __init__(self, journal: Journal, kill: KillSwitch, injector: Injector,
+                 verifier: Verifier, ports: LanePorts, sessions: AgentSessions,
+                 clock=time.time, sleep=time.sleep):
+        self.journal = journal
+        self.kill = kill
+        self.injector = injector
+        self.verifier = verifier
+        self.ports = ports
+        self.sessions = sessions
+        self.clock = clock
+        self.sleep = sleep
+
+    @contextmanager
+    def _lock(self, lane: Lane):
+        lock_path = self.journal.path.parent / f"{lane.name}.lock"
+        with lock_path.open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise RuntimeError("Lane is held by an active process") from error
+            yield
+
+    @staticmethod
+    def _identity(run):
+        return sha256(encode(asdict(run))).hexdigest()
+
+    @staticmethod
+    def _binding(db, run_id):
+        row = db.execute("SELECT payload FROM events WHERE run_id=? AND kind='lease_acquired'",
+                         (run_id,)).fetchone()
+        return json.loads(row["payload"]) if row else {}
+
+    def _acquire(self, run: Run, execution: str, live: bool) -> bool:
+        identity = self._identity(run)
+        with self.journal.transaction() as db:
+            row = db.execute("SELECT state, lane FROM runs WHERE id=?", (run.id,)).fetchone()
+            if row:
+                binding = self._binding(db, run.id)
+                if row["lane"] != run.lane.name or row["state"] != "complete" or (
+                    binding.get("identity"), binding.get("execution")
+                ) != (identity, execution):
+                    raise RuntimeError("Run ID is already bound or requires recovery")
+                return False
+            if db.execute("SELECT 1 FROM leases WHERE lane=?", (run.lane.name,)).fetchone():
+                raise RuntimeError("Lane is quarantined until its owner completes cleanup")
+            db.execute("INSERT INTO runs VALUES(?,?,?)", (run.id, "active", run.lane.name))
+            db.execute("INSERT INTO leases VALUES(?,?,?)",
+                       (run.lane.name, run.id, self.clock() + sum(PHASE_SECONDS.values()) + 10))
+            self.journal.record(db, run.id, "lease_acquired", lane=run.lane.name, track=run.track,
+                                case_id=run.case.id, identity=identity, execution=execution, live=live)
+            return True
+
+    def check(self, run: Run, deadline: float):
+        self.kill.check()
+        with self.journal.transaction() as db:
+            row = db.execute("SELECT run_id,expires FROM leases WHERE lane=?", (run.lane.name,)).fetchone()
+        if not row or row["run_id"] != run.id or self.clock() >= min(deadline, row["expires"]):
+            raise Stopped("Run deadline or lease expired")
+
+    @contextmanager
+    def _phase(self, run: Run, phase: str, seconds: float | None = None):
+        deadline = self.clock() + (seconds or PHASE_SECONDS[phase])
+        if phase != "cleanup":
+            self.check(run, deadline)
+        self.journal.append(run.id, "phase_start", phase=phase, deadline=deadline, key=f"{run.id}:{phase}")
+        try:
+            yield deadline
+            if self.clock() > deadline:
+                raise TimeoutError(f"{phase} exceeded its deadline")
+        except BaseException as error:
+            self.journal.append(run.id, "phase_error", phase=phase, error=type(error).__name__)
+            raise
+        self.journal.append(run.id, "phase_end", phase=phase)
+
+    def _until(self, callback, deadline, check=None):
+        while self.clock() < deadline:
+            if check is not None:
+                check()
+            result = callback()
+            if result is not None:
+                return result
+            self.sleep(max(0, min(5, deadline - self.clock())))
+        return None
+
+    def _cleanup(self, run: Run, mechanism: dict | None):
+        with self._phase(run, "cleanup") as deadline:
+            # Revoke access before restoring the fixture. Either operation can be retried.
+            try:
+                self.sessions.close(run.id)
+            finally:
+                self.injector.restore(run.lane, run.id)
+                start = self.clock()
+                self.ports.cleanup(run.lane, f"{run.id}:cleanup", deadline)
+            healthy = self._until(
+                lambda: self.verifier.healthy_since(run.lane, start, self.clock(), 300, mechanism), deadline,
+            )
+            if healthy is None:
+                raise RuntimeError("Could not confirm healthy cleanup; lane remains quarantined")
+            self.journal.append(run.id, "cleanup_verified", stamp=healthy)
+
+    def _release(self, run: Run, state: str):
+        with self.journal.transaction() as db:
+            db.execute("UPDATE runs SET state=? WHERE id=?", (state, run.id))
+            db.execute("DELETE FROM leases WHERE lane=? AND run_id=?", (run.lane.name, run.id))
+            self.journal.record(db, run.id, "lease_released", state=state)
+
+    def recover(self, run: Run):
+        """Replay only compensating operations after a dead worker or failed cleanup."""
+        with self._lock(run.lane):
+            with self.journal.transaction() as db:
+                row = db.execute("SELECT run_id FROM leases WHERE lane=?", (run.lane.name,)).fetchone()
+                bound = self._binding(db, run.id)
+                if not row or row["run_id"] != run.id or bound.get("identity") != self._identity(run):
+                    raise RuntimeError("This run does not own the quarantined lane")
+            if bound["live"]:
+                self._cleanup(run, self.injector.catalog.get(run.case.fault_id))
+            else:
+                with self._phase(run, "cleanup"):
+                    self.sessions.close(run.id)
+            self._release(run, "aborted")
+
+    def execute(self, run: Run, adapter: Adapter | None = None,
+                replay: tuple[Snapshot, Trigger] | None = None) -> Answer | None:
+        if (adapter is None) != (run.track == "oracle"):
+            raise ValueError("Agent tracks require an adapter; the oracle has no agent")
+        if replay is not None and (run.track != "common" or replay[0].lane != run.lane or replay[1].lane != run.lane.name):
+            raise ValueError("Replay requires the common track and matching snapshot scope")
+        mechanism = self.injector.catalog[run.case.fault_id] if run.case.fault_id else None
+        execution = sha256(encode([adapter.id if adapter else None, adapter.version if adapter else None,
+                                   (replay[0].id, asdict(replay[1])) if replay else None])).hexdigest()
+        with self._lock(run.lane):
+            if not self._acquire(run, execution, live=replay is None):
+                stored = next((event for event in reversed(self.journal.events(run.id))
+                               if event["kind"] == "answer"), None)
+                return Answer.parse(stored["payload"]["answer"]) if stored else None
+            state = "failed"
+            try:
+                answer = self._execute(run, adapter, replay, mechanism)
+                state = "complete"
+                return answer
+            finally:
+                if replay is None:
+                    self._cleanup(run, mechanism)
+                else:
+                    with self._phase(run, "cleanup"):
+                        self.sessions.close(run.id)
+                self._release(run, state)
+
+    def _execute(self, run, adapter, replay, mechanism):
+        snapshot, replay_event = replay if replay else (None, None)
+        live = replay is None
+        if live:
+            with self._phase(run, "reset") as deadline:
+                checks = self.ports.reset(run.lane, run.case.seed, run.case.traffic, run.case.phase, f"{run.id}:reset", deadline)
+                if not RESET_CHECKS <= checks:
+                    raise RuntimeError("Lane reset checks are incomplete")
+                self.journal.append(run.id, "reset_checks", checks=sorted(checks))
+        baseline_start = self.clock()
+        if live:
+            with self._phase(run, "baseline") as deadline:
+                baseline = self._until(
+                    lambda: self.verifier.healthy_since(run.lane, baseline_start, self.clock(), 600),
+                    deadline, lambda: self.check(run, deadline),
+                )
+                if baseline is None:
+                    raise RuntimeError("Lane baseline is unhealthy")
+        injected_at = self.clock()
+        if live:
+            with self._phase(run, "inject"):
+                if mechanism:
+                    self.injector.inject(run.lane, run.id, run.case.fault_id, run.case.condition,
+                                         run.case.intensity, run.case.image, traffic=run.case.traffic, phase=run.case.phase)
+            with self._phase(run, "qualify") as deadline:
+                if mechanism:
+                    breach = self._until(
+                        lambda: self.verifier.qualify(run.lane, mechanism, injected_at, self.clock()),
+                        deadline, lambda: self.check(run, deadline),
+                    )
+                    if breach is None:
+                        raise RuntimeError("Mechanism and SLO breach were not independently established")
+                    self.journal.append(run.id, "breach", stamp=breach)
+                if run.track == "common":
+                    captured_at = self.clock()
+                    snapshot = self.ports.capture(run.lane, baseline_start, captured_at, deadline)
+                    if (snapshot.lane, snapshot.start, snapshot.end) != (run.lane, baseline_start, captured_at):
+                        raise ValueError("Captured snapshot is outside the run evidence window")
+
+        duration = 600 if run.track == "common" else PHASE_SECONDS["run"]
+        answer = None
+        with self._phase(run, "run", duration) as deadline:
+            if adapter is not None:
+                check = lambda: self.check(run, deadline)
+                event = replay_event
+                if live and mechanism:
+                    find_event = lambda: webhook.find(self.journal, run.lane, injected_at, self.clock(),
+                                                       mechanism["verifier"]["slo"])
+                    event = (self._until(find_event, min(deadline, self.clock() + 120), check)
+                             if run.track == "native" else find_event())
+                if event is None:
+                    if live and mechanism:
+                        self.journal.append(run.id, "webhook_missing")
+                        if run.track == "native":
+                            raise RuntimeError("No unified webhook for the qualified native fault")
+                    digest = sha256(f"{run.case.id}:{run.track}".encode()).hexdigest()
+                    source = "fallback" if mechanism else "scheduled"
+                    event = Trigger(f"evt_{digest}", run.lane.name, injected_at, run.case.symptoms, None, source)
+                if run.track == "native" and event.received_at is not None:
+                    deadline = min(deadline, event.received_at + duration)
+                check()
+                self.journal.append(run.id, "agent_trigger", **asdict(event))
+                if live and snapshot is not None:
+                    self.ports.persist(run.id, snapshot, event)
+                    self.journal.append(run.id, "snapshot_saved", snapshot_id=snapshot.id)
+                tools = EvidenceTools(run.id, snapshot, self.journal, check) if snapshot else None
+                request = self.sessions.open(run, event, tools, deadline, check)
+                self.journal.append(run.id, "agent_started", adapter=adapter.id, version=adapter.version,
+                                    prompt=request.prompt, snapshot_id=snapshot.id if snapshot else None, deadline=deadline)
+                try:
+                    answer = adapter.run(request)
+                    check()
+                    self.journal.append(run.id, "answer", answer=answer.as_dict())
+                except BaseException:
+                    adapter.cancel(run.id)
+                    raise
+                finally:
+                    self.sessions.close(run.id)
+            elif mechanism:
+                self._until(
+                    lambda: self.verifier.healthy_since(run.lane, injected_at, self.clock(),
+                                                        mechanism["verifier"]["recovery_seconds"], mechanism),
+                    deadline, lambda: self.check(run, deadline),
+                )
+        with self._phase(run, "verify") as deadline:
+            if live and run.track != "common":
+                recovery = self._until(
+                    lambda: self.verifier.healthy_since(run.lane, injected_at, self.clock(), 300, mechanism),
+                    deadline, lambda: self.check(run, deadline),
+                )
+                self.journal.append(run.id, "recovery", stamp=recovery, oracle=run.track == "oracle")
+        return answer

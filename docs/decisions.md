@@ -93,3 +93,7 @@ Gateway namespace 保存 DB 密碼與 TLS 簽發 CA。叢集內 runner 在獨立
 - 公開目錄定義可測機制、允許的控制項與參數範圍。正式案例選中的組合、種子和評分資料須留在私人 holdout，測試代理只接收不透明案號及診斷證據。
 - 注入器以 CAS 更新 lane 已存在且有擁有標籤的 ConfigMap。它提交宣告式 profile，lane 控制器負責消化 profile 和補償實際變更。獨立 verifier 根據服務探針與觀測窗口驗證機制及業務後果。間歇性故障須看到至少兩次發作，中間含一個已測且達標的窗口。
 - 本地測試使用記憶體儲存及獨立合成觀測窗口，覆蓋目錄各列的介面、作用域、注入冪等及回復條件。真實驗收須有 profile 消費端、實際負載、觀測發布端及映像來源。
+- S05 使用單機 SQLite 台帳和每 lane 檔案鎖。未清理完成的試驗保留租約，完成操作員補償及健康重驗才放行。共同軌保存快照與原始觸發，以獨立 session 重跑。
+- Gateway 以 input 等價 token、output token 及美金百萬分位記帳，開跑前預留 API 費用與 GCP 後續費用。雲端估值過期或上游用量無法確認會停發。Anthropic token 計數屬估值，因此預留安全餘量，回執超過預留會停止發放。
+- 正式 rubric 的證據條件由評分端與同 lane、同時窗且 agent 曾取得的快照列比對。盲審抽樣按產品、軌別和類別分層，匯出移除產品欄位。
+- R06 另有直接調整 Catalog CPU limit 的 K656 lane driver，保存原值並用 UID 與 resourceVersion 驗證變更。真實叢集已核對 lane-02 Catalog 就緒，並通過 200m 的伺服器端 dry-run。這項驗證涵蓋 admission，SLO 與回復留待負載和獨立探針接線後實測。
