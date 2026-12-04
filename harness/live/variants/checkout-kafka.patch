@@ -1,0 +1,22 @@
+--- a/src/checkout/main.go
++++ b/src/checkout/main.go
+@@ -16,0 +17 @@
++	"strings"
+@@ -420 +421,16 @@
+-		cs.sendToPostProcessor(ctx, orderResult)
++		traceID := trace.SpanContextFromContext(ctx).TraceID().String()
++		if strings.HasPrefix(kafka.Topic, "k656-pilot-k30-") &&
++			(strings.HasPrefix(traceID, "6546560a") || strings.HasPrefix(traceID, "6546560b")) {
++			bytes, err := proto.Marshal(orderResult)
++			if err != nil {
++				return nil, status.Error(codes.Internal, "unable to serialize order")
++			}
++			message := &sarama.ProducerMessage{Topic: kafka.Topic, Value: sarama.ByteEncoder(bytes)}
++			span := createProducerSpan(ctx, message)
++			defer span.End()
++			if err := k656SynchronousOrder(ctx, cs.kafkaBrokerSvcAddr, kafka.Topic, message); err != nil {
++				return nil, status.Error(codes.Unavailable, "unable to publish order")
++			}
++		} else {
++			cs.sendToPostProcessor(ctx, orderResult)
++		}

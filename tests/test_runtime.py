@@ -18,7 +18,7 @@ from harness.broker import BareGitDrafts, Broker, Patch, ResourcePolicy, SANDBOX
 from harness.evidence import EvidenceTools, Snapshot
 from harness.gateway import Budget, BudgetLimit, Gateway, HAIKU, SONNET, Reply, Usage
 from harness.grader import Gold, export_review, grade, judge
-from harness.lanes import FileSnapshots
+from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST
 from harness.runner import Case, KillSwitch, RESET_CHECKS, Run, Runner
 from harness.schedule import runs
 from harness.service import RunService
@@ -27,6 +27,18 @@ from harness.webhook import ingest
 from injector.catalog_cpu import CatalogCPU, CatalogCPUFault
 from injector.control import CARD_LABEL, Injector, LANE_LABEL, MANAGED_LABEL, Lane, MemoryControl
 from injector.verifier import SLOS, Verifier
+
+
+class LaneLifecycleTests(unittest.TestCase):
+    def test_stale_pilot_cannot_replace_the_current_lifecycle_request(self):
+        client = KubeLifecycle(Path("/tmp/kubeconfig"), "gke_corvo-qa_pilot_sre-bench-k656", writable=True)
+        lane = Lane("lane-01")
+        deadline = datetime.now(timezone.utc).timestamp() + 30
+        client._get = Mock(return_value={"data": {"request.json": json.dumps({"key": "current:reset"})}})
+        client._call = Mock()
+        self.assertIsNone(client.request(lane, "cleanup", "stale:cleanup", deadline, owner="stale"))
+        client._get.assert_called_once_with(lane, LIFECYCLE_REQUEST)
+        client._call.assert_not_called()
 
 
 class Clock:

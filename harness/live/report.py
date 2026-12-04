@@ -25,7 +25,13 @@ def read(path):
 def summarize(events):
     runs = defaultdict(dict)
     for row in events:
-        runs[row["run_id"]][row["kind"]] = row["payload"] | {"stamp": row["stamp"]}
+        run = runs[row["run_id"]]
+        kind = row["kind"]
+        stage = row["payload"] | {"stamp": row["stamp"]}
+        if kind in {"failed", "cleanup_error"} and kind in run:
+            run.setdefault("additional_failures", []).append(stage)
+        else:
+            run[kind] = stage
     by_mechanism = defaultdict(list)
     for run_id, stages in runs.items():
         lease = stages["pilot_lease_acquired"]
@@ -71,6 +77,11 @@ def markdown(events):
     for fault, runs in results.items():
         for run, _, stages in runs:
             facts = []
+            lease = stages["pilot_lease_acquired"]
+            if "condition" in lease and "intensity" in lease:
+                facts.append(f"條件 `{lease['condition']}`、強度 `{lease['intensity']}`")
+            if images := lease.get("variant_images"):
+                facts.append("基線使用映像 " + "、".join(f"`{image}`" for image in images.values()))
             if reset := stages.get("reset"):
                 facts.append("reset 通過 " + "、".join(f"`{check}`" for check in reset["checks"]))
             spec = catalog[fault]["verifier"]
@@ -89,6 +100,11 @@ def markdown(events):
                 facts.append(f"核對 {ledger['count']} 筆 Checkout 訂單，{ledger['missing_or_duplicate']} 筆缺失或重複")
             if failure := stages.get("failed"):
                 facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{failure['reason']}`")
+            if cleanup_error := stages.get("cleanup_error"):
+                facts.append(f"清理期間回報 `{cleanup_error['reason']}`")
+            for additional in stages.get("additional_failures", []):
+                if not any(additional["reason"] in fact for fact in facts):
+                    facts.append(f"另一次執行中止原因為 `{additional['reason']}`")
             if facts:
                 yield f"- {fault} `{run}`。" + "。".join(facts) + "。"
 

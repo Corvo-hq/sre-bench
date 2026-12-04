@@ -54,6 +54,6 @@ uv run --no-sync python -m harness readiness \
 
 `harness.live.deploy` 部署 lifecycle 與獨立觀測發布器。`harness.live.evidence` 補上對應 lane 的唯讀入帳、核心計數器與服務事件，`harness.cloud_cost` 把 GCP 資源估算送入同一份 journal。結合 `harness.live.proxy` 安裝的私有依賴代理後，可執行已接線機制的無 agent pilot。`harness.live.pilot --help` 列出執行方式，`harness.live.report <journal>` 輸出真實執行報告。各 lane 要求 10 分鐘基線和 5 分鐘恢復，故障映像試驗也用同一 digest 的基線當作 smoke。
 
-`harness.live.variant` 由固定版本的 OpenTelemetry Demo 來源產出 Cloud Build context，`harness.live.variant_rollout` 在無故障 profile 時以 registry digest 準備正常流量 smoke。叢集前置條件與 reset 範圍見 [lane 契約](docs/contracts.md)。
+`harness.live.variant` 由固定版本的 OpenTelemetry Demo 來源產出六種 Cloud Build context。`harness.live.variant_rollout` 在無故障 profile 時以 registry digest 準備正常流量 smoke。T22 另外用 `harness.live.cart_cache` 在 lane 建立合成購物車的租戶快取。叢集前置條件、reset 範圍與最新試跑紀錄見 [lane 契約](docs/contracts.md) 及 [pilot 報告](docs/pilot-report.md)。
 
 [Lane 整合介面](docs/harness-contract.md) · [實作取捨](docs/decisions.md)

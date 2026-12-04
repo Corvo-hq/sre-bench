@@ -17,7 +17,7 @@ LIFECYCLE_STATUS = "sre-bench-lifecycle-status"
 
 class KubeLifecycle(KubeConfigMaps):
     """Send fixed, idempotent requests to a separately deployed lane lifecycle controller."""
-    def request(self, lane, command, key, deadline, **args):
+    def request(self, lane, command, key, deadline, *, owner=None, **args):
         if not self.writable or command not in {"reset", "cleanup"}:
             raise PermissionError("This identity cannot control lane lifecycle")
         if time.time() >= deadline:
@@ -26,6 +26,10 @@ class KubeLifecycle(KubeConfigMaps):
         request = {"op": command, "key": key, "deadline": deadline, **args}
         data = obj.setdefault("data", {})
         previous = json.loads(data.get("request.json", "null"))
+        if owner is not None and command == "cleanup" and (
+            previous is None or previous["key"] not in {f"{owner}:reset", f"{owner}:cleanup"}
+        ):
+            return None
         if previous is None or previous["key"] != key or previous["deadline"] < time.time():
             data["request.json"] = json.dumps(request, sort_keys=True)
             self._call(lane, ["replace", "-f", "-", "-o", "json"], obj)

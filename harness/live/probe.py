@@ -44,8 +44,8 @@ def http(url, body=None, headers=None):
 
 
 def checkout(generation, product):
-    user = f"k656-harness-{generation}-{uuid4().hex}"
     token = uuid4().hex
+    user = f"k656-harness-{generation}-{token}"
     tenant = "6546560a" if int(token[-1], 16) % 2 == 0 else "6546560b"
     trace = tenant + generation[:8] + token[16:]
     status, _, _ = http(f"{FRONTEND}/api/cart", {"userId": user, "item": {"productId": product, "quantity": 1}})
@@ -185,14 +185,14 @@ def main():
                 except (OSError, ValueError, KeyError, RuntimeError):
                     pass
                 if generation is not None:
-                    work[start] = ([], [])
+                    work[start] = (generation, [], [])
             if start in work:
-                orders, quotes = work[start]
-                if order := submit(checkout, generation, PRODUCTS[len(orders) % len(PRODUCTS)]):
+                sample_generation, orders, quotes = work[start]
+                if order := submit(checkout, sample_generation, PRODUCTS[len(orders) % len(PRODUCTS)]):
                     orders.append(order)
                 if traffic in {"checkout-step", "checkout-burst"}:
                     orders.extend(result for _ in range(5 if traffic == "checkout-burst" else 2)
-                                  if (result := submit(checkout, generation, PRODUCTS[0])))
+                                  if (result := submit(checkout, sample_generation, PRODUCTS[0])))
                 if traffic == "shipping-peak" and int(now * 2) % 2 == 0:
                     quotes.extend(result for _ in range(6) if (result := submit(shipping)))
                 elif traffic == "quote-expiry" and int(now * 2) % 8 == 0:
@@ -205,12 +205,13 @@ def main():
                 if traffic in {"browse-peak", "browse-step"}:
                     for _ in range(17 if traffic == "browse-step" else 7):
                         submit(http, f"{FRONTEND}/api/products?currencyCode=USD")
-            for bucket, (old_orders, old_quotes) in list(work.items()):
+            for bucket, (sample_generation, old_orders, old_quotes) in list(work.items()):
                 if now >= bucket + BUCKET + 6 and all(f.done() for f in old_orders + old_quotes):
                     ready = [f.result() for f in old_orders]
                     if bucket not in logged:
                         for row in ready:
-                            print("CHECKOUT " + json.dumps({"window": bucket, **row}), flush=True)
+                            print("CHECKOUT " + json.dumps({"window": bucket, "generation": sample_generation,
+                                                           **row}), flush=True)
                         logged.add(bucket)
                     if now < bucket + BUCKET + 42:
                         continue
@@ -223,6 +224,7 @@ def main():
                                        receipts if status == 200 else None,
                                        evidence.get("orders"), evidence.get("signals", []),
                                        evidence.get("payment_failures", 0))
+                        value["generation"] = sample_generation
                         observed = resource(OBSERVATIONS)
                         history = {row["start"]: row for row in read(observed, "windows.json", [])
                                    if row["start"] >= bucket - BUCKET * RETENTION}

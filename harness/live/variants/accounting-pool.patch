@@ -1,0 +1,31 @@
+--- a/src/accounting/Consumer.cs
++++ b/src/accounting/Consumer.cs
+@@ -14 +14 @@
+-internal class DBContext : DbContext
++internal class DBContext(NpgsqlDataSource? fixturePool = null) : DbContext
+@@ -24 +24,5 @@
+-        optionsBuilder.UseNpgsql(connectionString).UseSnakeCaseNamingConvention();
++        if (fixturePool == null)
++            optionsBuilder.UseNpgsql(connectionString);
++        else
++            optionsBuilder.UseNpgsql(fixturePool);
++        optionsBuilder.UseSnakeCaseNamingConvention();
+@@ -35,0 +40 @@
++    private readonly K656AccountingPool? _fixturePool;
+@@ -50,0 +56,2 @@
++        if (_dbConnectionString != null)
++            _fixturePool = new K656AccountingPool(_dbConnectionString);
+@@ -95 +102,10 @@
+-            using var dbContext = new DBContext();
++            var fixturePool = order.ShippingAddress == null
++                ? null : _fixturePool?.ForOrder(order.ShippingAddress.StreetAddress);
++            using var dbContext = new DBContext(fixturePool);
++            if (fixturePool != null)
++            {
++                var wait = Stopwatch.StartNew();
++                dbContext.Database.OpenConnection();
++                if (wait.ElapsedMilliseconds >= 200)
++                    Console.WriteLine($"ACCOUNTING_POOL_WAIT {order.OrderId} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
++            }
+@@ -158,0 +175 @@
++        _fixturePool?.Dispose();
