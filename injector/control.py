@@ -1,0 +1,149 @@
+"""Fault profile submission for owned, preprovisioned synthetic lanes."""
+from copy import deepcopy
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
+import subprocess
+from typing import Protocol
+
+PROJECT = "corvo-qa"
+CONTROL = "sre-bench-fault-control"
+OBSERVATIONS = "sre-bench-observations"
+LANE_LABEL = "sre-bench.corvo.dev/lane"
+MANAGED_LABEL = "app.kubernetes.io/part-of"
+CONTEXT_PREFIX = "gke_corvo-qa_"
+PROFILE_KEY = "profile.json"
+IMAGE_REF = re.compile(r"[^\s@]+@sha256:[a-f0-9]{64}")
+
+
+@dataclass(frozen=True)
+class Lane:
+    name: str
+
+    def __post_init__(self):
+        if re.fullmatch(r"lane-[a-z0-9](?:[a-z0-9-]{0,23}[a-z0-9])?", self.name) is None:
+            raise ValueError("Expected a provisioned lane name beginning with lane-")
+
+    @property
+    def namespace(self) -> str:
+        return f"sre-bench-{self.name}"
+
+
+@dataclass(frozen=True)
+class ImageAttestation:
+    image: str
+    built: bool
+    healthy_smoke: bool
+
+    def validate(self):
+        if IMAGE_REF.fullmatch(self.image) is None or not self.built or not self.healthy_smoke:
+            raise ValueError("A built digest with a successful healthy-traffic smoke is required")
+
+
+class ControlStore(Protocol):
+    def read(self, lane: Lane) -> tuple[str, dict | None]: ...
+    def replace(self, lane: Lane, revision: str, profile: dict | None) -> None: ...
+
+
+class Injector:
+    def __init__(self, store: ControlStore, catalog: dict):
+        self.store = store
+        self.catalog = catalog
+
+    def inject(self, lane: Lane, run_id: str, fault_id: str, condition: str, intensity: int,
+               attestation: ImageAttestation | None = None) -> None:
+        entry = self.catalog[fault_id]
+        variants = entry["variants"]
+        if condition not in variants["conditions"] or type(intensity) is not int or intensity not in variants["intensity"]:
+            raise ValueError("Variant is outside the catalog")
+        spec = entry["inject"]
+        profile = {
+            "run_id": run_id,
+            "profile": spec["profile"],
+            "target": spec["target"],
+            "condition": condition,
+            "intensity": intensity,
+        }
+        if spec["requires_image_smoke"]:
+            if attestation is None:
+                raise ValueError("Missing image attestation")
+            attestation.validate()
+            profile["image"] = attestation.image
+
+        revision, active = self.store.read(lane)
+        if active == profile:
+            return
+        if active is not None:
+            raise RuntimeError("A different fault profile already owns this lane")
+        self.store.replace(lane, revision, profile)
+
+    def restore(self, lane: Lane, run_id: str) -> None:
+        revision, active = self.store.read(lane)
+        if active is None:
+            return
+        if active["run_id"] != run_id:
+            raise RuntimeError("Cannot clear another run's profile")
+        self.store.replace(lane, revision, None)
+
+
+class MemoryControl:
+    """Versioned fixture store for integration tests."""
+    def __init__(self):
+        self.records = {}
+
+    def read(self, lane: Lane) -> tuple[str, dict | None]:
+        revision, profile = self.records.get(lane, (0, None))
+        return str(revision), deepcopy(profile)
+
+    def replace(self, lane: Lane, revision: str, profile: dict | None) -> None:
+        current, _ = self.read(lane)
+        if current != revision:
+            raise RuntimeError("Control revision changed")
+        self.records[lane] = int(revision) + 1, deepcopy(profile)
+
+
+class KubeConfigMaps:
+    """Use a dedicated, explicitly selected context and fixed ConfigMap names."""
+    def __init__(self, kubeconfig: Path, context: str, *, writable: bool = False):
+        if not kubeconfig.is_absolute() or not context.startswith(CONTEXT_PREFIX):
+            raise ValueError(f"An absolute kubeconfig and explicit {PROJECT} context are required")
+        self.command = ["kubectl", "--kubeconfig", str(kubeconfig), "--context", context,
+                        "--request-timeout=15s"]
+        self.writable = writable
+
+    def _call(self, lane: Lane, args: list[str], payload: dict | None = None) -> dict:
+        result = subprocess.run(
+            [*self.command, "--namespace", lane.namespace, *args],
+            input=json.dumps(payload) if payload is not None else None,
+            capture_output=True, text=True, timeout=20,
+        )
+        if result.returncode:
+            raise RuntimeError("Lane ConfigMap operation failed")
+        return json.loads(result.stdout)
+
+    def _get(self, lane: Lane, name: str) -> dict:
+        obj = self._call(lane, ["get", "configmap", name, "-o", "json"])
+        metadata = obj["metadata"]
+        labels = metadata.get("labels", {})
+        if (metadata["namespace"], metadata["name"]) != (lane.namespace, name) or (
+            labels.get(LANE_LABEL), labels.get(MANAGED_LABEL)
+        ) != (lane.name, "sre-bench"):
+            raise RuntimeError("ConfigMap is outside the managed lane")
+        return obj
+
+    def read(self, lane: Lane) -> tuple[str, dict | None]:
+        obj = self._get(lane, CONTROL)
+        return obj["metadata"]["resourceVersion"], json.loads(obj.get("data", {}).get(PROFILE_KEY, "null"))
+
+    def replace(self, lane: Lane, revision: str, profile: dict | None) -> None:
+        if not self.writable:
+            raise PermissionError("This kubeconfig client is read-only")
+        obj = self._get(lane, CONTROL)
+        if obj["metadata"]["resourceVersion"] != revision:
+            raise RuntimeError("Control revision changed")
+        obj.setdefault("data", {})[PROFILE_KEY] = json.dumps(profile, sort_keys=True)
+        self._call(lane, ["replace", "-f", "-", "-o", "json"], obj)
+
+    def observations(self, lane: Lane) -> list[dict]:
+        return json.loads(self._get(lane, OBSERVATIONS)["data"]["windows.json"])

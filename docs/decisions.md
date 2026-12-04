@@ -56,3 +56,10 @@
 - Teardown 後保留版本化 GCS state、Secret Manager CA 備份、預算與 Pub/Sub，供復原及結清帳務。結案負責人在最後一筆 K656 費用核對完成時記錄結案日期，並在該日起 30 個曆日內手動清理。
 - 清理前確認沒有活躍 lane、待處理帳務或復原需求。先移除 K656 的 Billing 預算 `SRE Bench K656 (corvo-qa)`，再刪除 `sre-bench-k656-budget-guard` subscription 和 `sre-bench-k656-budget` topic，最後刪除 `sre-bench-k656-ca` 及 `gs://corvo-qa-sre-bench-k656-tfstate` 的所有物件版本和 bucket。同步刪除維運快取中的 K656 CA 私鑰與舊 state 封存檔。GCS soft delete 依 bucket 政策在刪除後另保留 7 天。
 - State 不存密碼或私鑰，保留期間仍適用專案 Viewer 繼承的 bucket 讀取權。結案紀錄只保存必要的費用、測試結果與資源清理時間。
+
+## K656 Harness 實作取捨
+
+- 首批 16 種試跑候選為 C01、C04、R06、R10、N11、N12、D16、D17、T21、T22、V24、V28、K30、K31、I34、I35。每類兩種，兼顧同步結帳、非同步入帳、版本相容性與可在診斷時限內重現的週期故障。
+- 公開目錄定義可測機制、允許的控制項與參數範圍。正式案例選中的組合、種子和評分資料須留在私人 holdout，測試代理只接收不透明案號及診斷證據。
+- 注入器以 CAS 更新 lane 已存在且有擁有標籤的 ConfigMap。它提交宣告式 profile，lane 控制器負責消化 profile 和補償實際變更。獨立 verifier 根據服務探針與觀測窗口驗證機制及業務後果。間歇性故障須看到至少兩次發作，中間含一個已測且達標的窗口。
+- 本地測試使用記憶體儲存及獨立合成觀測窗口，覆蓋目錄各列的介面、作用域、注入冪等及回復條件。真實驗收須有 profile 消費端、實際負載、觀測發布端及映像來源。
