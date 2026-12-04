@@ -22,6 +22,10 @@ ORIGIN_SLOT = Lock()
 MAX_ORIGIN_WAIT = 0.8
 
 
+class CarrierServer(ThreadingHTTPServer):
+    request_queue_size = 64
+
+
 def current():
     try:
         return json.loads(PROFILE.read_bytes()) or {}
@@ -149,4 +153,4 @@ class Carrier(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 8080), Carrier).serve_forever()
+    CarrierServer(("0.0.0.0", 8080), Carrier).serve_forever()
