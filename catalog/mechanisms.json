@@ -1082,7 +1082,8 @@
         "intensity": [
           5,
           10,
-          20
+          20,
+          60
         ],
         "intensity_unit": "seconds",
         "traffic": [

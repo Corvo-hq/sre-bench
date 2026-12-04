@@ -1,8 +1,13 @@
 --- a/src/shipping/Cargo.toml
 +++ b/src/shipping/Cargo.toml
 @@ -16,0 +17,2 @@
-+chrono = "0.4"
 +serde_json = "1"
++time = "0.3"
+--- a/src/shipping/Cargo.lock
++++ b/src/shipping/Cargo.lock
+@@ -2174,0 +2175,2 @@
++ "serde_json",
++ "time",
 --- a/src/shipping/src/shipping_service.rs
 +++ b/src/shipping/src/shipping_service.rs
 @@ -4 +4 @@
