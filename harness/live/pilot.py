@@ -34,6 +34,7 @@ MODE_ROUTES = {"D16": ROUTES["payment"], "R10": ROUTES["shipping"], "N12": ROUTE
 VARIANT_WORKLOADS = {"C01": ("checkout",), "C04": ("accounting",), "N12": ("shipping",), "T22": ("cart",),
                      "V24": ("shipping",), "V28": ("shipping",), "I34": ("product-catalog",),
                      "K30": ("checkout",), "K31": ("checkout", "shipping")}
+BASELINE_OBSERVATION_TIMEOUT = 1200
 RECOVERY_OBSERVATION_TIMEOUT = 720
 
 
@@ -129,7 +130,8 @@ def pilot(args):
         stage = "baseline"
         started = time.time()
         stages[stage] = started
-        healthy = until(lambda: verifier.healthy_since(lane, started, time.time(), 600), 800)
+        healthy = until(lambda: verifier.healthy_since(lane, started, time.time(), 600),
+                        BASELINE_OBSERVATION_TIMEOUT)
         record("baseline", start=started, confirmed_at=healthy, variant_images=images)
         stage = "inject"
         budget.preflight()
