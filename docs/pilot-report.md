@@ -11,6 +11,7 @@
 | C01 | — | 未執行 | — | — | — | — | — | — |
 | C04 | — | 未執行 | — | — | — | — | — | — |
 | R06 | lane-01 | `67c31d3d42a54deea52646b471b889a4` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:17+00:00 | 未通過 | 2026-12-04T20:42:50+00:00 | — | 2026-12-04T20:42:55+00:00 |
+| R06 | lane-01 | `5618653404cf4438aa6691ec02c6183a` | — | — | — | — | — | — |
 | R10 | lane-01 | `416a4fd3d1e64025bd00abd776e111cc` | 未通過 | — | — | — | — | 2026-12-04T20:51:07+00:00 |
 | R10 | lane-01 | `161d1a9356514ee08ffa44e02cfb6d30` | 未通過 | — | — | — | — | 2026-12-04T21:07:01+00:00 |
 | R10 | lane-01 | `bed2cf9535d042b081ecea1731a7e7fc` | 2026-12-04T21:20:00+00:00 | 2026-12-04T21:20:56+00:00 | 2026-12-04T21:21:45+00:00 | 2026-12-04T21:22:53+00:00 | 未通過 | 2026-12-04T21:32:05+00:00 |
@@ -19,7 +20,7 @@
 | D16 | lane-02 | `2bf7ce9bac324fe69f96756e34e3d1b8` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:15+00:00 | 2026-12-04T20:39:30+00:00 | 2026-12-04T20:40:32+00:00 | 未通過 | 2026-12-04T20:49:40+00:00 |
 | D16 | lane-02 | `bd6922a1205a42b4ae735ae3c9334c8f` | 2026-12-04T21:38:45+00:00 | 2026-12-04T21:39:38+00:00 | 2026-12-04T21:40:15+00:00 | 2026-12-04T21:41:24+00:00 | 2026-12-04T21:47:15+00:00 | 2026-12-04T21:48:18+00:00 |
 | D17 | lane-02 | `1a49fe61246047c093e19dafd7e1558d` | 2026-12-04T21:02:30+00:00 | 2026-12-04T21:03:21+00:00 | 2026-12-04T21:04:00+00:00 | 2026-12-04T21:05:01+00:00 | 2026-12-04T21:10:45+00:00 | 2026-12-04T21:11:49+00:00 |
-| T21 | lane-01 | `d7f4aaa1fe8542d1967faf90a5642184` | 2026-12-04T21:43:00+00:00 | 2026-12-04T21:43:54+00:00 | 2026-12-04T21:44:00+00:00 | 2026-12-04T21:45:07+00:00 | — | — |
+| T21 | lane-01 | `d7f4aaa1fe8542d1967faf90a5642184` | 2026-12-04T21:43:00+00:00 | 2026-12-04T21:43:54+00:00 | 2026-12-04T21:44:00+00:00 | 2026-12-04T21:45:07+00:00 | 未通過 | 2026-12-04T21:55:20+00:00 |
 | T22 | — | 未執行 | — | — | — | — | — | — |
 | V24 | — | 未執行 | — | — | — | — | — | — |
 | V28 | — | 未執行 | — | — | — | — | — | — |
@@ -32,6 +33,7 @@
 ## 驗證摘要
 
 - R06 `67c31d3d42a54deea52646b471b889a4`。reset 通過 `manifest`、`probe_namespace`、`service_connectivity`。15 個完整注入窗中，9 個含機制訊號，0 個出現 `checkout` breach，0 個同時出現兩者。`qualify` 失敗，原因為 `Independent verifier did not confirm the required window`。
+- R06 `5618653404cf4438aa6691ec02c6183a`。條件 `browse-peak`、強度 `150`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。
 - D16 `2bf7ce9bac324fe69f96756e34e3d1b8`。reset 通過 `manifest`、`probe_namespace`、`service_connectivity`。9 個完整注入窗中，3 個含機制訊號，3 個出現 `payment` breach，3 個同時出現兩者。`recovery` 失敗，原因為 `Independent verifier did not confirm the required window`。還原後收集到 32 個完整觀測窗。還原後的 SLO 量測缺口 分布為 `ledger` 13 個。
 - D16 `bd6922a1205a42b4ae735ae3c9334c8f`。條件 `tenant-a`、強度 `35`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。6 個完整注入窗中，4 個含機制訊號，4 個出現 `payment` breach，4 個同時出現兩者。核對 224 筆 Checkout 訂單，0 筆缺失或重複。
 - R10 `416a4fd3d1e64025bd00abd776e111cc`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Baseline interrupted after recurring Shipping latency breach`。另一次執行中止原因為 `Independent verifier did not confirm the required window`。
@@ -39,5 +41,5 @@
 - R10 `bed2cf9535d042b081ecea1731a7e7fc`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。7 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。`recovery` 失敗，原因為 `Independent verifier did not confirm the required window`。還原後收集到 33 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 2 個、`shipping` 4 個。
 - D17 `1a49fe61246047c093e19dafd7e1558d`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。6 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。核對 239 筆 Checkout 訂單，0 筆缺失或重複。
 - I35 `e5798a653ff642869b9b31509c81f44a`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 51 個完整觀測窗。基線的 SLO breach 分布為 `checkout` 1 個、`payment` 1 個、`shipping` 49 個。基線的 SLO 量測缺口 分布為 `payment` 1 個。
-- I35 `fa5cb6430ea0469c9bbbbe13305d4f37`。條件 `region-a`、強度 `40`。
-- T21 `d7f4aaa1fe8542d1967faf90a5642184`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。
+- I35 `fa5cb6430ea0469c9bbbbe13305d4f37`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。
+- T21 `d7f4aaa1fe8542d1967faf90a5642184`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。4 個完整注入窗中，4 個含機制訊號，2 個出現 `ledger` breach，2 個同時出現兩者。核對 180 筆 Checkout 訂單，1 筆缺失或重複。`recovery` 失敗，原因為 `Fault-period Checkout orders did not all reach Accounting`。還原後收集到 37 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 2 個。還原後的 SLO 量測缺口 分布為 `payment` 1 個。
