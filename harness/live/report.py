@@ -61,6 +61,22 @@ def markdown(events):
     yield "基線要求四項 SLO 連續健康 600 秒。資格驗證要求目錄中的機制訊號和指定 SLO breach 同時出現在同一個已完成的觀測窗。還原後要求 300 秒健康窗及訂單逐筆核對。完整通過也要求釋放 lane 租約並保存觀測窗。"
     yield ""
     yield "新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。報告保留各次實際通過的檢查。私有 Gateway DNS 與 TLS 驗收仍待 infra。"
+    repeats = [(fault, stages) for fault, attempts in results.items() for _, _, stages in attempts
+               if stages["pilot_lease_acquired"].get("repeat")]
+    if repeats:
+        yield ""
+        yield "## 健康基線重跑"
+        yield ""
+        yield "舊版 R06 的 Checkout 超標延續至暖機後，I35 的配送超標也出現在無注入訊號的正常流量窗。兩條 lane 均查無 HPA，付款 fixture 曾因 OOM 重啟。舊版發布器每窗讀取付款歷史，新版使用當窗 trace ID 唯讀查詢，並獨立排程探測流量。R10 舊版記錄中，清空控制 ConfigMap 後仍有 4 個配送拒絕連線觀測窗。"
+        yield ""
+        yield "每輪使用正式流量確認 75 秒暖機後，另開 600 秒健康基線。代理需讀到空設定，Catalog 需完成 rollout，才開始確認 30 秒穩定窗，再另開 300 秒恢復窗。四項 SLO、最低樣本數及所需機制發作次數沿用原值。"
+        yield ""
+        for fault in ("R06", "I35", "R10"):
+            attempts = [stages for current, stages in repeats if current == fault]
+            finished = [stages for stages in attempts if "pilot_lease_released" in stages]
+            confirmed = sum("recovery" in stages and "qualified" in stages and "failed" not in stages
+                            and bool(stages.get("pilot_observations", {}).get("windows")) for stages in finished)
+            yield f"- {fault} 已清理 {len(finished)}/3 輪，完整通過 {confirmed} 輪。"
     required = {"baseline", "inject", "qualified", "restore", "recovery", "cleanup", "pilot_lease_released"}
     passed = sum(
         any(required <= stages.keys()
@@ -81,7 +97,8 @@ def markdown(events):
         if fault not in results:
             yield f"| {fault} | — | 未執行 | — | — | — | — | — | — |"
         for run, lane, stages in results[fault]:
-            cells = [fault, lane, f"`{run}`"]
+            repeat = stages["pilot_lease_acquired"].get("repeat")
+            cells = [fault, lane, f"重跑 {repeat} · `{run}`" if repeat else f"`{run}`"]
             for name in ("baseline", "inject", "qualified", "restore", "recovery", "cleanup"):
                 if stage := stages.get(name):
                     cells.append(utc(stage.get("breach_start", stage.get("confirmed_at", stage["stamp"]))))
@@ -106,6 +123,12 @@ def markdown(events):
                 facts.append("reset 通過 " + "、".join(f"`{check}`" for check in reset["checks"]))
                 if traffic := reset.get("traffic"):
                     facts.append(f"流量設定為 `{traffic}`")
+            for phase, label in (("warmup", "暖機"), ("stabilized", "還原穩定")):
+                if stage := stages.get(phase):
+                    facts.append(f"{label}觀測通過於 {utc(stage['confirmed_at'])}")
+            if effective := stages.get("restore_effective"):
+                elapsed = effective["confirmed_at"] - stages["restore"]["stamp"]
+                facts.append(f"從還原設定到確認工作負載已套用約 {max(0, round(elapsed))} 秒")
             spec = catalog[fault]["verifier"]
             signals = set(spec["signals"])
             slo = spec["slo"]
@@ -123,7 +146,12 @@ def markdown(events):
                 facts.append(f"核對 {ledger['count']} 筆 Checkout 訂單，{ledger['missing_or_duplicate']} 筆缺失或重複")
             if failure := stages.get("failed"):
                 facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{failure['reason']}`")
-                bounds = {"baseline": ("reset", "基線"), "recovery": ("restore", "還原後")}
+                bounds = {
+                    "warmup": ("warmup_started", "暖機"),
+                    "baseline": ("baseline_started" if "baseline_started" in stages else "reset", "基線"),
+                    "stabilize": ("stabilize_started", "還原穩定期間"),
+                    "recovery": ("recovery_started" if "recovery_started" in stages else "restore", "還原後"),
+                }
                 if failed_phase := bounds.get(failure["failed_stage"]):
                     begin, phase = failed_phase
                     if begin in stages:

@@ -19,6 +19,7 @@ from harness.evidence import EvidenceTools, Snapshot
 from harness.gateway import Budget, BudgetLimit, Gateway, HAIKU, SONNET, Reply, Usage
 from harness.grader import Gold, export_review, grade, judge
 from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST
+from harness.live.probe import SAMPLE_MINIMUM, window
 from harness.runner import Case, KillSwitch, RESET_CHECKS, Run, Runner
 from harness.schedule import runs
 from harness.service import RunService
@@ -39,6 +40,21 @@ class LaneLifecycleTests(unittest.TestCase):
         self.assertIsNone(client.request(lane, "cleanup", "stale:cleanup", deadline, owner="stale"))
         client._get.assert_called_once_with(lane, LIFECYCLE_REQUEST)
         client._call.assert_not_called()
+
+    def test_payment_window_distinguishes_absent_evidence_from_empty_receipts(self):
+        rows = [{"trace": f"trace-{index}", "order": f"order-{index}", "latency": 0.1, "started": 10}
+                for index in range(SAMPLE_MINIMUM)]
+        ledger = {row["order"]: {"recorded": 11, "shipping": 1, "items": 1} for row in rows}
+        quotes = [(True, 0.05, None)] * SAMPLE_MINIMUM
+        observed = window(0, rows, quotes, None, ledger, [], 0)
+        self.assertNotIn("payment", observed["measured"])
+        self.assertFalse(observed["invariants_ok"])
+        observed = window(0, rows, quotes, [], ledger, [], 0)
+        self.assertIn("payment", observed["breached"])
+        self.assertEqual(observed["counts"]["missing_payment"], SAMPLE_MINIMUM)
+        observed = window(0, rows, quotes, [row["trace"] for row in rows], ledger, [], 0)
+        self.assertTrue(observed["invariants_ok"])
+        self.assertFalse(observed["breached"])
 
 
 class Clock:

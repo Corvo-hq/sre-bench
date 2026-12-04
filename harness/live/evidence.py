@@ -11,6 +11,7 @@ from uuid import UUID
 from injector.control import KubeConfigMaps, Lane
 
 from .postgres_lock import waiting
+from .receipts import read_receipts
 
 LEDGER = "sre-bench-ledger-evidence"
 COUNTER = "container_cpu_cfs_throttled_periods_total"
@@ -179,10 +180,13 @@ class Evidence:
         fresh = {start: rows for start, rows in reported.items()
                  if now - MAX_WINDOW_AGE <= start <= now - 48 and str(start) not in new}
         if fresh:
-            with ThreadPoolExecutor(max_workers=3) as pool:
+            rows = [row for samples_at_start in fresh.values() for row in samples_at_start]
+            with ThreadPoolExecutor(max_workers=4) as pool:
                 declines = pool.submit(declined_payments, self.client, self.lane)
                 mechanisms = pool.submit(dependency_signals, self.client, self.lane)
-                orders = ledger(self.client, self.lane, [row for rows in fresh.values() for row in rows])
+                payments = pool.submit(read_receipts, self.client, self.lane, (row["trace"] for row in rows))
+                orders = ledger(self.client, self.lane, rows)
+                receipts = set(payments.result())
                 declined = declines.result()
                 dependency = mechanisms.result()
             for start, samples_at_start in fresh.items():
@@ -192,6 +196,8 @@ class Evidence:
                     signals.add("payment.mock_rate_limited")
                 new[str(start)] = {"orders": {row["order"]: orders[row["order"]] for row in samples_at_start
                                               if row["order"] in orders},
+                                   "receipts": sorted({row["trace"] for row in samples_at_start
+                                                       if row["trace"] in receipts}),
                                    "signals": sorted(signals), "payment_failures": payment_failures}
         for start in list(self.signals):
             if start < bucket - 150:

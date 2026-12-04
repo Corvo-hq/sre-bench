@@ -4,6 +4,7 @@ import re
 
 from .deploy import command, wait_ready
 from .postgres_lock import psql
+from .receipts import read_receipts
 
 GENERATION = re.compile(r"[0-9a-f]{32}")
 TOPIC = re.compile(r"k656-pilot-(?:k30-)?[0-9a-f]{32}")
@@ -70,6 +71,8 @@ def prepare(client, lane, run_id, workspaces, before_rollout, *, quota_fixture=F
                                   f"k656-harness-{run_id}-*"])
     if recorded != "0" or cart.strip():
         raise RuntimeError("The synthetic SQL or Valkey generation already exists")
+    if read_receipts(client, lane, generation=run_id):
+        raise RuntimeError("The synthetic payment generation already exists")
     kafka(client, lane, "--create", "--if-not-exists", "--topic", topic,
           "--partitions", str(partition_count), "--replication-factor", "1", "--config", "retention.ms=7200000")
     offsets = command(client, lane, ["exec", "deploy/kafka", "--", "/opt/kafka/bin/kafka-get-offsets.sh",
@@ -85,7 +88,7 @@ def prepare(client, lane, run_id, workspaces, before_rollout, *, quota_fixture=F
     except BaseException:
         restore(client, lane, topic, before)
         raise
-    return topic, before, ["database", "kafka", "valkey", "workspace"]
+    return topic, before, ["database", "kafka", "payment_namespace", "valkey", "workspace"]
 
 
 def restore(client, lane, topic, previous):
