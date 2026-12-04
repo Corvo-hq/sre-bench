@@ -178,7 +178,7 @@ class Evidence:
         data = json.loads(obj.get("data", {}).get("evidence.json", "{}"))
         new = {key: value for key, value in data.items() if int(key) >= bucket - 150}
         fresh = {start: rows for start, rows in reported.items()
-                 if now - MAX_WINDOW_AGE <= start <= now - 48 and str(start) not in new}
+                 if now - MAX_WINDOW_AGE <= start <= now - 48 and "receipts" not in new.get(str(start), {})}
         if fresh:
             rows = [row for samples_at_start in fresh.values() for row in samples_at_start]
             with ThreadPoolExecutor(max_workers=4) as pool:
