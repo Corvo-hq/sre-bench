@@ -27,3 +27,13 @@ Lane 元件用掛載的 ServiceAccount 身分存取 `https://kubernetes.default.
 ## 告警
 
 Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/alertmanager`。接收器回應 204，將 `received_at`（UTC）和原生 `payload` 寫入單行 JSON。每筆 `payload.alerts[]` 包含 `status`、`fingerprint`、`startsAt`、`endsAt`、`labels`、`annotations`。harness 可用 `fingerprint`、`status`、`startsAt` 去重，保存首次收件時間。Benchmark 的 SLO 警報有 `alertname`、`srebench_lane`、`severity`、`slo` 標籤。
+
+## K656 pilot 所需的叢集層級依賴
+
+- Cloud Build API 需由 infra 在 corvo-qa 啟用，建置身分需能推送到 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656`，GKE node identity 需能拉取此 repository 的 digest。K656 harness 目前從 API 收到 `SERVICE_DISABLED`。影像變體需先以未啟用 fault 的同一 digest 通過正常流量，再開啟故障機制。
+- R06 verifier 需要 lane Product Catalog cgroup 的 `container_cpu_cfs_throttled_periods_total`。目前維運 kubeconfig 可讀 kubelet cAdvisor。長期發布請由 infra 提供 lane 篩選後的查詢介面，並確認開啟 CPU cap 後有對應時序。
+- Lifecycle 和 publisher 各用獨立 ServiceAccount，以固定名稱的 ConfigMap 和 Deployment 權限存取 Kubernetes API。部署命令需要 control-plane Service IP 與私有 endpoint，為兩個 Pod 的 TCP 443 例外，並走既有 lane 內 DNS。兩者沒有叢集 RBAC。
+- 無 agent 驗證的 ledger bridge 使用維運身分執行唯讀 SQL，根據合成 Checkout 回應的 UUID 比對 Accounting 訂單及入帳時間。若需全自動 lane 部署，由 infra 提供 scoped 唯讀 SQL 身分與 lane DSN 的掛載契約。
+- Lifecycle 現有 reset 建立全新的 probe session 命名空間，檢查 lane Deployment 和服務連線。完整 reset 還需要 seed／schema 與測試資料的基準、Kafka topic／offset 及 Valkey keyspace 的分代，加上憑證及隔離 workspace 的驗證。正式 harness 繼續按這些條件拒絕未完整重置的 lane。
+- Gateway 預算守衛每 15 分鐘要求新 GCP 估算或費用樣本。目前 corvo-qa 帳號看不到費用匯出資料集。資源盤點估算以 K656 cluster、node pool、VM、磁碟及 registry 為篩選條件，採節點數上限，另含 GKE、Gateway、用量與 Cloud Build 餘裕。樣本寫入來源、盤點與時間戳。費用為規劃估算，無法對帳。
+  [GKE 定價](https://cloud.google.com/kubernetes-engine/pricing)・[Compute Engine 定價](https://cloud.google.com/products/compute/pricing/general-purpose)・[Cloud Load Balancing 定價](https://cloud.google.com/load-balancing/pricing)・[Cloud Build 定價](https://cloud.google.com/build/pricing)

@@ -101,16 +101,23 @@ class Budget:
         with journal.transaction() as db:
             db.executescript(SCHEMA)
 
-    def update_cloud(self, accrued: int, reserved: int):
+    def update_cloud(self, accrued: int, reserved: int, *, source="operator", inventory=None, sampled_at=None):
         if any(type(value) is not int or value < 0 for value in (accrued, reserved)):
             raise ValueError("Cloud amounts must be nonnegative USD microdollars")
         with self.journal.transaction() as db:
-            previous = db.execute("SELECT accrued FROM cloud_budget WHERE id=1").fetchone()
+            now = self.journal.clock()
+            sampled_at = now if sampled_at is None else sampled_at
+            if not now - self.cloud_max_age <= sampled_at <= now:
+                raise ValueError("Cloud cost sample is stale or in the future")
+            previous = db.execute("SELECT * FROM cloud_budget WHERE id=1").fetchone()
             if previous and accrued < previous["accrued"]:
                 raise ValueError("Cloud accrued cost cannot decrease")
+            if previous and sampled_at < previous["recorded_at"]:
+                raise ValueError("Cloud cost sample is older than the current sample")
             db.execute("INSERT OR REPLACE INTO cloud_budget VALUES(1,?,?,?)",
-                       (accrued, reserved, self.journal.clock()))
-            self.journal.record(db, "", "cloud_budget", accrued=accrued, reserved=reserved)
+                       (accrued, reserved, sampled_at))
+            self.journal.record(db, "", "cloud_budget", accrued=accrued, reserved=reserved,
+                                source=source, inventory=inventory, sampled_at=sampled_at)
             self._check_thresholds(db, self._exposure(db))
 
     def _exposure(self, db) -> int:
