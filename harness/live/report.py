@@ -9,6 +9,10 @@ import sqlite3
 from catalog.loader import load_catalog
 from injector.verifier import SLOS
 
+BASELINE_RETESTS = ("R06", "I35", "R10")
+INFRA_RETESTS = ("C01", "C04", "N11", "N12", "T22", "V24", "V28", "K30", "K31", "I34")
+REQUIRED_STAGES = {"baseline", "inject", "qualified", "restore", "recovery", "cleanup", "pilot_lease_released"}
+
 
 def utc(value):
     return datetime.fromtimestamp(value, timezone.utc).isoformat(timespec="seconds")
@@ -53,6 +57,26 @@ def window_diagnostics(windows, phase):
     return facts
 
 
+def passed(stages):
+    return (REQUIRED_STAGES <= stages.keys()
+            and not {"failed", "cleanup_error"}.intersection(stages)
+            and stages.get("fault_orders_reconciled", {}).get("missing_or_duplicate") == 0
+            and bool(stages.get("pilot_observations", {}).get("windows")))
+
+
+def repeat_summary(results, mechanisms):
+    for fault in mechanisms:
+        closed = set()
+        confirmed = set()
+        for _, _, stages in results.get(fault, []):
+            repeat = stages["pilot_lease_acquired"].get("repeat")
+            if repeat and "pilot_lease_released" in stages and "cleanup" in stages:
+                closed.add(repeat)
+                if passed(stages):
+                    confirmed.add(repeat)
+        yield f"- {fault} 已清理 {len(closed)}/3 輪，完整通過 {len(confirmed)} 輪。"
+
+
 def markdown(events):
     results = summarize(events)
     catalog = load_catalog()
@@ -60,10 +84,9 @@ def markdown(events):
     yield ""
     yield "基線要求四項 SLO 連續健康 600 秒。資格驗證要求目錄中的機制訊號和指定 SLO breach 同時出現在同一個已完成的觀測窗。還原後要求 300 秒健康窗及訂單逐筆核對。完整通過也要求釋放 lane 租約並保存觀測窗。"
     yield ""
-    yield "新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。報告保留各次實際通過的檢查。私有 Gateway DNS 與 TLS 驗收仍待 infra。"
-    repeats = [(fault, stages) for fault, attempts in results.items() for _, _, stages in attempts
-               if stages["pilot_lease_acquired"].get("repeat")]
-    if repeats:
+    yield "新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。各輪的 `dns_tls` 記錄代表該次以 lane 內觀測 Pod 驗證私有 Gateway 網域、CA 與 `/api/products` 回應。"
+    if any(stages["pilot_lease_acquired"].get("repeat") for fault in BASELINE_RETESTS
+           for _, _, stages in results.get(fault, [])):
         yield ""
         yield "## 健康基線重跑"
         yield ""
@@ -71,23 +94,15 @@ def markdown(events):
         yield ""
         yield "每輪使用正式流量確認 75 秒暖機後，另開 600 秒健康基線。代理需讀到空設定，Catalog 需完成 rollout，才開始確認 30 秒穩定窗，再另開 300 秒恢復窗。四項 SLO、最低樣本數及所需機制發作次數沿用原值。"
         yield ""
-        for fault in ("R06", "I35", "R10"):
-            attempts = [stages for current, stages in repeats if current == fault]
-            finished = [stages for stages in attempts if "pilot_lease_released" in stages]
-            confirmed = sum("recovery" in stages and "qualified" in stages and "failed" not in stages
-                            and bool(stages.get("pilot_observations", {}).get("windows")) for stages in finished)
-            yield f"- {fault} 已清理 {len(finished)}/3 輪，完整通過 {confirmed} 輪。"
-    required = {"baseline", "inject", "qualified", "restore", "recovery", "cleanup", "pilot_lease_released"}
-    passed = sum(
-        any(required <= stages.keys()
-            and stages.get("fault_orders_reconciled", {}).get("missing_or_duplicate") == 0
-            and bool(stages.get("pilot_observations", {}).get("windows"))
-            for _, _, stages in attempts)
-        for attempts in results.values()
-    )
+        yield from repeat_summary(results, BASELINE_RETESTS)
+    yield ""
+    yield "## Infra 接線後三輪驗收"
+    yield ""
+    yield from repeat_summary(results, INFRA_RETESTS)
+    complete = sum(any(passed(stages) for _, _, stages in attempts) for attempts in results.values())
     total = sum(definition["pilot"] for definition in catalog.values())
     yield ""
-    yield f"完整通過 {passed}/{total} 個機制。下表時間為 UTC，— 表示當時沒有這個階段的驗收紀錄。"
+    yield f"完整通過 {complete}/{total} 個機制。下表時間為 UTC，— 表示當時沒有這個階段的驗收紀錄。"
     yield ""
     yield "| 機制 | Lane | Run | 基線 | 注入 | 機制與 SLO breach | 還原 | 恢復驗收 | 清理 |"
     yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
@@ -96,7 +111,7 @@ def markdown(events):
             continue
         if fault not in results:
             yield f"| {fault} | — | 未執行 | — | — | — | — | — | — |"
-        for run, lane, stages in results[fault]:
+        for run, lane, stages in results.get(fault, []):
             repeat = stages["pilot_lease_acquired"].get("repeat")
             cells = [fault, lane, f"重跑 {repeat} · `{run}`" if repeat else f"`{run}`"]
             for name in ("baseline", "inject", "qualified", "restore", "recovery", "cleanup"):
@@ -137,6 +152,11 @@ def markdown(events):
                 warmup = [item for item in observed if stages["warmup_started"]["start"] <= item["start"]
                           and item["end"] <= stages["baseline_started"]["start"]]
                 facts.extend(window_diagnostics(warmup, "暖機期間"))
+                baseline_end = stages.get("inject", {}).get("started")
+                if baseline_end is not None:
+                    baseline = [item for item in observed if stages["baseline_started"]["start"] <= item["start"]
+                                and item["end"] <= baseline_end]
+                    facts.extend(window_diagnostics(baseline, "基線期間"))
                 if elapsed := stages.get("restore_effective"):
                     propagating = [item for item in observed if stages["restore"]["stamp"] <= item["start"]
                                    and item["end"] <= elapsed["confirmed_at"]]

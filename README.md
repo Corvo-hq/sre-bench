@@ -67,4 +67,6 @@ gcloud builds submit "$VARIANT_CONTEXT" --async --quiet --project=corvo-qa \
 
 用 `gcloud builds describe <build-id> --project=corvo-qa` 查看狀態和 `results.images` 的 digest。建置記錄寫入 Cloud Logging。
 
+`harness.live.observer` 在各 lane 安裝使用 `sre-bench-observer` 的觀測 Pod。`smoke` 會驗證私有 HTTPS 入口、本 lane 的 Kubernetes 事件 API 及唯讀 SQL 權限。部署完成後，為 `harness.live.evidence` 及 `harness.live.pilot` 加上 `--observer`，使入帳核對及 Catalog CPU 證據透過該身分讀取。Pilot 的 reset 會記錄私有 DNS 與 TLS 的驗收結果。
+
 [Lane 整合介面](docs/harness-contract.md) · [實作取捨](docs/decisions.md)

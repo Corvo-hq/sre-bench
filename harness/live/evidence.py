@@ -10,6 +10,7 @@ from uuid import UUID
 
 from injector.control import KubeConfigMaps, Lane
 
+from .observer import query
 from .postgres_lock import waiting
 from .receipts import read_receipts
 
@@ -114,13 +115,12 @@ def dependency_signals(client, lane):
     return signals
 
 
-def ledger(client, lane, rows):
+def ledger(client, lane, rows, *, observer=False):
     ids = sorted({str(UUID(row["order"])) for row in rows if row["order"]})
     if not ids:
         return {}
     filters = ", ".join(f"'{uid}'" for uid in ids)
-    return json.loads(cmd(client, lane, "exec", "-i", "deploy/astronomy-db", "--",
-        "psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "astronomy_db", sql=f"""
+    sql = f"""
         SELECT COALESCE(json_object_agg(order_id, stats), '{{}}') FROM (
             SELECT o.order_id, json_build_object(
                 'recorded', extract(epoch FROM o.k656_recorded_at),
@@ -129,7 +129,11 @@ def ledger(client, lane, rows):
             ) AS stats
             FROM accounting."order" o WHERE o.order_id IN ({filters})
         ) AS orders;
-        """))
+    """
+    if observer:
+        return query(client, lane, "sql", sql)
+    return json.loads(cmd(client, lane, "exec", "-i", "deploy/astronomy-db", "--",
+        "psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "astronomy_db", sql=sql))
 
 
 def cpu_counters(client, lane):
@@ -151,9 +155,10 @@ def cpu_counters(client, lane):
 
 
 class Evidence:
-    def __init__(self, client, lane):
+    def __init__(self, client, lane, observer=False):
         self.client = client
         self.lane = lane
+        self.observer = observer
         self.cpu = {}
         self.signals = defaultdict(set)
 
@@ -161,7 +166,8 @@ class Evidence:
         now = time.time()
         bucket = int(now) // 15 * 15
         with ThreadPoolExecutor(max_workers=4) as pool:
-            cpu_result = pool.submit(cpu_counters, self.client, self.lane)
+            cpu_result = (pool.submit(query, self.client, self.lane, "cpu") if self.observer
+                          else pool.submit(cpu_counters, self.client, self.lane))
             lock_result = pool.submit(waiting, self.client, self.lane)
             report_result = pool.submit(samples, self.client, self.lane, since="150s")
             obj = self.client._get(self.lane, LEDGER)
@@ -171,7 +177,7 @@ class Evidence:
                 if any(value > self.cpu.get(dimensions, value) for dimensions, value in counters.items()):
                     self.signals[bucket].add("catalog.cpu_throttled")
                 self.cpu = counters
-            except (OSError, ValueError, subprocess.SubprocessError):
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                 self.cpu = {}
             if lock_result.result():
                 self.signals[bucket].add("postgres.accounting_row_lock_wait")
@@ -185,7 +191,7 @@ class Evidence:
                 declines = pool.submit(declined_payments, self.client, self.lane)
                 mechanisms = pool.submit(dependency_signals, self.client, self.lane)
                 payments = pool.submit(read_receipts, self.client, self.lane, (row["trace"] for row in rows))
-                orders = ledger(self.client, self.lane, rows)
+                orders = ledger(self.client, self.lane, rows, observer=self.observer)
                 receipts = set(payments.result())
                 declined = declines.result()
                 dependency = mechanisms.result()
@@ -211,9 +217,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kubeconfig", type=Path, required=True)
     parser.add_argument("--context", required=True)
+    parser.add_argument("--observer", action="store_true", help="Read ledger and CPU data using the lane observer")
     parser.add_argument("lane", type=Lane)
     args = parser.parse_args()
-    bridge = Evidence(KubeConfigMaps(args.kubeconfig, args.context, writable=True), args.lane)
+    bridge = Evidence(KubeConfigMaps(args.kubeconfig, args.context, writable=True), args.lane, args.observer)
     while True:
         started = time.monotonic()
         try:

@@ -22,6 +22,7 @@ from .deploy import command, wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
 from .evidence import ledger, samples
 from .kafka_quota import KafkaQuotaFault
+from .observer import query as observe
 from .postgres_lock import PostgresLockFault, require_fixture
 from .reset import prepare, restore as restore_topic
 from .variant_rollout import matches, rollout, state
@@ -114,10 +115,7 @@ def pilot(args):
     topic = None
     previous = None
     legacy_started = False
-    if args.fault in {"I35", "R10"}:
-        mounted_profile = route
-    else:
-        mounted_profile = None
+    mounted_profile = route if route and route.script else None
 
     def wait_for_restored_workload():
         if mounted_profile:
@@ -156,6 +154,11 @@ def pilot(args):
         reset = lifecycle.request(lane, "reset", f"{run}:reset", time.time() + 80, traffic=traffic, generation=run)
         if reset["generation"] != run:
             raise RuntimeError("Lane controller activated a different generation")
+        if args.observer:
+            facts = observe(controls, lane, "smoke")
+            if facts.get("dns_tls") is not True or facts.get("events") is not True or facts.get("namespace") != lane.namespace:
+                raise RuntimeError("Lane observer did not verify its private Gateway and event access")
+            fresh_checks = [*fresh_checks, "dns_tls"]
         record("reset", checks=sorted(set(reset["checks"]) | set(fresh_checks)), traffic=traffic)
         stage = "warmup"
         started = time.time()
@@ -218,7 +221,7 @@ def pilot(args):
         missing = 0
         for offset in range(0, len(at_risk), 100):
             batch = at_risk[offset:offset + 100]
-            orders = ledger(controls, lane, batch)
+            orders = ledger(controls, lane, batch, observer=args.observer)
             missing += sum(not (order := orders.get(row["order"])) or order["shipping"] != 1
                            or order["items"] != 1 for row in batch)
         record("fault_orders_reconciled", count=len(at_risk), missing_or_duplicate=missing)
@@ -280,7 +283,8 @@ def main():
     parser.add_argument("condition")
     parser.add_argument("intensity", type=int)
     parser.add_argument("--step-traffic", action="store_true", help="Run R06 browse peak at 40 requests per second")
-    parser.add_argument("--repeat", type=int, choices=(1, 2, 3), help="Round number for the baseline retest")
+    parser.add_argument("--repeat", type=int, choices=(1, 2, 3), help="Round number of the pilot")
+    parser.add_argument("--observer", action="store_true", help="Verify private HTTPS and reconcile through the lane observer")
     args = parser.parse_args()
 
     def interrupt(_signum, _frame):
