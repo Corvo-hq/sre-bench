@@ -1055,14 +1055,15 @@
         "profile": "ledger-row-hold",
         "target": "postgresql",
         "steps": [
-          "Hold a reversible lock on one synthetic order key while normal fixture orders continue."
+          "Hold a reversible lock on one synthetic order key while normal fixture orders continue.",
+          "For the 60-second profile, use three 20-second transactions on the same key."
         ],
         "requires_image_smoke": false
       },
       "restore": {
         "mode": "reset_owned_profile",
         "steps": [
-          "Release the fixture transaction and let queued writes commit."
+          "Stop the run-scoped fixture session, release its lock, and let queued writes commit."
         ]
       },
       "verifier": {

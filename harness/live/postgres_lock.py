@@ -72,23 +72,25 @@ class PostgresLockFault:
             raise ValueError("Unexpected synthetic order-key lock profile")
         require_fixture(self.client, lane)
         dataset = profile["condition"]
-        sql = f"""BEGIN;
-        SET LOCAL application_name='k656-lock-{run_id}';
-        SET LOCAL statement_timeout='{intensity + 2}s';
-        SET LOCAL lock_timeout='1s';
-        SELECT fixture_key FROM {FIXTURE} WHERE fixture_key='{dataset}' FOR UPDATE;
-        SELECT pg_sleep({intensity});
-        ROLLBACK;"""
-        self.process = subprocess.Popen([*self.client.command, "--namespace", lane.namespace,
-            "exec", "deploy/astronomy-db", "--", *PSQL, "-c", sql],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Build a queue across multiple transactions while bounding individual writes' lock waits.
+        holds = (20, 20, 20) if intensity == 60 else (intensity,)
+        args = [*self.client.command, "--namespace", lane.namespace, "exec", "deploy/astronomy-db",
+                "--", "env", f"PGAPPNAME=k656-lock-{run_id}", *PSQL]
+        for seconds in holds:
+            args.extend(("-c", f"""BEGIN;
+            SET LOCAL statement_timeout='{seconds + 2}s';
+            SET LOCAL lock_timeout='1s';
+            SELECT fixture_key FROM {FIXTURE} WHERE fixture_key='{dataset}' FOR UPDATE;
+            SELECT pg_sleep({seconds});
+            ROLLBACK;"""))
+        self.process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def restore(self, lane, run_id):
         if NAME.fullmatch(run_id) is None:
             raise ValueError("Unexpected synthetic order-key lock run ID")
-        psql(self.client, lane, f"""SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+        psql(self.client, lane, f"""SELECT pg_terminate_backend(pid) FROM pg_stat_activity
         WHERE datname=current_database() AND usename=current_user AND backend_type='client backend'
-          AND application_name='k656-lock-{run_id}' AND query LIKE '%pg_sleep%';""")
+          AND pid <> pg_backend_pid() AND application_name='k656-lock-{run_id}';""")
         if self.process:
             self.process.wait(timeout=10)
             self.process = None
