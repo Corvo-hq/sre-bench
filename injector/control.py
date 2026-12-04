@@ -10,8 +10,9 @@ from typing import Protocol
 PROJECT = "corvo-qa"
 CONTROL = "sre-bench-fault-control"
 OBSERVATIONS = "sre-bench-observations"
-LANE_LABEL = "sre-bench.corvo.dev/lane"
-MANAGED_LABEL = "app.kubernetes.io/part-of"
+LANE_LABEL = "sre-bench-lane"
+MANAGED_LABEL = "sre-bench"
+CARD_LABEL = "sre-bench-card"
 CONTEXT_PREFIX = "gke_corvo-qa_"
 PROFILE_KEY = "profile.json"
 IMAGE_REF = re.compile(r"[^\s@]+@sha256:[a-f0-9]{64}")
@@ -46,16 +47,24 @@ class ControlStore(Protocol):
     def replace(self, lane: Lane, revision: str, profile: dict | None) -> None: ...
 
 
+class FaultDriver(Protocol):
+    def inject(self, lane: Lane, run_id: str, intensity: int) -> None: ...
+    def restore(self, lane: Lane, run_id: str) -> None: ...
+
+
 class Injector:
-    def __init__(self, store: ControlStore, catalog: dict):
+    def __init__(self, store: ControlStore, catalog: dict, drivers: dict[str, FaultDriver] | None = None):
         self.store = store
         self.catalog = catalog
+        self.drivers = dict(drivers or {})
 
     def inject(self, lane: Lane, run_id: str, fault_id: str, condition: str, intensity: int,
-               attestation: ImageAttestation | None = None) -> None:
+               attestation: ImageAttestation | None = None, *, traffic="steady", phase="early") -> None:
         entry = self.catalog[fault_id]
         variants = entry["variants"]
-        if condition not in variants["conditions"] or type(intensity) is not int or intensity not in variants["intensity"]:
+        if (condition not in variants["conditions"] or type(intensity) is not int
+                or intensity not in variants["intensity"] or traffic not in variants["traffic"]
+                or phase not in variants["phases"]):
             raise ValueError("Variant is outside the catalog")
         spec = entry["inject"]
         profile = {
@@ -64,6 +73,8 @@ class Injector:
             "target": spec["target"],
             "condition": condition,
             "intensity": intensity,
+            "traffic": traffic,
+            "phase": phase,
         }
         if spec["requires_image_smoke"]:
             if attestation is None:
@@ -71,12 +82,16 @@ class Injector:
             attestation.validate()
             profile["image"] = attestation.image
 
+        driver = self.drivers.get(spec["profile"])
+        if driver:
+            profile["executor"] = "runner"
         revision, active = self.store.read(lane)
-        if active == profile:
-            return
-        if active is not None:
+        if active is not None and active != profile:
             raise RuntimeError("A different fault profile already owns this lane")
-        self.store.replace(lane, revision, profile)
+        if active is None:
+            self.store.replace(lane, revision, profile)
+        if driver:
+            driver.inject(lane, run_id, intensity)
 
     def restore(self, lane: Lane, run_id: str) -> None:
         revision, active = self.store.read(lane)
@@ -84,6 +99,11 @@ class Injector:
             return
         if active["run_id"] != run_id:
             raise RuntimeError("Cannot clear another run's profile")
+        if active.get("executor") == "runner":
+            driver = self.drivers.get(active["profile"])
+            if driver is None:
+                raise RuntimeError("The fault driver is required to restore its profile")
+            driver.restore(lane, run_id)
         self.store.replace(lane, revision, None)
 
 
@@ -106,7 +126,9 @@ class MemoryControl:
 class KubeConfigMaps:
     """Use a dedicated, explicitly selected context and fixed ConfigMap names."""
     def __init__(self, kubeconfig: Path, context: str, *, writable: bool = False):
-        if not kubeconfig.is_absolute() or not context.startswith(CONTEXT_PREFIX):
+        if not kubeconfig.is_absolute() or not (
+            context.startswith(CONTEXT_PREFIX) and context.endswith("_sre-bench-k656")
+        ):
             raise ValueError(f"An absolute kubeconfig and explicit {PROJECT} context are required")
         self.command = ["kubectl", "--kubeconfig", str(kubeconfig), "--context", context,
                         "--request-timeout=15s"]
@@ -127,8 +149,8 @@ class KubeConfigMaps:
         metadata = obj["metadata"]
         labels = metadata.get("labels", {})
         if (metadata["namespace"], metadata["name"]) != (lane.namespace, name) or (
-            labels.get(LANE_LABEL), labels.get(MANAGED_LABEL)
-        ) != (lane.name, "sre-bench"):
+            labels.get(LANE_LABEL), labels.get(MANAGED_LABEL), labels.get(CARD_LABEL)
+        ) != (lane.name, "true", "k656"):
             raise RuntimeError("ConfigMap is outside the managed lane")
         return obj
 

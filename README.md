@@ -26,3 +26,30 @@ scripts/verify-observability.sh
 兩個 lane 可平行驗證。Namespace、入口、告警與遙測欄位見[共同契約](docs/contracts.md)，實測見[健康基線](docs/baseline.md)與[觀測驗收](docs/observability.md)。依 [K656 pilot 接線](docs/pilot-infra.md)部署 Cloud Build、私有 HTTPS 與唯讀觀測後，執行 `scripts/verify-review.sh` 驗證 lane 的實際身分及網路權限。
 
 試跑結束後，先審閱 Terraform destroy 計畫，再執行 `scripts/teardown.sh --confirm-k656`。腳本會先回收兩個 Gateway 和 Terraform 管理的資源，再刪叢集及專用的網路、帳號和 IAM。加 `--delete-registry` 可刪除專用 Registry。最後一筆費用核對完成後 30 天內清理保留資源，見 [結案保留期限](docs/decisions.md#k656-結案保留期限)。
+
+## Harness 本機驗證
+
+```sh
+export UV_PROJECT_ENVIRONMENT="$HOME/.cache/corvo-srebench/k656-venv"
+export SRE_BENCH_TEST_DIR="$HOME/.cache/corvo-srebench"
+mkdir -p "$SRE_BENCH_TEST_DIR"
+uv sync --locked --no-install-project
+uv run --no-sync python -m harness validate
+uv run --no-sync python -m unittest discover -s tests -v
+```
+
+`harness.runner.Runner` 使用 lane lifecycle client、獨立 verifier、agent session 和模型 gateway。共同軌可重播相同證據，原生軌經統一告警啟動，oracle 使用同流程量測無代理自然恢復。
+
+`python -m harness schedule --pilot --seed <排序種子> <私人案例檔> lane-01 lane-02` 可在受控執行端產生排程。此命令輸出不透明案號及 run 分派，選案、注入與評分使用獨立權限管理的私人資料。用 `python -m harness ingest-alerts --help` 匯入私有告警紀錄，用 `python -m harness export-review --help` 匯出盲審 CSV，用 `python -m harness.analysis --help` 重算配對統計。
+
+## Lane 接線
+
+```sh
+uv run --no-sync python -m harness readiness \
+  --kubeconfig "$HOME/.cache/corvo-srebench/kubeconfig" \
+  --context gke_corvo-qa_asia-east1-b_sre-bench-k656 lane-01 lane-02
+```
+
+這項唯讀檢查列出缺少的受管 ConfigMap。真實 pilot 驗收另需 lane 重置、profile 消費端、持續的合成流量、獨立探針、快照發布和實際映像的 smoke 結果。四組產品目前提供 adapter stub，模型 gateway 以假上游通過測試。R06 已進行 Kubernetes admission dry-run，pilot SLO 驗收待完成。
+
+[Lane 整合介面](docs/harness-contract.md) · [實作取捨](docs/decisions.md)

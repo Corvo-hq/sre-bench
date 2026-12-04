@@ -1,0 +1,338 @@
+from dataclasses import replace
+from datetime import datetime, timezone
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import threading
+import unittest
+import urllib.request
+from unittest.mock import Mock
+
+from catalog.loader import load_catalog
+from harness.adapters import AgentRequest, Answer, Trigger, make_stub
+from harness.analysis import cohen_kappa, holm, paired_t, primary, time_to_event, wilson
+from harness.broker import BareGitDrafts, Broker, Patch, ResourcePolicy, SANDBOX_REPO
+from harness.evidence import EvidenceTools, Snapshot
+from harness.gateway import Budget, BudgetLimit, Gateway, HAIKU, SONNET, Reply, Usage
+from harness.grader import Gold, export_review, grade, judge
+from harness.lanes import FileSnapshots
+from harness.runner import Case, KillSwitch, RESET_CHECKS, Run, Runner
+from harness.schedule import runs
+from harness.service import RunService
+from harness.storage import Journal
+from harness.webhook import ingest
+from injector.catalog_cpu import CatalogCPU, CatalogCPUFault
+from injector.control import CARD_LABEL, Injector, LANE_LABEL, MANAGED_LABEL, Lane, MemoryControl
+from injector.verifier import SLOS, Verifier
+
+
+class Clock:
+    def __init__(self, now=10_000):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class Fixtures:
+    def __init__(self, store, lane, clock, entry):
+        self.store = store
+        self.lane = lane
+        self.clock = clock
+        self.entry = entry
+        self.history = []
+        self.archive = {}
+        self.last = clock()
+
+    def reset(self, lane, seed, traffic, phase, key, deadline):
+        return RESET_CHECKS
+
+    def cleanup(self, lane, key, deadline):
+        if self.store.read(lane)[1] is not None:
+            raise RuntimeError("Fixture still has active fault")
+
+    def sleep(self, seconds):
+        self.clock.sleep(seconds)
+        if self.clock() - self.last < 5:
+            return
+        fault = self.store.read(self.lane)[1]
+        spec = self.entry["verifier"]
+        self.history.append(dict(
+            lane=self.lane.name, start=self.last, end=self.clock(),
+            signals=spec["signals"] if fault else [], breached=[spec["slo"]] if fault else [],
+            measured=sorted(SLOS), invariants_ok=True,
+        ))
+        self.last = self.clock()
+
+    def observations(self, lane):
+        return self.history
+
+    def capture(self, lane, start, end, deadline):
+        record = {"kind": "metrics", "lane": lane.name, "service": "fixture", "stamp": end - 1,
+                  "fields": {"value": 2}}
+        return Snapshot.build(lane, start, end, [record])
+
+    def persist(self, run_id, snapshot, event):
+        self.archive[run_id] = (snapshot, event)
+
+
+class StubSessions:
+    def __init__(self):
+        self.tools = None
+
+    def open(self, run, event, tools, deadline, check):
+        self.tools = tools
+        return AgentRequest(run.id, run.case.id, run.track, event, deadline, "http://127.0.0.1", "fake")
+
+    def close(self, run_id):
+        return None
+
+
+class ToyAgent:
+    id = "toy"
+    version = "test"
+
+    def __init__(self, sessions):
+        self.sessions = sessions
+
+    def run(self, request):
+        tools = self.sessions.tools
+        data = tools.query("metrics", tools.snapshot.start, tools.snapshot.end)
+        return Answer(True, "fixture", "fixture wait", tuple(row["id"] for row in data["rows"]))
+
+    def cancel(self, run_id):
+        return None
+
+
+class FakeUpstream:
+    def count(self, payload, timeout, check):
+        return 100
+
+    def generate(self, payload, timeout, check):
+        response = {"stop_reason": "end_turn", "content": [{"type": "text", "text": json.dumps({
+            "mechanism": "equivalent", "remediation": "abstain", "citations": [], "reason": "Toy result",
+        })}]}
+        return Reply("fake-request", payload["model"], Usage(100, 12), json.dumps(response).encode())
+
+
+class HarnessTests(unittest.TestCase):
+    def setUp(self):
+        root = os.environ.get("SRE_BENCH_TEST_DIR")
+        self.workspace = TemporaryDirectory(dir=root)
+        self.addCleanup(self.workspace.cleanup)
+        self.root = Path(self.workspace.name)
+        self.clock = Clock()
+        self.journal = Journal(self.root / "runs.sqlite", self.clock)
+        self.kill = KillSwitch(self.root / "stop")
+        self.lane = Lane("lane-01")
+
+    def test_full_common_lifecycle_retry_and_replay(self):
+        store = MemoryControl()
+        catalog = load_catalog()
+        fixture = Fixtures(store, self.lane, self.clock, catalog["C01"])
+        sessions = StubSessions()
+        run = Run("toy-run1", self.lane, "common", Case("toy-case", 1, "Toy symptom", "C01", "peak", 80))
+        runner = Runner(self.journal, self.kill, Injector(store, catalog), Verifier(fixture), fixture, sessions,
+                        clock=self.clock, sleep=fixture.sleep)
+        answer = runner.execute(run, ToyAgent(sessions))
+        snapshot = sessions.tools.snapshot
+        self.assertEqual(fixture.archive[run.id][0].id, snapshot.id)
+        events = self.journal.events(run.id)
+        phases = [row["payload"]["phase"] for row in events if row["kind"] == "phase_end"]
+        self.assertEqual(phases, ["reset", "baseline", "inject", "qualify", "run", "verify", "cleanup"])
+        self.assertEqual(runner.execute(run, ToyAgent(sessions)), answer)
+        self.assertEqual(self.journal.events(run.id), events)
+        with self.assertRaisesRegex(RuntimeError, "already bound"):
+            runner.execute(replace(run, case=replace(run.case, id="different")), ToyAgent(sessions))
+        result = grade(answer, Gold("fixture", ("fixture wait",), (answer.evidence_ids,)), snapshot, events, self.clock())
+        self.assertTrue(result["rca_success"])
+        chosen = next(row for row in snapshot.records if row.id == answer.evidence_ids[0])
+        fields = json.loads(chosen.content)["fields"]
+        gold = Gold.from_rubric({"component": "fixture", "mechanisms": ["fixture wait"],
+                                 "evidence_selectors": [[{"kind": chosen.kind, "fields": fields}]]})
+        self.assertTrue(grade(answer, gold, snapshot, events, self.clock())["rca_success"])
+        self.assertFalse(grade(replace(answer, evidence_ids=()), gold, snapshot, events, self.clock())["rca_success"])
+        self.assertFalse(grade(
+            replace(answer, evidence_ids=("unknown",)), Gold("fixture"), snapshot, events, self.clock()
+        )["citations_valid"])
+        service = FileSnapshots(self.root)
+        trigger = Trigger("toy-evt", self.lane.name, 10_000, "Toy symptom", None, "fallback")
+        service.save(self.root / "snap.json", snapshot, trigger)
+        replay = service.load(self.root / "snap.json", self.lane)
+        self.assertEqual(runner.execute(replace(run, id="toy-run2"), ToyAgent(sessions), replay), answer)
+
+    def test_kill_cleanup_and_quarantine(self):
+        store = MemoryControl()
+        catalog = load_catalog()
+        fixture = Fixtures(store, self.lane, self.clock, catalog["C01"])
+        sessions = StubSessions()
+        runner = Runner(self.journal, self.kill, Injector(store, catalog), Verifier(fixture), fixture, sessions,
+                        clock=self.clock, sleep=fixture.sleep)
+        run = Run("toy-run", self.lane, "native", Case("toy-case", 1, "Toy symptom", "C01", "peak", 80))
+        original = fixture.cleanup
+        fixture.cleanup = Mock(side_effect=RuntimeError("Fixture disconnected"))
+        with self.assertRaises(RuntimeError):
+            runner.execute(run, make_stub("opensre"))
+        self.assertIsNone(store.read(self.lane)[1])
+        with self.assertRaisesRegex(RuntimeError, "quarantined"):
+            runner.execute(replace(run, id="next-run"), make_stub("opensre"))
+        self.kill.flag.touch()
+        fixture.cleanup = original
+        runner.recover(run)
+        self.assertEqual(self.journal.events(run.id)[-1]["payload"]["state"], "aborted")
+
+    def test_tool_server_restricts_purpose_scope_and_revokes_grants(self):
+        budget = Budget(self.journal)
+        budget.update_cloud(1, 10)
+        gateway = Gateway(budget, FakeUpstream(), self.clock)
+        run = Run("toy-run", self.lane, "common", Case("toy-case", 1, "Toy symptom"))
+        event = Trigger("toy-evt", self.lane.name, self.clock(), "Toy symptom", None, "fallback")
+        tools = EvidenceTools(run.id, Snapshot.build(self.lane, self.clock() - 10, self.clock(), []),
+                              self.journal, lambda: None)
+        service = RunService(gateway, self.journal, self.kill, {self.lane}, "a" * 40)
+        with service.listen() as url:
+            session = service.open(run, event, tools, self.clock() + 15, lambda: None)
+            payload = {"model": SONNET, "max_tokens": 20, "messages": [{"role": "user", "content": "test"}]}
+            request = urllib.request.Request(url + "/v1/messages", data=json.dumps(payload).encode(),
+                                             headers={"x-api-key": session.gateway_token})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                self.assertEqual(response.headers["request-id"], "fake-request")
+            mcp = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            listing = service.dispatch("/mcp", session.evidence_token, mcp)
+            self.assertEqual(len(listing["result"]["tools"]), 5)
+            with self.assertRaises(PermissionError):
+                service.dispatch("/actions", session.gateway_token, {})
+            service.close(run.id)
+            with self.assertRaises(PermissionError):
+                service.dispatch("/v1/messages", session.gateway_token, payload)
+        usage = [event for event in self.journal.events(run.id) if event["kind"] == "model_receipt"]
+        self.assertEqual(usage[0]["payload"]["usd_micro"], 480)
+
+    def test_atomic_budget_and_stale_cloud(self):
+        budget = Budget(self.journal, cap=100_000, input_limit=500, output_limit=100)
+        budget.update_cloud(70_000, 16_000)
+        results = []
+
+        def attempt():
+            try:
+                results.append(budget.reserve("toy-run", SONNET, 300, 60))
+            except BudgetLimit:
+                results.append(None)
+
+        threads = [threading.Thread(target=attempt) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sum(result is not None for result in results), 1)
+        thresholds = [e["payload"]["percent"] for e in self.journal.events("") if e["kind"] == "budget_threshold"]
+        self.assertEqual(thresholds, [70, 85])
+        self.clock.sleep(901)
+        with self.assertRaisesRegex(BudgetLimit, "stale"):
+            budget.preflight()
+        budget.update_cloud(100_000, 0)
+        with self.assertRaises(BudgetLimit):
+            budget.preflight()
+
+    def test_webhook_dedup_and_judge_schema(self):
+        stamp = datetime.fromtimestamp(self.clock(), tz=timezone.utc).isoformat()
+        alert = {"alerts": [{
+            "status": "firing", "labels": {"srebench_lane": self.lane.name, "slo": "checkout_latency"},
+            "annotations": {"summary": "Slow checkout"}, "startsAt": stamp, "fingerprint": "toy",
+        }]}
+        self.assertEqual(len(ingest(self.journal, {"received_at": stamp, "payload": alert}, {self.lane})), 1)
+        self.assertEqual(ingest(self.journal, alert, {self.lane}), [])
+        self.assertEqual(self.journal.events("")[0]["payload"]["received_at"], self.clock())
+        budget = Budget(self.journal)
+        budget.update_cloud(100, 10)
+        verdict = judge(Gateway(budget, FakeUpstream(), self.clock), "judge-1", "toy-case", Answer(True),
+                        Gold("fixture"), [], self.clock() + 5, lambda: None)
+        self.assertEqual(verdict["mechanism"], "equivalent")
+        self.assertEqual(verdict["remediation"], "abstain")
+
+    def test_broker_validates_before_writes_and_never_counts_local_git_as_pr(self):
+        repo = self.root / "sandbox.git"
+        work = self.root / "work"
+        previous = b"replicaCount: 1\n"
+        updated = b"replicaCount: 2\n"
+        path = f"lanes/{self.lane.name}/values.yaml"
+        subprocess.run(["git", "init", "-q", "--bare", str(repo)], check=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
+        (work / path).parent.mkdir(parents=True)
+        (work / path).write_bytes(previous)
+        subprocess.run(["git", "-C", str(work), "add", path], check=True)
+        subprocess.run(["git", "-C", str(work), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        "commit", "-qm", "fixture"], check=True)
+        subprocess.run(["git", "-C", str(work), "push", "-q", str(repo), "main"], check=True)
+        drafts = BareGitDrafts(repo, {"toy": Patch(path, previous, updated)})
+        backend = Mock()
+        labels = {LANE_LABEL: self.lane.name, MANAGED_LABEL: "true", CARD_LABEL: "k656"}
+        deployment = {"metadata": {"namespace": self.lane.namespace, "name": "cart", "resourceVersion": "12",
+                                   "labels": labels}, "spec": {"replicas": 1}}
+        backend.read.return_value = deployment
+        backend.replace.return_value = {"metadata": {"resourceVersion": "13"}}
+        broker = Broker("toy-run", self.lane, "native", [ResourcePolicy("deployment", "cart", {"replicas": (2,)})],
+                        drafts, backend, self.journal, lambda: None, patch_ids={"toy"})
+        restore = {"op": "restore", "namespace": self.lane.namespace, "kind": "deployment", "name": "cart",
+                   "field": "replicas", "value": 90, "resource_version": "12"}
+        with self.assertRaises(PermissionError):
+            broker.execute(restore)
+        backend.replace.assert_not_called()
+        self.assertEqual(broker.execute(restore | {"value": 2})["after_version"], "13")
+        patch = broker.execute({"op": "draft_pr", "repository": SANDBOX_REPO, "patch_id": "toy"})
+        self.assertIsNone(patch["draft_pr"])
+        self.assertEqual(broker.execute({"op": "draft_pr", "repository": SANDBOX_REPO, "patch_id": "toy"})["commit"],
+                         patch["commit"])
+        with self.assertRaises(PermissionError):
+            broker.execute(restore | {"value": 2})
+        self.assertEqual(subprocess.check_output(["git", "--git-dir", str(repo), "show", f"main:{path}"]), previous)
+
+    def test_cpu_runtime_restores_exact_prior_value(self):
+        client = Mock(dry_run=False)
+        state = CatalogCPU("uid", "100", 1, "50m", "500m", True, 0)
+        client.read.side_effect = (state, replace(state, revision="101", cpu_limit="200m"))
+        fault = CatalogCPUFault(client, self.journal)
+        store = MemoryControl()
+        catalog = load_catalog()
+        injector = Injector(store, catalog, {"catalog-cpu-cap": fault})
+        injector.inject(self.lane, "cpu-test", "R06", "browse-peak", 200)
+        with self.assertRaisesRegex(RuntimeError, "driver is required"):
+            Injector(store, catalog).restore(self.lane, "cpu-test")
+        injector.restore(self.lane, "cpu-test")
+        injector.restore(self.lane, "cpu-test")
+        self.assertIsNone(store.read(self.lane)[1])
+        self.assertEqual([call.args[-1] for call in client.change.call_args_list], ["200m", "500m"])
+
+    def test_analysis_and_blind_review_on_synthetic_data(self):
+        self.assertAlmostEqual(wilson(0, 24)[1], 0.13798, places=4)
+        self.assertEqual(holm([0.01, 0.04, 0.02]), [0.03, 0.04, 0.04])
+        self.assertAlmostEqual(paired_t([0.0, 0.5, 1.0])["p"], 0.2254033, places=6)
+        self.assertEqual(cohen_kappa([("yes", "yes"), ("no", "no")]), 1)
+        self.assertEqual(time_to_event([(2, True), (10, False)], 10)["restricted_mean_seconds"], 6)
+        data = [
+            {"case_id": f"toy-{mechanism}", "mechanism": mechanism, "product": name, "track": "common",
+             "repeat": "1", "rca_success": str(int(i % 2 == slot % 2))}
+            for i, mechanism in enumerate(("a", "b", "c", "d", "e"))
+            for slot, name in enumerate(("one", "two", "three", "four"))
+        ]
+        report = primary(data, draws=100)
+        self.assertEqual(len(report["comparisons"]), 6)
+        self.assertEqual(report["paired_cases"], 5)
+        output = io.StringIO()
+        self.assertEqual(export_review([
+            {"submission_id": f"s{i}", "product": row["product"], "track": "common", "category": "toy", "answer": "=A1"}
+            for i, row in enumerate(data)
+        ], output, 8, seed=1), 8)
+        self.assertNotIn("product", output.getvalue().splitlines()[0])
+        self.assertIn("'=A1", output.getvalue())
+        schedule = list(runs([
+            {"id": "toy-1", "fault_id": "C01", "category": "configuration", "difficulty": "medium", "condition": "peak"},
+            {"id": "toy-2", "fault_id": None, "category": "healthy", "difficulty": "control", "condition": "review"},
+        ], [self.lane, Lane("lane-02")], seed=1))
+        self.assertEqual(len(schedule), 21)

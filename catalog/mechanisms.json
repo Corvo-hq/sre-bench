@@ -40,7 +40,17 @@
           120,
           180
         ],
-        "intensity_unit": "milliseconds"
+        "intensity_unit": "milliseconds",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -82,7 +92,17 @@
           10,
           20
         ],
-        "intensity_unit": "percent"
+        "intensity_unit": "percent",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -125,7 +145,17 @@
           1000,
           2000
         ],
-        "intensity_unit": "messages"
+        "intensity_unit": "messages",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -167,7 +197,17 @@
           2,
           4
         ],
-        "intensity_unit": "connections"
+        "intensity_unit": "connections",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -209,7 +249,17 @@
           32,
           64
         ],
-        "intensity_unit": "concurrent retries"
+        "intensity_unit": "concurrent retries",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -251,7 +301,17 @@
           200,
           300
         ],
-        "intensity_unit": "millicores"
+        "intensity_unit": "millicores",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -293,7 +353,17 @@
           2000,
           4000
         ],
-        "intensity_unit": "distinct keys"
+        "intensity_unit": "distinct keys",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -335,7 +405,17 @@
           80,
           120
         ],
-        "intensity_unit": "milliseconds"
+        "intensity_unit": "milliseconds",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -378,7 +458,17 @@
           10,
           15
         ],
-        "intensity_unit": "percent free target"
+        "intensity_unit": "percent free target",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -420,7 +510,17 @@
           8,
           12
         ],
-        "intensity_unit": "connections"
+        "intensity_unit": "connections",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -462,7 +562,17 @@
           300,
           500
         ],
-        "intensity_unit": "milliseconds"
+        "intensity_unit": "milliseconds",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -505,7 +615,17 @@
           10,
           20
         ],
-        "intensity_unit": "percent"
+        "intensity_unit": "percent",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -547,7 +667,17 @@
           20,
           40
         ],
-        "intensity_unit": "seconds TTL"
+        "intensity_unit": "seconds TTL",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -589,7 +719,17 @@
           20,
           40
         ],
-        "intensity_unit": "seconds overlap gap"
+        "intensity_unit": "seconds overlap gap",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -631,7 +771,17 @@
           6,
           9
         ],
-        "intensity_unit": "seconds"
+        "intensity_unit": "seconds",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -673,7 +823,17 @@
           20,
           35
         ],
-        "intensity_unit": "percent of requests"
+        "intensity_unit": "percent of requests",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -715,7 +875,17 @@
           400,
           650
         ],
-        "intensity_unit": "milliseconds"
+        "intensity_unit": "milliseconds",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -757,7 +927,17 @@
           10,
           20
         ],
-        "intensity_unit": "percent of requests"
+        "intensity_unit": "percent of requests",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -800,7 +980,17 @@
           20,
           40
         ],
-        "intensity_unit": "seconds between changes"
+        "intensity_unit": "seconds between changes",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -842,7 +1032,17 @@
           90,
           98
         ],
-        "intensity_unit": "percent skew"
+        "intensity_unit": "percent skew",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -884,7 +1084,17 @@
           10,
           20
         ],
-        "intensity_unit": "seconds"
+        "intensity_unit": "seconds",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -926,7 +1136,17 @@
           90,
           98
         ],
-        "intensity_unit": "percent of fixture cache"
+        "intensity_unit": "percent of fixture cache",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -969,7 +1189,17 @@
           2,
           3
         ],
-        "intensity_unit": "fixture events"
+        "intensity_unit": "fixture events",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1011,7 +1241,17 @@
           20,
           30
         ],
-        "intensity_unit": "percent variant traffic"
+        "intensity_unit": "percent variant traffic",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1053,7 +1293,17 @@
           2000,
           4000
         ],
-        "intensity_unit": "distinct keys"
+        "intensity_unit": "distinct keys",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1095,7 +1345,17 @@
           2,
           3
         ],
-        "intensity_unit": "fixture rebalances"
+        "intensity_unit": "fixture rebalances",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1137,7 +1397,17 @@
           10,
           20
         ],
-        "intensity_unit": "percent retry traffic"
+        "intensity_unit": "percent retry traffic",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1179,7 +1449,17 @@
           20,
           30
         ],
-        "intensity_unit": "percent boundary traffic"
+        "intensity_unit": "percent boundary traffic",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1222,7 +1502,17 @@
           35,
           50
         ],
-        "intensity_unit": "percent cache misses"
+        "intensity_unit": "percent cache misses",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1265,7 +1555,17 @@
           40,
           60
         ],
-        "intensity_unit": "percent of healthy quota"
+        "intensity_unit": "percent of healthy quota",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1308,7 +1608,17 @@
           20,
           35
         ],
-        "intensity_unit": "percent of requests"
+        "intensity_unit": "percent of requests",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1352,7 +1662,17 @@
           10,
           20
         ],
-        "intensity_unit": "percent mixed traffic"
+        "intensity_unit": "percent mixed traffic",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1394,7 +1714,17 @@
           20,
           40
         ],
-        "intensity_unit": "seconds idle"
+        "intensity_unit": "seconds idle",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1436,7 +1766,17 @@
           20,
           40
         ],
-        "intensity_unit": "seconds between starts"
+        "intensity_unit": "seconds between starts",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1478,7 +1818,17 @@
           20,
           40
         ],
-        "intensity_unit": "seconds TTL"
+        "intensity_unit": "seconds TTL",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     },
     {
@@ -1520,7 +1870,17 @@
           10,
           20
         ],
-        "intensity_unit": "seconds offset"
+        "intensity_unit": "seconds offset",
+        "traffic": [
+          "steady",
+          "step",
+          "mixed"
+        ],
+        "phases": [
+          "early",
+          "middle",
+          "late"
+        ]
       }
     }
   ]
