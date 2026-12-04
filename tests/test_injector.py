@@ -18,9 +18,10 @@ class Observations:
         if lane != self.lane:
             raise RuntimeError("Wrong fixture lane")
 
-    def add(self, start, end, signals=(), breach=(), invariants=True):
+    def add(self, start, end, signals=(), breach=(), invariants=True, generation=None):
         self.windows.append(dict(lane=self.lane.name, start=start, end=end, signals=list(signals),
-                                 breached=list(breach), measured=sorted(SLOS), invariants_ok=invariants))
+                                 breached=list(breach), measured=sorted(SLOS), invariants_ok=invariants,
+                                 generation=generation))
 
 
 class InjectorTests(unittest.TestCase):
@@ -78,3 +79,17 @@ class InjectorTests(unittest.TestCase):
         self.assertIsNone(verifier.healthy_since(self.lane, 0, 361, 300))
         self.assertEqual(verifier.healthy_since(self.lane, 0, 361, 180), 361)
         self.assertIsNone(verifier.healthy_since(self.lane, 0, 422, 180))
+
+    def test_pilot_verifier_requires_windows_from_the_current_generation(self):
+        source = Observations(self.lane)
+        verifier = Verifier(source, generation="current")
+        mechanism = self.catalog["R10"]
+        signals = mechanism["verifier"]["signals"]
+        source.add(0, 15, signals, ("shipping",), generation="previous")
+        source.add(15, 30, generation="current")
+        source.add(30, 45, generation="previous")
+        source.add(45, 60, generation="current")
+        self.assertIsNone(verifier.qualify(self.lane, mechanism, 0, 60))
+        self.assertIsNone(verifier.healthy_since(self.lane, 0, 60, 30))
+        source.add(60, 75, signals, ("shipping",), generation="current")
+        self.assertEqual(verifier.qualify(self.lane, mechanism, 0, 75), 60)

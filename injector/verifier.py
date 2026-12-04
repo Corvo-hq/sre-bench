@@ -39,12 +39,14 @@ class Window:
 
 
 class Verifier:
-    def __init__(self, observer: Observer):
+    def __init__(self, observer: Observer, *, generation: str | None = None):
         self.observer = observer
+        self.generation = generation
 
     def _windows(self, lane: Lane, since: float, now: float) -> list[Window]:
         windows = sorted(
-            (Window.parse(raw, lane) for raw in self.observer.observations(lane)),
+            (Window.parse(raw, lane) for raw in self.observer.observations(lane)
+             if self.generation is None or raw.get("generation") == self.generation),
             key=lambda window: window.start,
         )
         if any(left.end > right.start for left, right in zip(windows, windows[1:])):

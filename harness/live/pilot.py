@@ -16,18 +16,23 @@ from harness.gateway import Budget
 from harness.lanes import KubeLifecycle
 from harness.storage import Journal
 
+from .cart_cache import NAMES as CART_CACHES
+from .deploy import wait_ready
 from .proxy import ROUTES, image as proxy_image, service
 from .evidence import ledger, samples
+from .kafka_quota import KafkaQuotaFault
 from .postgres_lock import PostgresLockFault, require_fixture
 from .reset import prepare, restore as restore_topic
 from .variant_rollout import matches, rollout, state
 
-SUPPORTED = {"C01", "R06", "D16", "R10", "N11", "N12", "D17", "T21", "V24", "V28", "K31", "I34", "I35"}
+SUPPORTED = {"C01", "C04", "R06", "D16", "R10", "N11", "N12", "D17", "T21", "T22",
+             "V24", "V28", "K30", "K31", "I34", "I35"}
 MODE_ROUTES = {"D16": ROUTES["payment"], "R10": ROUTES["shipping"], "N12": ROUTES["quote"],
                "D17": ROUTES["quote"], "I35": ROUTES["quote"], "N11": ROUTES["payment-hop"],
                "K31": ROUTES["quote"]}
-VARIANT_WORKLOADS = {"C01": ("checkout",), "N12": ("shipping",), "V24": ("shipping",),
-                     "V28": ("shipping",), "I34": ("product-catalog",), "K31": ("checkout", "shipping")}
+VARIANT_WORKLOADS = {"C01": ("checkout",), "C04": ("accounting",), "N12": ("shipping",), "T22": ("cart",),
+                     "V24": ("shipping",), "V28": ("shipping",), "I34": ("product-catalog",),
+                     "K30": ("checkout",), "K31": ("checkout", "shipping")}
 
 
 def until(check, seconds):
@@ -48,12 +53,15 @@ def pilot(args):
     budget.preflight()
     controls = KubeConfigMaps(args.kubeconfig, args.context, writable=True)
     lifecycle = KubeLifecycle(args.kubeconfig, args.context, writable=True)
-    verifier = Verifier(KubeConfigMaps(args.kubeconfig, args.context))
     driver = CatalogCPUFault(CatalogCPUClient(args.kubeconfig, args.context), journal)
     injector = Injector(controls, catalog, {"catalog-cpu-cap": driver,
+                                           "kafka-producer-cap": KafkaQuotaFault(controls),
                                            "ledger-row-hold": PostgresLockFault(controls)})
     if args.fault == "T21":
         require_fixture(controls, lane)
+    if args.fault == "T22":
+        for cache in CART_CACHES.values():
+            wait_ready(controls, lane, cache)
     route = MODE_ROUTES.get(args.fault)
     if route and service(controls, lane, route)["spec"]["selector"] != route.proxy_selector:
         raise RuntimeError("The fixture proxy must be connected before the baseline")
@@ -69,6 +77,7 @@ def pilot(args):
     if any(not matches(image, workload) for workload, image in images.items()):
         raise RuntimeError("Stage all required built variant images before the baseline")
     run = uuid4().hex
+    verifier = Verifier(KubeConfigMaps(args.kubeconfig, args.context), generation=run)
     stages = {}
 
     def record(event, **data):
@@ -78,21 +87,31 @@ def pilot(args):
 
     with journal.transaction() as db:
         db.execute("INSERT INTO leases VALUES(?,?,?)", (lane.name, run, time.time() + 2700))
-        journal.record(db, run, "pilot_lease_acquired", lane=lane.name, mechanism=args.fault)
+        journal.record(db, run, "pilot_lease_acquired", lane=lane.name, mechanism=args.fault,
+                       variant_images=images, condition=args.condition, intensity=args.intensity)
     stage = "reset"
     cleanup_ok = False
     topic = None
+    previous = None
+
+    def remember_generation(topic_name, baseline):
+        nonlocal topic, previous
+        topic, previous = topic_name, baseline
+        record("reset_generation", kafka_topic=topic, previous=previous)
+
     try:
         if controls.read(lane)[1] is not None:
             raise RuntimeError("A different run owns this lane")
         catalog_traffic = "browse-step" if args.step_traffic and args.condition == "browse-peak" else args.condition
         traffic = {"R06": catalog_traffic, "R10": "shipping-peak", "I35": "quote-expiry", "V28": "shipping-date",
-                   "N11": "checkout-step", "K31": "checkout-burst",
+                   "N11": "checkout-step", "K30": "checkout-step", "K31": "checkout-burst",
+                   "C04": "checkout-step" if args.condition == "peak" else "steady",
                    "I34": "browse-peak" if args.condition == "browse-peak" else "checkout-step",
                    "C01": "browse-peak" if args.condition == "peak" else "steady"}.get(args.fault, "steady")
         topic, previous, fresh_checks = prepare(
             controls, lane, run, args.journal.parent / "k656-workspaces",
-            lambda topic_name, baseline: record("reset_generation", kafka_topic=topic_name, previous=baseline),
+            remember_generation,
+            quota_fixture=args.fault == "K30",
         )
         reset = lifecycle.request(lane, "reset", f"{run}:reset", time.time() + 80, traffic=traffic, generation=run)
         if reset["generation"] != run:
@@ -130,7 +149,7 @@ def pilot(args):
         confirmed = until(lambda: verifier.healthy_since(lane, recovered, time.time(), 300, mechanism), 540)
         reported = samples(controls, lane, since=f"{int(time.time() - started) + 60}s")
         at_risk = [row for start, rows in reported.items() if started - 15 <= start < recovered
-                   for row in rows if row["order"]]
+                   for row in rows if row["order"] and row.get("generation") == run]
         if not at_risk:
             raise RuntimeError("No fault-period Checkout orders are available for reconciliation")
         missing = 0
@@ -146,26 +165,36 @@ def pilot(args):
         if qualification_error:
             stage = "qualify"
             raise qualification_error
-    except (RuntimeError, ValueError, KeyError, TimeoutError, KeyboardInterrupt, subprocess.TimeoutExpired) as error:
+    except (OSError, RuntimeError, ValueError, KeyError, KeyboardInterrupt, subprocess.SubprocessError) as error:
         record("failed", failed_stage=stage, reason=str(error))
         return 1
     finally:
         try:
+            with journal.transaction() as db:
+                current_lease = db.execute("SELECT run_id FROM leases WHERE lane=?", (lane.name,)).fetchone()
+            if current_lease is None or current_lease["run_id"] != run:
+                raise RuntimeError("Lane lease changed before pilot cleanup")
             owned = controls.read(lane)[1]
             if owned is not None and owned["run_id"] == run:
                 injector.restore(lane, run)
-            if controls.read(lane)[1] is None:
-                lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80)
-                if topic:
-                    restore_topic(controls, lane, topic, previous)
-                for workload in workloads:
-                    rollout(controls, lane, workload)
-                record("cleanup")
-                cleanup_ok = True
+            if controls.read(lane)[1] is not None:
+                raise RuntimeError("A different profile now owns the lane")
+            lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80, owner=run)
+            if topic:
+                restore_topic(controls, lane, topic, previous)
+            for workload in workloads:
+                rollout(controls, lane, workload)
+            record("cleanup")
+            cleanup_ok = True
             if stages:
                 lower_bound = min(stages.values())
-                windows = [window for window in controls.observations(lane) if window["end"] >= lower_bound]
+                windows = [window for window in controls.observations(lane)
+                           if window["end"] >= lower_bound and window.get("generation") == run]
                 journal.append(run, "pilot_observations", windows=windows)
+        except (OSError, RuntimeError, ValueError, KeyError, KeyboardInterrupt, subprocess.SubprocessError) as error:
+            record("cleanup_error", reason=str(error), lane_restored=cleanup_ok)
+            if not cleanup_ok:
+                raise
         finally:
             if cleanup_ok:
                 with journal.transaction() as db:
