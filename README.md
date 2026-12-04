@@ -60,9 +60,11 @@ uv run --no-sync python -m harness readiness \
 
 ```sh
 image_substitution=$(python -m harness.live.variant "$DEMO_SOURCE" "$VARIANT_CONTEXT" "$WORKLOAD")
-gcloud builds submit "$VARIANT_CONTEXT" --quiet --project=corvo-qa \
+gcloud builds submit "$VARIANT_CONTEXT" --async --quiet --project=corvo-qa \
   --gcs-source-staging-dir "$K656_BUILD_STAGING_URI" \
   --config "$VARIANT_CONTEXT/cloudbuild.json" --substitutions "$image_substitution"
 ```
+
+用 `gcloud builds describe <build-id> --project=corvo-qa` 查看狀態和 `results.images` 的 digest。建置記錄寫入 Cloud Logging。
 
 [Lane 整合介面](docs/harness-contract.md) · [實作取捨](docs/decisions.md)

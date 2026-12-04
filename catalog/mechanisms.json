@@ -1225,7 +1225,8 @@
       },
       "verifier": {
         "signals": [
-          "shipping.mixed_schema_error"
+          "shipping.mixed_schema_error",
+          "shipping.mixed_backends"
         ],
         "slo": "shipping",
         "minimum_episodes": 1,
