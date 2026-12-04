@@ -16,8 +16,16 @@
 | 範圍 | 自建服務帳號 | 新增角色 | 用途 |
 | --- | --- | --- | --- |
 | `corvo-qa` | `sre-bench-k656-node@corvo-qa.iam.gserviceaccount.com` | `roles/container.defaultNodeServiceAccount` | GKE 節點註冊、系統日誌與監控 |
+| `asia-east1/sre-bench-k656` Artifact Registry | `sre-bench-k656-build@corvo-qa.iam.gserviceaccount.com` | `roles/artifactregistry.writer` | 發布 pilot 映像至此 repository |
+| `asia-east1/sre-bench-k656` Artifact Registry | `sre-bench-k656-node@corvo-qa.iam.gserviceaccount.com` | `roles/artifactregistry.reader` | 節點依 digest 拉取 pilot 映像 |
+| `corvo-qa-sre-bench-k656-build-src` bucket | `sre-bench-k656-build@corvo-qa.iam.gserviceaccount.com` | `projects/corvo-qa/roles/sreBenchK656SourceGet` | 依物件名稱及世代讀取暫存來源 |
+| `corvo-qa-sre-bench-k656-build-src` bucket | `sre-bench-k656-submit@corvo-qa.iam.gserviceaccount.com` | `roles/storage.objectCreator` | 上傳新的暫存物件 |
+| `corvo-qa` | `sre-bench-k656-build@corvo-qa.iam.gserviceaccount.com` | `roles/logging.logWriter` | 建置日誌送到 Cloud Logging |
+| `corvo-qa` | `sre-bench-k656-submit@corvo-qa.iam.gserviceaccount.com` | `projects/corvo-qa/roles/sreBenchK656Submit` | 呼叫專案層級的 `cloudbuild.builds.create`、`cloudbuild.builds.get` |
+| `sre-bench-k656-build@corvo-qa.iam.gserviceaccount.com` | `sre-bench-k656-submit@corvo-qa.iam.gserviceaccount.com` | `roles/iam.serviceAccountUser` | 送件時指定專用建置身分 |
+| `sre-bench-k656-submit@corvo-qa.iam.gserviceaccount.com` | `corvo-qa.svc.id.goog[sre-bench-build/submit]` | `roles/iam.workloadIdentityUser` | 讓指定 KSA 取得短效送件身分 |
 
-依 H301 A 使用 `gcloud projects add-iam-policy-binding` 加上單筆綁定。後續如有其他必要的最小綁定，逐筆記入此表。
+依 H301 A 以各資源的 `gcloud … add-iam-policy-binding` 加入必要的成員。Pilot Terraform apply 執行 `infra/terraform/build-iam.sh`，可在中斷後安全重跑。Cloud Build API、服務帳號、IAM 角色與 DNS 記錄類型沒有資源 labels 欄位。服務帳號和自訂角色使用說明標記，DNS A 記錄從屬有標籤的 K656 私有區域。
 
 ## S02 雙 lane 與訂單基線
 

@@ -24,4 +24,4 @@ scripts/baseline.sh --lane lane-02 --seconds 600
 scripts/verify-observability.sh
 ```
 
-兩個 lane 可平行驗證。Namespace、入口、告警與遙測欄位見[共同契約](docs/contracts.md)，實測見[健康基線](docs/baseline.md)與[觀測驗收](docs/observability.md)。結束試跑後執行 `scripts/teardown.sh --confirm-k656` 關閉叢集，加 `--delete-registry` 可一併清除專用 Registry。
+兩個 lane 可平行驗證。Namespace、入口、告警與遙測欄位見[共同契約](docs/contracts.md)，實測見[健康基線](docs/baseline.md)與[觀測驗收](docs/observability.md)。Pilot 另依 [K656 pilot 接線](docs/pilot-infra.md)部署 Cloud Build、私有 HTTPS 與唯讀觀測資源。結束試跑後執行 `scripts/teardown.sh --confirm-k656` 關閉叢集，加 `--delete-registry` 可一併清除專用 Registry。

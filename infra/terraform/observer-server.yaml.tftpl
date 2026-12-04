@@ -1,0 +1,121 @@
+- apiVersion: v1
+  kind: ServiceAccount
+  metadata:
+    name: sre-bench-cpu
+    namespace: sre-bench-observability
+    labels: &labels
+      sre-bench: "true"
+      sre-bench-card: k656
+- apiVersion: rbac.authorization.k8s.io/v1
+  kind: ClusterRole
+  metadata:
+    name: sre-bench-k656-cpu
+    labels: *labels
+  rules:
+    - apiGroups: [""]
+      resources: [nodes]
+      verbs: [list]
+    - apiGroups: [""]
+      resources: [nodes/metrics]
+      verbs: [get]
+    - apiGroups: [authentication.k8s.io]
+      resources: [tokenreviews]
+      verbs: [create]
+- apiVersion: rbac.authorization.k8s.io/v1
+  kind: ClusterRoleBinding
+  metadata:
+    name: sre-bench-k656-cpu
+    labels: *labels
+  roleRef:
+    apiGroup: rbac.authorization.k8s.io
+    kind: ClusterRole
+    name: sre-bench-k656-cpu
+  subjects:
+    - kind: ServiceAccount
+      namespace: sre-bench-observability
+      name: sre-bench-cpu
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: sre-bench-cpu
+    namespace: sre-bench-observability
+    labels: *labels
+  spec:
+    replicas: 2
+    selector:
+      matchLabels: &selector
+        sre-bench-app: cpu-observer
+    template:
+      metadata:
+        labels:
+          sre-bench: "true"
+          sre-bench-card: k656
+          sre-bench-app: cpu-observer
+        annotations:
+          sre-bench-code-sha256: "${code_hash}"
+      spec:
+        serviceAccountName: sre-bench-cpu
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          seccompProfile:
+            type: RuntimeDefault
+        containers:
+          - name: observer
+            image: "${image}"
+            command: [python, -B, /app/observer.py]
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+            ports:
+              - name: https
+                containerPort: 8443
+            resources:
+              requests: {cpu: 10m, memory: 32Mi}
+              limits: {cpu: 200m, memory: 128Mi}
+            readinessProbe:
+              httpGet: {path: /readyz, port: https, scheme: HTTPS}
+            volumeMounts:
+              - {name: code, mountPath: /app, readOnly: true}
+              - {name: tls, mountPath: /tls, readOnly: true}
+        volumes:
+          - name: code
+            configMap:
+              name: sre-bench-cpu
+          - name: tls
+            secret:
+              secretName: sre-bench-observer-tls
+- apiVersion: v1
+  kind: Service
+  metadata:
+    name: sre-bench-cpu
+    namespace: sre-bench-observability
+    labels: *labels
+  spec:
+    selector: *selector
+    ports:
+      - name: https
+        port: 8443
+        targetPort: https
+- apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    name: sre-bench-cpu
+    namespace: sre-bench-observability
+    labels: *labels
+  spec:
+    podSelector:
+      matchLabels: *selector
+    policyTypes: [Ingress]
+    ingress:
+      - ports: [{protocol: TCP, port: 8443}]
+        from:
+          - namespaceSelector:
+              matchExpressions:
+                - key: kubernetes.io/metadata.name
+                  operator: In
+                  values: [sre-bench-lane-01, sre-bench-lane-02]
+            podSelector:
+              matchLabels: {sre-bench-observer-client: "true"}
