@@ -25,7 +25,7 @@ from harness.service import RunService
 from harness.storage import Journal
 from harness.webhook import ingest
 from injector.catalog_cpu import CatalogCPU, CatalogCPUFault
-from injector.control import CARD_LABEL, Injector, LANE_LABEL, MANAGED_LABEL, Lane, MemoryControl
+from injector.control import CARD_LABEL, ImageAttestation, Injector, LANE_LABEL, MANAGED_LABEL, Lane, MemoryControl
 from injector.verifier import SLOS, Verifier
 
 
@@ -143,13 +143,15 @@ class HarnessTests(unittest.TestCase):
         self.journal = Journal(self.root / "runs.sqlite", self.clock)
         self.kill = KillSwitch(self.root / "stop")
         self.lane = Lane("lane-01")
+        self.image = ImageAttestation("example.invalid/fixture@sha256:" + "a" * 64, True, True)
 
     def test_full_common_lifecycle_retry_and_replay(self):
         store = MemoryControl()
         catalog = load_catalog()
         fixture = Fixtures(store, self.lane, self.clock, catalog["C01"])
         sessions = StubSessions()
-        run = Run("toy-run1", self.lane, "common", Case("toy-case", 1, "Toy symptom", "C01", "peak", 80))
+        case = Case("toy-case", 1, "Toy symptom", "C01", "peak", 80, image=self.image)
+        run = Run("toy-run1", self.lane, "common", case)
         runner = Runner(self.journal, self.kill, Injector(store, catalog), Verifier(fixture), fixture, sessions,
                         clock=self.clock, sleep=fixture.sleep)
         answer = runner.execute(run, ToyAgent(sessions))
@@ -186,7 +188,8 @@ class HarnessTests(unittest.TestCase):
         sessions = StubSessions()
         runner = Runner(self.journal, self.kill, Injector(store, catalog), Verifier(fixture), fixture, sessions,
                         clock=self.clock, sleep=fixture.sleep)
-        run = Run("toy-run", self.lane, "native", Case("toy-case", 1, "Toy symptom", "C01", "peak", 80))
+        case = Case("toy-case", 1, "Toy symptom", "C01", "peak", 80, image=self.image)
+        run = Run("toy-run", self.lane, "native", case)
         original = fixture.cleanup
         fixture.cleanup = Mock(side_effect=RuntimeError("Fixture disconnected"))
         with self.assertRaises(RuntimeError):

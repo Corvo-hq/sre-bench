@@ -1,6 +1,7 @@
 import unittest
 
 from catalog.loader import load_catalog
+from harness.live.pilot import MODE_ROUTES, SUPPORTED, VARIANT_WORKLOADS
 from injector.control import ImageAttestation, Injector, Lane, MemoryControl
 from injector.verifier import SLOS, Verifier
 
@@ -70,6 +71,21 @@ class InjectorTests(unittest.TestCase):
             self.injector.inject(self.lane, "run", "V24", "region-a", 10)
         with self.assertRaises(ValueError):
             Lane("default")
+
+    def test_pilot_variant_workloads_require_smoke_attestation(self):
+        gated = {fault for fault in SUPPORTED if self.catalog[fault]["inject"]["requires_image_smoke"]}
+        external_proxies = {fault for fault, route in MODE_ROUTES.items() if route.script is None}
+        self.assertEqual(gated, set(VARIANT_WORKLOADS) | external_proxies)
+        unsmoked_image = ImageAttestation(self.image.image, built=True, healthy_smoke=False)
+        for fault in sorted(gated):
+            with self.subTest(fault=fault):
+                variants = self.catalog[fault]["variants"]
+                args = (self.lane, "run", fault, variants["conditions"][0], variants["intensity"][0])
+                with self.assertRaisesRegex(ValueError, "Missing image attestation"):
+                    self.injector.inject(*args)
+                with self.assertRaises(ValueError):
+                    self.injector.inject(*args, unsmoked_image)
+                self.assertIsNone(self.store.read(self.lane)[1])
 
     def test_no_recovery_when_data_is_stale_or_continuity_breaks(self):
         source = Observations(self.lane)
