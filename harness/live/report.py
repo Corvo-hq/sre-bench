@@ -100,6 +100,16 @@ def markdown(events):
                 facts.append(f"核對 {ledger['count']} 筆 Checkout 訂單，{ledger['missing_or_duplicate']} 筆缺失或重複")
             if failure := stages.get("failed"):
                 facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{failure['reason']}`")
+                if failure["failed_stage"] == "baseline" and "reset" in stages:
+                    baseline = [window for window in stages.get("pilot_observations", {}).get("windows", [])
+                                if stages["reset"]["stamp"] <= window["start"]
+                                and window["end"] <= failure["stamp"]]
+                    if baseline:
+                        counts = {slo: sum(slo in window["breached"] for window in baseline)
+                                  for slo in sorted({slo for window in baseline for slo in window["breached"]})}
+                        affected = "、".join(f"`{slo}` {count} 個" for slo, count in counts.items())
+                        facts.append(f"基線收集到 {len(baseline)} 個完整觀測窗" + (
+                            f"，SLO breach 分布為 {affected}" if affected else ""))
             if cleanup_error := stages.get("cleanup_error"):
                 facts.append(f"清理期間回報 `{cleanup_error['reason']}`")
             for additional in stages.get("additional_failures", []):
