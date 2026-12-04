@@ -18,14 +18,14 @@ from harness.storage import Journal
 
 from . import shipping_legacy
 from .cart_cache import NAMES as CART_CACHES
-from .deploy import command, wait_ready
+from .deploy import wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
 from .evidence import ledger, samples
 from .kafka_quota import KafkaQuotaFault
 from .observer import query as observe
 from .postgres_lock import PostgresLockFault, require_fixture
 from .reset import prepare, restore as restore_topic
-from .variant_rollout import matches, rollout, state
+from .variant_rollout import READER, matches, profile_cleared, rollout, state
 
 SUPPORTED = {"C01", "C04", "R06", "D16", "R10", "N11", "N12", "D17", "T21", "T22",
              "V24", "V28", "K30", "K31", "I34", "I35"}
@@ -52,15 +52,6 @@ def until(check, seconds, reason="Independent verifier did not confirm the requi
     raise TimeoutError(reason)
 
 
-def proxy_profile_visible(client, lane, route, expected_run):
-    proxy_image(client, lane, route)
-    return json.loads(command(client, lane, [
-        "exec", f"deploy/{route.proxy}", "--", "python", "-c",
-        'import json; from pathlib import Path; value = json.loads(Path("/fault/profile.json").read_bytes()); '
-        'print(json.dumps(value.get("run_id") if value is not None else None))',
-    ])) == expected_run
-
-
 def pilot(args):
     lane = args.lane
     catalog = load_catalog()
@@ -85,6 +76,8 @@ def pilot(args):
     route = MODE_ROUTES.get(args.fault)
     if route and service(controls, lane, route)["spec"]["selector"] != route.proxy_selector:
         raise RuntimeError("The fixture proxy must be connected before the baseline")
+    if route:
+        proxy_image(controls, lane, route)
     workloads = VARIANT_WORKLOADS.get(args.fault, ())
 
     def variant_images():
@@ -115,12 +108,14 @@ def pilot(args):
     topic = None
     previous = None
     legacy_started = False
-    mounted_profile = route if route and route.script else None
+    profile_mounts = [(workload, "/sre-bench", READER) for workload in workloads]
+    if route:
+        profile_mounts.append((route.proxy, "/fault", route.proxy if route.script else READER))
 
     def wait_for_restored_workload():
-        if mounted_profile:
-            until(lambda: proxy_profile_visible(controls, lane, mounted_profile, None),
-                  RESTORE_PROPAGATION_TIMEOUT, "Proxy still serves the previous fault profile")
+        if profile_mounts:
+            until(lambda: all(profile_cleared(controls, lane, *mount) for mount in profile_mounts),
+                  RESTORE_PROPAGATION_TIMEOUT, "Workload still mounts the previous fault profile")
         if args.fault == "R06":
             wait_ready(controls, lane, "product-catalog")
 

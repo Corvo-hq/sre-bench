@@ -8,7 +8,7 @@ from pathlib import Path
 from injector.control import CONTROL, KubeConfigMaps, Lane
 
 from .deploy import IMAGE, command, labels, wait_ready
-from .variant_rollout import matches
+from .variant_rollout import READER, matches, profile_reader
 
 
 @dataclass(frozen=True)
@@ -61,11 +61,12 @@ def service(client, lane, route):
 
 def image(client, lane, route):
     path = ('jsonpath={.metadata.labels.sre-bench}{"|"}{.metadata.labels.sre-bench-card}{"|"}'
-            '{.metadata.labels.sre-bench-lane}{"|"}{.spec.template.spec.containers[*].name}{"|"}'
-            '{.spec.template.spec.containers[*].image}')
-    benchmark, card, lane_name, container, digest = command(
+            '{.metadata.labels.sre-bench-lane}{"|"}{.spec.replicas}{"|"}{.spec.template.spec.containers[*].name}{"|"}'
+            '{.spec.template.spec.containers[0].image}')
+    benchmark, card, lane_name, replicas, containers, digest = command(
         client, lane, ["get", "deployment", route.proxy, "-o", path]).split("|")
-    if (benchmark, card, lane_name, container) != ("true", "k656", lane.name, route.proxy):
+    expected = [route.proxy] if route.script else [route.proxy, READER]
+    if (benchmark, card, lane_name, replicas, containers.split()) != ("true", "k656", lane.name, "1", expected):
         raise PermissionError("Unexpected proxy deployment")
     return digest
 
@@ -109,7 +110,7 @@ def manifests(lane, route, image):
                             "volumeMounts": mounts,
                         "resources": {"requests": {"cpu": "25m", "memory": "32Mi"},
                                       "limits": {"cpu": "200m", "memory": "96Mi"}},
-                    }],
+                    }] + ([] if route.script else [profile_reader("fault", "/fault")]),
                         "volumes": volumes,
                 },
             },

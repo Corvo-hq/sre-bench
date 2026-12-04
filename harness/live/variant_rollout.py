@@ -6,7 +6,7 @@ import re
 
 from injector.control import CONTROL, KubeConfigMaps, Lane
 
-from .deploy import command, wait_ready
+from .deploy import IMAGE, command, wait_ready
 from .variant import REPOSITORY, VARIANTS
 
 BASE_IMAGES = {
@@ -17,6 +17,26 @@ BASE_IMAGES = {
     "cart": "ghcr.io/open-telemetry/demo:3.1.0-cart@sha256:17c881cf29af5032e47d3dbd677afb132cbde66aad6355c7c2af8a6dbfc80581",
 }
 VOLUME = "sre-bench-variant-profile"
+READER = "sre-bench-profile-reader"
+
+
+def profile_reader(volume, directory):
+    return {
+        "name": READER,
+        "image": IMAGE,
+        "command": ["sleep", "infinity"],
+        "securityContext": {"runAsNonRoot": True, "runAsUser": 65534, "readOnlyRootFilesystem": True,
+                            "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]},
+                            "seccompProfile": {"type": "RuntimeDefault"}},
+        "resources": {"requests": {"cpu": "1m", "memory": "12Mi"}, "limits": {"memory": "32Mi"}},
+        "volumeMounts": [{"name": volume, "mountPath": directory, "readOnly": True}],
+    }
+
+
+def profile_cleared(client, lane, workload, directory, container):
+    value = command(client, lane, ["exec", f"deploy/{workload}", "-c", container, "--",
+                                   "cat", f"{directory}/profile.json"])
+    return json.loads(value) is None
 
 
 def matches(image, workload):
@@ -26,13 +46,16 @@ def matches(image, workload):
 def state(client, lane, workload):
     path = ('jsonpath={.metadata.namespace}{"|"}{.metadata.labels.sre-bench}{"|"}'
             '{.metadata.labels.sre-bench-card}{"|"}{.metadata.labels.sre-bench-lane}{"|"}'
-            '{.metadata.resourceVersion}{"|"}{.spec.template.spec.containers[*].name}{"|"}'
-            '{.spec.template.spec.containers[*].image}{"|"}{.spec.template.spec.volumes}{"|"}'
+            '{.metadata.resourceVersion}{"|"}{.spec.replicas}{"|"}{.spec.template.spec.containers[*].name}{"|"}'
+            '{.spec.template.spec.containers[0].image}{"|"}{.spec.template.spec.volumes}{"|"}'
             '{.spec.template.spec.containers[0].volumeMounts}')
-    namespace, owned, card, lane_name, version, name, image, volumes, mounts = command(
+    namespace, owned, card, lane_name, version, replicas, names, image, volumes, mounts = command(
         client, lane, ["get", "deployment", workload, "-o", path]
     ).split("|")
-    if (namespace, owned, card, lane_name, name) != (lane.namespace, "true", "k656", lane.name, workload):
+    expected = [workload, READER] if matches(image, workload) else [workload]
+    if (namespace, owned, card, lane_name, replicas, names.split()) != (
+        lane.namespace, "true", "k656", lane.name, "1", expected
+    ):
         raise PermissionError("Unexpected lane deployment or container")
     return version, image, json.loads(volumes) if volumes else None, json.loads(mounts) if mounts else None
 
@@ -56,6 +79,10 @@ def rollout(client, lane, workload, image=None):
         {"op": "test", "path": "/metadata/resourceVersion", "value": version},
         {"op": "replace", "path": f"{pod}/containers/0/image", "value": desired},
     ]
+    if image:
+        patch.append({"op": "add", "path": f"{pod}/containers/-", "value": profile_reader(VOLUME, "/sre-bench")})
+    else:
+        patch.append({"op": "remove", "path": f"{pod}/containers/1"})
     resources = (
         (f"{pod}/volumes", volumes, {"name": VOLUME, "configMap": {"name": CONTROL,
             "defaultMode": 420, "items": [{"key": "profile.json", "path": "profile.json"}]}}),
