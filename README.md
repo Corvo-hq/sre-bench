@@ -56,4 +56,13 @@ uv run --no-sync python -m harness readiness \
 
 `harness.live.variant` 由固定版本的 OpenTelemetry Demo 來源產出六種 Cloud Build context。`harness.live.variant_rollout` 在無故障 profile 時以 registry digest 準備正常流量 smoke。T22 另外用 `harness.live.cart_cache` 在 lane 建立合成購物車的租戶快取。叢集前置條件、reset 範圍與最新試跑紀錄見 [lane 契約](docs/contracts.md) 及 [pilot 報告](docs/pilot-report.md)。
 
+依 infra 提供的專用暫存位置送出建置。`DEMO_SOURCE` 指向上游 Git checkout，`VARIANT_CONTEXT` 指向還不存在的目錄，`WORKLOAD` 可用 `checkout`、`shipping`、`product-catalog`、`payment-hop`、`accounting` 或 `cart`。如果 infra 指定專用建置身分，送出時加上其 `--service-account`。
+
+```sh
+image_substitution=$(python -m harness.live.variant "$DEMO_SOURCE" "$VARIANT_CONTEXT" "$WORKLOAD")
+gcloud builds submit "$VARIANT_CONTEXT" --quiet --project=corvo-qa \
+  --gcs-source-staging-dir "$K656_BUILD_STAGING_URI" \
+  --config "$VARIANT_CONTEXT/cloudbuild.json" --substitutions "$image_substitution"
+```
+
 [Lane 整合介面](docs/harness-contract.md) · [實作取捨](docs/decisions.md)

@@ -13,7 +13,7 @@
 | R06 | lane-01 | `67c31d3d42a54deea52646b471b889a4` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:17+00:00 | 未通過 | 2026-12-04T20:42:50+00:00 | — | 2026-12-04T20:42:55+00:00 |
 | R10 | lane-01 | `416a4fd3d1e64025bd00abd776e111cc` | 未通過 | — | — | — | — | 2026-12-04T20:51:07+00:00 |
 | R10 | lane-01 | `161d1a9356514ee08ffa44e02cfb6d30` | 未通過 | — | — | — | — | 2026-12-04T21:07:01+00:00 |
-| R10 | lane-01 | `bed2cf9535d042b081ecea1731a7e7fc` | — | — | — | — | — | — |
+| R10 | lane-01 | `bed2cf9535d042b081ecea1731a7e7fc` | 2026-12-04T21:20:00+00:00 | 2026-12-04T21:20:56+00:00 | — | — | — | — |
 | N11 | — | 未執行 | — | — | — | — | — | — |
 | N12 | — | 未執行 | — | — | — | — | — | — |
 | D16 | lane-02 | `2bf7ce9bac324fe69f96756e34e3d1b8` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:15+00:00 | 2026-12-04T20:39:30+00:00 | 2026-12-04T20:40:32+00:00 | 未通過 | 2026-12-04T20:49:40+00:00 |
@@ -35,4 +35,4 @@
 - R10 `161d1a9356514ee08ffa44e02cfb6d30`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。
 - R10 `bed2cf9535d042b081ecea1731a7e7fc`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。
 - D17 `1a49fe61246047c093e19dafd7e1558d`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。6 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。核對 239 筆 Checkout 訂單，0 筆缺失或重複。
-- I35 `e5798a653ff642869b9b31509c81f44a`。條件 `region-a`、強度 `40`。
+- I35 `e5798a653ff642869b9b31509c81f44a`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。

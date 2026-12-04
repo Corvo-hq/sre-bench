@@ -17,8 +17,8 @@
 +            _fixturePool = new K656AccountingPool(_dbConnectionString);
 @@ -95 +102,10 @@
 -            using var dbContext = new DBContext();
-+            var fixturePool = order.ShippingAddress == null
-+                ? null : _fixturePool?.ForOrder(order.ShippingAddress.StreetAddress);
++            var address = order.ShippingAddress ?? throw new InvalidOperationException("Order has no shipping address");
++            var fixturePool = _fixturePool?.ForOrder(address.StreetAddress);
 +            using var dbContext = new DBContext(fixturePool);
 +            if (fixturePool != null)
 +            {
@@ -27,5 +27,16 @@
 +                if (wait.ElapsedMilliseconds >= 200)
 +                    Console.WriteLine($"ACCOUNTING_POOL_WAIT {order.OrderId} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
 +            }
+@@ -122,5 +138,5 @@
+-                StreetAddress = order.ShippingAddress.StreetAddress,
+-                City = order.ShippingAddress.City,
+-                State = order.ShippingAddress.State,
+-                Country = order.ShippingAddress.Country,
+-                ZipCode = order.ShippingAddress.ZipCode,
++                StreetAddress = address.StreetAddress,
++                City = address.City,
++                State = address.State,
++                Country = address.Country,
++                ZipCode = address.ZipCode,
 @@ -158,0 +175 @@
 +        _fixturePool?.Dispose();

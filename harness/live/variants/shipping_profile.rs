@@ -1,6 +1,6 @@
 use actix_web::HttpRequest;
-use chrono::{DateTime, Days};
 use serde::Deserialize;
+use time::{Duration, OffsetDateTime};
 
 #[derive(Deserialize)]
 struct Profile {
@@ -47,6 +47,6 @@ pub fn delivery_date(request: &HttpRequest) -> Option<String> {
         return None;
     }
     let offset = if applies(request, "shipping-date-boundary") { 0 } else { offset };
-    let local = DateTime::from_timestamp(instant + offset * 60, 0)?.date_naive();
-    Some(local.checked_add_days(Days::new(2))?.format("%Y-%m-%d").to_string())
+    let local = OffsetDateTime::from_unix_timestamp(instant + offset * 60).ok()?;
+    Some(local.date().checked_add(Duration::days(2))?.to_string())
 }

@@ -3,7 +3,7 @@
 @@ -18,0 +19 @@
 +    private readonly K656VersionStore _versions = new();
 @@ -165,0 +167 @@
-+            await _versions.Remember(userId);
++            await K656VersionStore.Remember(userId);
 @@ -213 +215,4 @@
 -                return Oteldemo.Cart.Parser.ParseFrom((byte[])value);
 +                var cart = Oteldemo.Cart.Parser.ParseFrom((byte[])value);

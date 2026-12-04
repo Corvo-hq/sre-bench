@@ -15,6 +15,8 @@ from .postgres_lock import waiting
 LEDGER = "sre-bench-ledger-evidence"
 COUNTER = "container_cpu_cfs_throttled_periods_total"
 INTERVAL = 5
+MAX_WINDOW_AGE = 120
+EVIDENCE_LOG_LOOKBACK = f"--since={MAX_WINDOW_AGE + 30}s"
 
 
 def cmd(client, lane, *args, sql=None):
@@ -35,7 +37,7 @@ def samples(client, lane, since="60s"):
 
 def declined_payments(client, lane):
     try:
-        stdout = cmd(client, lane, "logs", "deployment/sre-bench-payment-proxy", "--since=90s")
+        stdout = cmd(client, lane, "logs", "deployment/sre-bench-payment-proxy", EVIDENCE_LOG_LOOKBACK)
     except subprocess.CalledProcessError:
         return set()
     return {json.loads(line[14:])["trace"] for line in stdout.splitlines() if line.startswith("PAYMENT_LIMIT ")}
@@ -51,7 +53,7 @@ def dependency_signals(client, lane):
                                   "QUOTE_ORIGIN_PRESSURE": "quote.aligned_expiry_origin_pressure"}),
     ):
         try:
-            logs = cmd(client, lane, "logs", f"deployment/{workload}", "--since=90s")
+            logs = cmd(client, lane, "logs", f"deployment/{workload}", EVIDENCE_LOG_LOOKBACK)
         except subprocess.CalledProcessError:
             continue
         for line in logs.splitlines():
@@ -71,7 +73,7 @@ def dependency_signals(client, lane):
         ("product-catalog", {"CATALOG_COMPRESSION_WAIT": "catalog.compression_contention"}),
         ("accounting", {"ACCOUNTING_POOL_WAIT": "accounting.pool_wait"}),
     ):
-        logs = cmd(client, lane, "logs", f"deployment/{workload}", "--since=90s")
+        logs = cmd(client, lane, "logs", f"deployment/{workload}", EVIDENCE_LOG_LOOKBACK)
         for line in logs.splitlines():
             marker, _, content = line.partition(" ")
             if marker in markers:
@@ -79,7 +81,7 @@ def dependency_signals(client, lane):
                 start = int(stamp) // 15 * 15
                 if workload != "shipping" or any(trace in resets[window] for window in (start, start - 15)):
                     signals[start].add(markers[marker])
-    logs = cmd(client, lane, "logs", "deployment/cart", "--since=90s")
+    logs = cmd(client, lane, "logs", "deployment/cart", EVIDENCE_LOG_LOOKBACK)
     misses, evictions = set(), set()
     for line in logs.splitlines():
         if line.startswith("CART_VERSION_MISSING "):
@@ -93,7 +95,7 @@ def dependency_signals(client, lane):
         if {(tenant, start), (tenant, start - 15)} & evictions:
             signals[start].add("cart.version_key_evicted")
     try:
-        logs = cmd(client, lane, "logs", "deployment/sre-bench-payment-hop-proxy", "--since=90s")
+        logs = cmd(client, lane, "logs", "deployment/sre-bench-payment-hop-proxy", EVIDENCE_LOG_LOOKBACK)
     except subprocess.CalledProcessError:
         return signals
     for line in logs.splitlines():
@@ -168,7 +170,7 @@ class Evidence:
         data = json.loads(obj.get("data", {}).get("evidence.json", "{}"))
         new = {key: value for key, value in data.items() if int(key) >= bucket - 150}
         fresh = {start: rows for start, rows in reported.items()
-                 if now - 120 <= start <= now - 48 and str(start) not in new}
+                 if now - MAX_WINDOW_AGE <= start <= now - 48 and str(start) not in new}
         if fresh:
             with ThreadPoolExecutor(max_workers=3) as pool:
                 declines = pool.submit(declined_payments, self.client, self.lane)
