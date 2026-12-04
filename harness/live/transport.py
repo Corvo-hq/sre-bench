@@ -3,6 +3,7 @@ import asyncio
 from contextlib import suppress
 import json
 from pathlib import Path
+from socket import gethostbyname
 import time
 
 ORIGIN = "sre-bench-shipping-origin"
@@ -36,7 +37,7 @@ async def close(writer):
         await writer.wait_closed()
 
 
-async def handle(reader, writer):
+async def handle(origin, reader, writer):
     global active
     settings = profile()
     limit = MAX_CONNECTIONS
@@ -49,7 +50,7 @@ async def handle(reader, writer):
         return
     active += 1
     try:
-        backend_reader, backend_writer = await asyncio.wait_for(asyncio.open_connection(ORIGIN, 8080), 2)
+        backend_reader, backend_writer = await asyncio.wait_for(asyncio.open_connection(origin, 8080), 2)
         tasks = [asyncio.create_task(relay(reader, backend_writer)),
                  asyncio.create_task(relay(backend_reader, writer))]
         try:
@@ -67,7 +68,9 @@ async def handle(reader, writer):
 
 
 async def main():
-    server = await asyncio.start_server(handle, "0.0.0.0", 8080, backlog=128)
+    origin = gethostbyname(ORIGIN)
+    server = await asyncio.start_server(lambda reader, writer: handle(origin, reader, writer),
+                                        "0.0.0.0", 8080, backlog=128)
     async with server:
         await server.serve_forever()
 

@@ -124,8 +124,16 @@ class Carrier(BaseHTTPRequestHandler):
             print("QUOTE_RESET " + json.dumps({"time": time.time(), "trace": trace[3:35]}), flush=True)
             return
         trace_id = trace[3:35]
-        if match and trace_id[8:10] == "35":
-            code, data = self.cached_quote(body, int(trace_id[10], 16), REGIONS[match[1]], settings)
+        if (match and settings.get("profile") == "quote-retry-cascade"
+                and settings.get("condition") == REGIONS[match[1]]
+                and settings.get("intensity") in (10, 20, 35)
+                and int(trace_id[-8:], 16) % 100 < settings["intensity"]):
+            time.sleep(0.17)
+            print("QUOTE_RETRY_ERROR " + json.dumps({"time": time.time(), "trace": trace_id}), flush=True)
+            self.respond(503, b"temporarily unavailable")
+            return
+        if match and trace_id[8:12] == "6535":
+            code, data = self.cached_quote(body, int(trace_id[12], 16), REGIONS[match[1]], settings)
         else:
             code, data = self.forward(body)
         if (code == 200 and match and settings.get("profile") == "carrier-mock-tail"

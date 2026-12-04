@@ -3,6 +3,7 @@ import re
 import socket
 import time
 from urllib.error import URLError
+from urllib.request import urlopen
 from uuid import uuid4
 
 if __package__:
@@ -15,6 +16,7 @@ WORKLOADS = ("frontend-proxy", "checkout", "product-catalog", "shipping", "quote
 SERVICES = {"astronomy-db": 5432, "kafka": 9092, "valkey-cart": 6379, "frontend-proxy": 8080,
             "quote": 8080, "payment-mock": 8080}
 REQUEST_ID = re.compile(r"[a-zA-Z0-9:_-]{1,160}")
+GENERATION = re.compile(r"[0-9a-f]{32}")
 
 
 def verify():
@@ -33,6 +35,22 @@ def verify():
         with socket.create_connection((service, port), timeout=2):
             pass
     return checks
+
+
+def verify_mocks(generation):
+    import json
+
+    for service in ("payment-mock", "quote"):
+        with urlopen(f"http://{service}:8080/ready", timeout=2) as response:
+            if response.status != 200:
+                raise RuntimeError(f"Unready fixture: {service}")
+    with urlopen("http://payment-mock:8080/transactions", timeout=4) as response:
+        raw = response.read(8_000_001)
+        if len(raw) > 8_000_000:
+            raise RuntimeError("Payment fixture history exceeds the verifier bound")
+        prefixes = tuple(tenant + generation[:8] for tenant in ("6546560a", "6546560b"))
+        if any(receipt[0].startswith(prefixes) for receipt in json.loads(raw)):
+            raise RuntimeError("The payment fixture namespace is already in use")
 
 
 def reconcile():
@@ -55,14 +73,20 @@ def reconcile():
     if read(resource(CONTROL), "profile.json") is not None:
         raise RuntimeError("A fault profile still owns the lane")
     images = verify()
-    generation = uuid4().hex if operation == "reset" else None
+    generation = (request.get("generation") or uuid4().hex) if operation == "reset" else None
+    checks = ["manifest", "probe_namespace", "service_connectivity"]
+    if generation:
+        if GENERATION.fullmatch(generation) is None:
+            raise ValueError("Invalid generation")
+        verify_mocks(generation)
+        checks.append("mocks")
     updated = read(resource(REQUEST), "request.json")
     if updated != request or time.time() >= expires:
         return
     update(status_obj, "status.json", {
         "key": key, "state": "complete", "op": operation, "generation": generation,
         "traffic": request.get("traffic", "steady"),
-        "activated_at": time.time(), "checks": ["manifest", "probe_namespace", "service_connectivity"],
+        "activated_at": time.time(), "checks": checks,
         "images": images,
     })
     print(f"Completed {operation}", flush=True)

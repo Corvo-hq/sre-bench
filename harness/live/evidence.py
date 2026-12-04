@@ -1,6 +1,7 @@
 """Publish read-only ledger joins and lane-scoped kernel observations."""
 import argparse
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
@@ -46,6 +47,7 @@ def dependency_signals(client, lane):
     for workload, markers in (
         ("sre-bench-shipping-proxy", {"TRANSPORT": "shipping.connection_rejected"}),
         ("sre-bench-quote-proxy", {"CARRIER_LATENCY": "quote.carrier_tail", "QUOTE_RESET": "quote.hop_resets",
+                                  "QUOTE_RETRY_ERROR": "quote.retryable_error",
                                   "QUOTE_ORIGIN_PRESSURE": "quote.aligned_expiry_origin_pressure"}),
     ):
         try:
@@ -58,19 +60,30 @@ def dependency_signals(client, lane):
                 event = json.loads(payload)
                 start = int(event["time"]) // 15 * 15
                 signals[start].add(markers[marker])
-                if marker == "QUOTE_RESET":
+                if marker in {"QUOTE_RESET", "QUOTE_RETRY_ERROR"}:
                     resets[start].add(event["trace"])
     for workload, marker, signal in (
         ("checkout", "PAYMENT_DEADLINE ", "checkout.payment_deadline"),
+        ("checkout", "CHECKOUT_SHIPPING_POOL_WAIT ", "checkout.shipping_pool_wait"),
         ("shipping", "SHIPPING_QUOTE_RETRY ", "shipping.retry_amplification"),
+        ("product-catalog", "CATALOG_COMPRESSION_WAIT ", "catalog.compression_contention"),
     ):
         logs = cmd(client, lane, "logs", f"deployment/{workload}", "--since=90s")
         for line in logs.splitlines():
             if line.startswith(marker):
                 _, trace, stamp = line.split()
                 start = int(stamp) // 15 * 15
-                if workload == "checkout" or trace in resets[start]:
+                if workload != "shipping" or any(trace in resets[window] for window in (start, start - 15)):
                     signals[start].add(signal)
+    try:
+        logs = cmd(client, lane, "logs", "deployment/sre-bench-payment-hop-proxy", "--since=90s")
+    except subprocess.CalledProcessError:
+        return signals
+    for line in logs.splitlines():
+        if line.startswith("PAYMENT_HOP_DELAY "):
+            _, stamp, handler_ms, hop_ms = line.split()
+            if int(hop_ms) - int(handler_ms) >= 150:
+                signals[int(stamp) // 15 * 15].add("payment.hop_rtt_tail")
     return signals
 
 
@@ -120,30 +133,39 @@ class Evidence:
     def publish(self):
         now = time.time()
         bucket = int(now) // 15 * 15
-        try:
-            counters = cpu_counters(self.client, self.lane)
-            if any(value > self.cpu.get(dimensions, value) for dimensions, value in counters.items()):
-                self.signals[bucket].add("catalog.cpu_throttled")
-            self.cpu = counters
-        except (OSError, ValueError, subprocess.SubprocessError):
-            self.cpu = {}
-        if waiting(self.client, self.lane):
-            self.signals[bucket].add("postgres.accounting_row_lock_wait")
-        obj = self.client._get(self.lane, LEDGER)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            cpu_result = pool.submit(cpu_counters, self.client, self.lane)
+            lock_result = pool.submit(waiting, self.client, self.lane)
+            report_result = pool.submit(samples, self.client, self.lane, since="150s")
+            obj = self.client._get(self.lane, LEDGER)
+            reported = report_result.result()
+            try:
+                counters = cpu_result.result()
+                if any(value > self.cpu.get(dimensions, value) for dimensions, value in counters.items()):
+                    self.signals[bucket].add("catalog.cpu_throttled")
+                self.cpu = counters
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.cpu = {}
+            if lock_result.result():
+                self.signals[bucket].add("postgres.accounting_row_lock_wait")
         data = json.loads(obj.get("data", {}).get("evidence.json", "{}"))
         new = {key: value for key, value in data.items() if int(key) >= bucket - 150}
-        reported = samples(self.client, self.lane)
         fresh = {start: rows for start, rows in reported.items()
-                 if now >= start + 15 + 33 and "payment_failures" not in new.get(str(start), {})}
+                 if now - 120 <= start <= now - 48 and str(start) not in new}
         if fresh:
-            declined = declined_payments(self.client, self.lane)
-            dependency = dependency_signals(self.client, self.lane)
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                declines = pool.submit(declined_payments, self.client, self.lane)
+                mechanisms = pool.submit(dependency_signals, self.client, self.lane)
+                orders = ledger(self.client, self.lane, [row for rows in fresh.values() for row in rows])
+                declined = declines.result()
+                dependency = mechanisms.result()
             for start, samples_at_start in fresh.items():
                 payment_failures = sum(row["trace"] in declined for row in samples_at_start)
                 signals = dependency[start] | self.signals[start]
                 if payment_failures:
                     signals.add("payment.mock_rate_limited")
-                new[str(start)] = {"orders": ledger(self.client, self.lane, samples_at_start),
+                new[str(start)] = {"orders": {row["order"]: orders[row["order"]] for row in samples_at_start
+                                              if row["order"] in orders},
                                    "signals": sorted(signals), "payment_failures": payment_failures}
         for start in list(self.signals):
             if start < bucket - 150:

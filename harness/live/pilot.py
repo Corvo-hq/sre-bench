@@ -3,27 +3,31 @@ import argparse
 import json
 from pathlib import Path
 import signal
+import subprocess
 import time
 from uuid import uuid4
 
 from catalog.loader import load_catalog
 from injector.catalog_cpu import CatalogCPUClient, CatalogCPUFault
-from injector.control import Injector, KubeConfigMaps, Lane
+from injector.control import ImageAttestation, Injector, KubeConfigMaps, Lane
 from injector.verifier import Verifier
 
 from harness.gateway import Budget
 from harness.lanes import KubeLifecycle
 from harness.storage import Journal
 
-from .proxy import ROUTES, service
+from .proxy import ROUTES, image as proxy_image, service
 from .evidence import ledger, samples
 from .postgres_lock import PostgresLockFault, require_fixture
-from .variant_rollout import matches, state
+from .reset import prepare, restore as restore_topic
+from .variant_rollout import matches, rollout, state
 
-SUPPORTED = {"C01", "R06", "D16", "R10", "N12", "D17", "T21", "I35"}
+SUPPORTED = {"C01", "R06", "D16", "R10", "N11", "N12", "D17", "T21", "V24", "V28", "K31", "I34", "I35"}
 MODE_ROUTES = {"D16": ROUTES["payment"], "R10": ROUTES["shipping"], "N12": ROUTES["quote"],
-               "D17": ROUTES["quote"], "I35": ROUTES["quote"]}
-VARIANT_WORKLOADS = {"C01": "checkout", "N12": "shipping"}
+               "D17": ROUTES["quote"], "I35": ROUTES["quote"], "N11": ROUTES["payment-hop"],
+               "K31": ROUTES["quote"]}
+VARIANT_WORKLOADS = {"C01": ("checkout",), "N12": ("shipping",), "V24": ("shipping",),
+                     "V28": ("shipping",), "I34": ("product-catalog",), "K31": ("checkout", "shipping")}
 
 
 def until(check, seconds):
@@ -53,10 +57,17 @@ def pilot(args):
     route = MODE_ROUTES.get(args.fault)
     if route and service(controls, lane, route)["spec"]["selector"] != route.proxy_selector:
         raise RuntimeError("The fixture proxy must be connected before the baseline")
-    workload = VARIANT_WORKLOADS.get(args.fault)
-    image = state(controls, lane, workload)[1] if workload else None
-    if workload and not matches(image, workload):
-        raise RuntimeError("Stage the built variant image before the baseline")
+    workloads = VARIANT_WORKLOADS.get(args.fault, ())
+
+    def variant_images():
+        staged = {workload: state(controls, lane, workload)[1] for workload in workloads}
+        if route and route.script is None:
+            staged[route.key] = proxy_image(controls, lane, route)
+        return staged
+
+    images = variant_images()
+    if any(not matches(image, workload) for workload, image in images.items()):
+        raise RuntimeError("Stage all required built variant images before the baseline")
     run = uuid4().hex
     stages = {}
 
@@ -70,26 +81,36 @@ def pilot(args):
         journal.record(db, run, "pilot_lease_acquired", lane=lane.name, mechanism=args.fault)
     stage = "reset"
     cleanup_ok = False
+    topic = None
     try:
         if controls.read(lane)[1] is not None:
             raise RuntimeError("A different run owns this lane")
         catalog_traffic = "browse-step" if args.step_traffic and args.condition == "browse-peak" else args.condition
-        traffic = {"R06": catalog_traffic, "R10": "shipping-peak", "I35": "quote-expiry",
+        traffic = {"R06": catalog_traffic, "R10": "shipping-peak", "I35": "quote-expiry", "V28": "shipping-date",
+                   "N11": "checkout-step", "K31": "checkout-burst",
+                   "I34": "browse-peak" if args.condition == "browse-peak" else "checkout-step",
                    "C01": "browse-peak" if args.condition == "peak" else "steady"}.get(args.fault, "steady")
-        reset = lifecycle.request(lane, "reset", f"{run}:reset", time.time() + 80, traffic=traffic)
-        record("reset", checks=reset["checks"])
+        topic, previous, fresh_checks = prepare(
+            controls, lane, run, args.journal.parent / "k656-workspaces",
+            lambda topic_name, baseline: record("reset_generation", kafka_topic=topic_name, previous=baseline),
+        )
+        reset = lifecycle.request(lane, "reset", f"{run}:reset", time.time() + 80, traffic=traffic, generation=run)
+        if reset["generation"] != run:
+            raise RuntimeError("Lane controller activated a different generation")
+        record("reset", checks=sorted(set(reset["checks"]) | set(fresh_checks)))
         stage = "baseline"
         started = time.time()
         stages[stage] = started
         healthy = until(lambda: verifier.healthy_since(lane, started, time.time(), 600), 800)
-        record("baseline", start=started, confirmed_at=healthy, variant_image=image)
+        record("baseline", start=started, confirmed_at=healthy, variant_images=images)
         stage = "inject"
         budget.preflight()
-        if workload and state(controls, lane, workload)[1] != image:
-            raise RuntimeError("The workload digest changed after baseline smoke")
+        if variant_images() != images:
+            raise RuntimeError("A workload digest changed after baseline smoke")
         started = time.time()
         stages[stage] = started
-        injector.inject(lane, run, args.fault, args.condition, args.intensity)
+        attestation = ImageAttestation(next(iter(images.values())), built=True, healthy_smoke=True) if images else None
+        injector.inject(lane, run, args.fault, args.condition, args.intensity, attestation)
         record("inject", started=started)
         qualification_error = None
         try:
@@ -125,7 +146,7 @@ def pilot(args):
         if qualification_error:
             stage = "qualify"
             raise qualification_error
-    except (RuntimeError, ValueError, KeyError, TimeoutError, KeyboardInterrupt) as error:
+    except (RuntimeError, ValueError, KeyError, TimeoutError, KeyboardInterrupt, subprocess.TimeoutExpired) as error:
         record("failed", failed_stage=stage, reason=str(error))
         return 1
     finally:
@@ -135,6 +156,10 @@ def pilot(args):
                 injector.restore(lane, run)
             if controls.read(lane)[1] is None:
                 lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80)
+                if topic:
+                    restore_topic(controls, lane, topic, previous)
+                for workload in workloads:
+                    rollout(controls, lane, workload)
                 record("cleanup")
                 cleanup_ok = True
             if stages:

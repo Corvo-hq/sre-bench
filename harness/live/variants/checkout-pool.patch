@@ -1,0 +1,15 @@
+--- a/src/checkout/Dockerfile
++++ b/src/checkout/Dockerfile
+@@ -18,0 +19 @@
++COPY ./src/checkout/k656_checkout.go k656_checkout.go
+@@ -19 +20 @@
+-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-s -w" -o checkout main.go
++RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-s -w" -o checkout main.go k656_checkout.go
+--- a/src/checkout/main.go
++++ b/src/checkout/main.go
+@@ -485,0 +486,5 @@
++	release, err := k656ShippingSlot(ctx)
++	if err != nil {
++		return nil, err
++	}
++	defer release()
