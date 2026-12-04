@@ -91,13 +91,13 @@ class CatalogCPUFault:
                      if event["kind"] == "catalog_cpu_saved" and event["payload"]["lane"] == lane.name), None)
 
     def inject(self, lane: Lane, run_id: str, intensity: int):
-        if type(intensity) is not int or intensity not in {150, 200, 300}:
+        if type(intensity) is not int or intensity not in {60, 150, 200, 300}:
             raise ValueError("CPU limit is outside the allowed R06 variant")
         active = self.client.read(lane)
         if not active.ready and not self.client.dry_run:
             raise RuntimeError("A ready Catalog baseline is required")
-        if not active.cpu_request or millicores(active.cpu_request) > intensity:
-            raise RuntimeError("Requested cap would be lower than the Catalog CPU request")
+        if not active.cpu_request or millicores(active.cpu_request) >= intensity:
+            raise RuntimeError("R06 cap must be higher than the Catalog CPU request")
         saved = self._stored(run_id, lane)
         target = f"{intensity}m"
         if saved is None:

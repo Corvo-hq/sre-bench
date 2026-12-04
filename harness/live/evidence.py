@@ -10,11 +10,11 @@ from uuid import UUID
 
 from injector.control import KubeConfigMaps, Lane
 
+from .api import LEGACY_EVIDENCE, OBSERVER_EVIDENCE
 from .observer import query
 from .postgres_lock import waiting
 from .receipts import read_receipts
 
-LEDGER = "sre-bench-ledger-evidence"
 COUNTER = "container_cpu_cfs_throttled_periods_total"
 INTERVAL = 5
 MAX_WINDOW_AGE = 120
@@ -82,7 +82,7 @@ def dependency_signals(client, lane):
         ("product-catalog", {"CATALOG_COMPRESSION_WAIT": "catalog.compression_contention"}),
         ("accounting", {"ACCOUNTING_POOL_WAIT": "accounting.pool_wait"}),
     ):
-        logs = cmd(client, lane, "logs", f"deployment/{workload}", EVIDENCE_LOG_LOOKBACK)
+        logs = cmd(client, lane, "logs", f"deployment/{workload}", "-c", workload, EVIDENCE_LOG_LOOKBACK)
         for line in logs.splitlines():
             marker, _, content = line.partition(" ")
             if marker in markers:
@@ -90,7 +90,7 @@ def dependency_signals(client, lane):
                 start = int(stamp) // 15 * 15
                 if workload != "shipping" or any(trace in resets[window] for window in (start, start - 15)):
                     signals[start].add(markers[marker])
-    logs = cmd(client, lane, "logs", "deployment/cart", EVIDENCE_LOG_LOOKBACK)
+    logs = cmd(client, lane, "logs", "deployment/cart", "-c", "cart", EVIDENCE_LOG_LOOKBACK)
     misses, evictions = set(), set()
     for line in logs.splitlines():
         if line.startswith("CART_VERSION_MISSING "):
@@ -154,6 +154,15 @@ def cpu_counters(client, lane):
     return series
 
 
+def observer_lock_wait(client, lane):
+    return query(client, lane, "sql", """SELECT to_json(EXISTS (
+        SELECT FROM pg_stat_activity writer
+        JOIN pg_stat_activity holder ON holder.pid = ANY(pg_blocking_pids(writer.pid))
+        WHERE writer.datname=current_database() AND holder.datname=current_database()
+          AND holder.application_name ~ '^k656-lock-[0-9a-f]{32}$'
+    ));""")
+
+
 class Evidence:
     def __init__(self, client, lane, observer=False):
         self.client = client
@@ -168,9 +177,9 @@ class Evidence:
         with ThreadPoolExecutor(max_workers=4) as pool:
             cpu_result = (pool.submit(query, self.client, self.lane, "cpu") if self.observer
                           else pool.submit(cpu_counters, self.client, self.lane))
-            lock_result = pool.submit(waiting, self.client, self.lane)
+            lock_result = pool.submit(observer_lock_wait if self.observer else waiting, self.client, self.lane)
             report_result = pool.submit(samples, self.client, self.lane, since="150s")
-            obj = self.client._get(self.lane, LEDGER)
+            obj = self.client._get(self.lane, OBSERVER_EVIDENCE if self.observer else LEGACY_EVIDENCE)
             reported = report_result.result()
             try:
                 counters = cpu_result.result()

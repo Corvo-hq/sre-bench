@@ -72,14 +72,17 @@ def passed(stages):
 def repeat_summary(results, mechanisms):
     for fault in mechanisms:
         closed = set()
+        baselines = set()
         confirmed = set()
         for _, _, stages in results.get(fault, []):
             repeat = stages["pilot_lease_acquired"].get("repeat")
             if repeat and "pilot_lease_released" in stages and "cleanup" in stages:
                 closed.add(repeat)
+                if "baseline" in stages:
+                    baselines.add(repeat)
                 if passed(stages):
                     confirmed.add(repeat)
-        yield f"- {fault} 已清理 {len(closed)}/3 輪，完整通過 {len(confirmed)} 輪。"
+        yield f"- {fault} 已清理 {len(closed)}/3 輪，基線通過 {len(baselines)} 輪，完整通過 {len(confirmed)} 輪。"
 
 
 def markdown(events):
@@ -153,7 +156,7 @@ def markdown(events):
             signals = set(spec["signals"])
             slo = spec["slo"]
             observed = stages.get("pilot_observations", {}).get("windows", [])
-            if lease.get("repeat") and "warmup_started" in stages and "baseline_started" in stages:
+            if "warmup_started" in stages and "baseline_started" in stages:
                 warmup = [item for item in observed if stages["warmup_started"]["start"] <= item["start"]
                           and item["end"] <= stages["baseline_started"]["start"]]
                 facts.extend(window_diagnostics(warmup, "暖機期間"))
@@ -186,6 +189,10 @@ def markdown(events):
                 both = sum(signals <= set(item["signals"]) and slo in item["breached"] for item in windows)
                 facts.append(f"{len(windows)} 個完整注入窗中，{mechanism_windows} 個含機制訊號，"
                              f"{breached_windows} 個出現 `{slo}` breach，{both} 個同時出現兩者")
+                timings = [window.get("counts", {}).get(f"{slo}_p95_ms") for window in windows]
+                timings = [point for point in timings if point is not None]
+                if timings:
+                    facts.append(f"注入期間 `{slo}` p95 介於 {min(timings):g} 至 {max(timings):g} ms")
             if ledger := stages.get("fault_orders_reconciled"):
                 facts.append(f"核對 {ledger['count']} 筆 Checkout 訂單，{ledger['missing_or_duplicate']} 筆缺失或重複")
             if failure := stages.get("failed"):

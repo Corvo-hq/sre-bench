@@ -18,7 +18,8 @@ from harness.storage import Journal
 
 from . import shipping_legacy
 from .cart_cache import NAMES as CART_CACHES
-from .deploy import wait_ready
+from .api import OBSERVER_EVIDENCE
+from .deploy import command, wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
 from .evidence import ledger, samples
 from .kafka_quota import KafkaQuotaFault
@@ -73,6 +74,13 @@ def pilot(args):
     if args.fault == "T22":
         for cache in CART_CACHES.values():
             wait_ready(controls, lane, cache)
+    if args.observer:
+        publisher_evidence = command(controls, lane, [
+            "get", "deployment", "sre-bench-publisher", "-o",
+            'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="EVIDENCE_CONFIGMAP")].value}',
+        ])
+        if publisher_evidence != OBSERVER_EVIDENCE:
+            raise RuntimeError("Configure the lane publisher to read dedicated observer evidence")
     route = MODE_ROUTES.get(args.fault)
     if route and service(controls, lane, route)["spec"]["selector"] != route.proxy_selector:
         raise RuntimeError("The fixture proxy must be connected before the baseline")

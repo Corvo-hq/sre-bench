@@ -297,6 +297,7 @@
           "checkout-peak"
         ],
         "intensity": [
+          60,
           150,
           200,
           300

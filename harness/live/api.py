@@ -12,7 +12,9 @@ CONTROL = "sre-bench-fault-control"
 REQUEST = "sre-bench-lifecycle-request"
 STATUS = "sre-bench-lifecycle-status"
 OBSERVATIONS = "sre-bench-observations"
-LEDGER = "sre-bench-ledger-evidence"
+LEGACY_EVIDENCE = "sre-bench-ledger-evidence"
+OBSERVER_EVIDENCE = "sre-bench-observer-evidence"
+LEDGER = os.environ.get("EVIDENCE_CONFIGMAP", LEGACY_EVIDENCE)
 
 
 def resource(name, *, deployment=False, obj=None):
