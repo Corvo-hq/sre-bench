@@ -3,76 +3,212 @@
   "title": "SRE Bench mechanism catalog",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "mechanisms"],
+  "required": [
+    "version",
+    "mechanisms"
+  ],
   "properties": {
-    "version": {"const": 1},
+    "version": {
+      "const": 1
+    },
     "mechanisms": {
       "type": "array",
       "minItems": 36,
       "maxItems": 36,
-      "items": {"$ref": "#/$defs/mechanism"}
+      "items": {
+        "$ref": "#/$defs/mechanism"
+      }
     }
   },
   "$defs": {
     "mechanism": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "category", "difficulty", "pilot", "title", "inject", "restore", "verifier", "variants"],
+      "required": [
+        "id",
+        "category",
+        "difficulty",
+        "pilot",
+        "title",
+        "inject",
+        "restore",
+        "verifier",
+        "variants"
+      ],
       "properties": {
-        "id": {"type": "string", "pattern": "^[CRNDTVKI][0-9]{2}$"},
-        "category": {"enum": ["configuration", "resources", "network", "dependency", "data", "deployment", "cascade", "intermittent"]},
-        "difficulty": {"enum": ["easy", "medium", "hard"]},
-        "pilot": {"type": "boolean"},
-        "title": {"type": "string", "minLength": 1},
+        "id": {
+          "type": "string",
+          "pattern": "^[CRNDTVKI][0-9]{2}$"
+        },
+        "category": {
+          "enum": [
+            "configuration",
+            "resources",
+            "network",
+            "dependency",
+            "data",
+            "deployment",
+            "cascade",
+            "intermittent"
+          ]
+        },
+        "difficulty": {
+          "enum": [
+            "easy",
+            "medium",
+            "hard"
+          ]
+        },
+        "pilot": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
         "inject": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["profile", "target", "steps", "requires_image_smoke"],
+          "required": [
+            "profile",
+            "target",
+            "steps",
+            "requires_image_smoke"
+          ],
           "properties": {
-            "profile": {"type": "string", "pattern": "^[a-z][a-z0-9-]+$"},
-            "target": {"type": "string", "pattern": "^[a-z][a-z0-9-]+$"},
-            "steps": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
-            "requires_image_smoke": {"type": "boolean"}
+            "profile": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]+$"
+            },
+            "target": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]+$"
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "requires_image_smoke": {
+              "type": "boolean"
+            }
           }
         },
         "restore": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["mode", "steps"],
+          "required": [
+            "mode",
+            "steps"
+          ],
           "properties": {
-            "mode": {"const": "reset_owned_profile"},
-            "steps": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+            "mode": {
+              "const": "reset_owned_profile"
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         },
         "verifier": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["signals", "slo", "minimum_episodes", "recovery_seconds", "check"],
+          "required": [
+            "signals",
+            "slo",
+            "minimum_episodes",
+            "recovery_seconds",
+            "check"
+          ],
           "properties": {
             "signals": {
-              "type": "array", "uniqueItems": true, "minItems": 1,
-              "items": {"type": "string", "pattern": "^[a-z][a-z0-9_.]+$"}
+              "type": "array",
+              "uniqueItems": true,
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.]+$"
+              }
             },
-            "slo": {"enum": ["checkout", "payment", "shipping", "ledger"]},
-            "minimum_episodes": {"enum": [1, 2]},
-            "recovery_seconds": {"const": 300},
-            "check": {"type": "string", "minLength": 1}
+            "slo": {
+              "enum": [
+                "checkout",
+                "payment",
+                "shipping",
+                "ledger"
+              ]
+            },
+            "minimum_episodes": {
+              "enum": [
+                1,
+                2
+              ]
+            },
+            "recovery_seconds": {
+              "const": 300
+            },
+            "check": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "variants": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["conditions", "intensity", "intensity_unit"],
+          "required": [
+            "conditions",
+            "intensity",
+            "intensity_unit",
+            "traffic",
+            "phases"
+          ],
           "properties": {
             "conditions": {
-              "type": "array", "minItems": 2, "uniqueItems": true,
-              "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]+$"}
+              "type": "array",
+              "minItems": 2,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]+$"
+              }
             },
             "intensity": {
-              "type": "array", "minItems": 3, "uniqueItems": true,
-              "items": {"type": "integer", "minimum": 1, "maximum": 100000}
+              "type": "array",
+              "minItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100000
+              }
             },
-            "intensity_unit": {"type": "string", "minLength": 1}
+            "intensity_unit": {
+              "type": "string",
+              "minLength": 1
+            },
+            "traffic": {
+              "const": [
+                "steady",
+                "step",
+                "mixed"
+              ]
+            },
+            "phases": {
+              "const": [
+                "early",
+                "middle",
+                "late"
+              ]
+            }
           }
         }
       }
