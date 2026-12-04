@@ -18,7 +18,7 @@ from harness.storage import Journal
 
 from . import shipping_legacy
 from .cart_cache import NAMES as CART_CACHES
-from .deploy import wait_ready
+from .deploy import command, wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
 from .evidence import ledger, samples
 from .kafka_quota import KafkaQuotaFault
@@ -36,15 +36,28 @@ VARIANT_WORKLOADS = {"C01": ("checkout",), "C04": ("accounting",), "N12": ("ship
                      "K30": ("checkout",), "K31": ("checkout", "shipping")}
 BASELINE_OBSERVATION_TIMEOUT = 1200
 RECOVERY_OBSERVATION_TIMEOUT = 720
+WARMUP_SECONDS = 75
+WARMUP_TIMEOUT = 210
+RESTORE_PROPAGATION_TIMEOUT = 150
+SETTLE_SECONDS = 30
 
 
-def until(check, seconds):
+def until(check, seconds, reason="Independent verifier did not confirm the required window"):
     deadline = time.time() + seconds
     while time.time() < deadline:
         if result := check():
             return result
         time.sleep(min(5, max(0, deadline - time.time())))
-    raise TimeoutError("Independent verifier did not confirm the required window")
+    raise TimeoutError(reason)
+
+
+def proxy_profile_visible(client, lane, route, expected_run):
+    proxy_image(client, lane, route)
+    return json.loads(command(client, lane, [
+        "exec", f"deploy/{route.proxy}", "--", "python", "-c",
+        'import json; from pathlib import Path; value = json.loads(Path("/fault/profile.json").read_bytes()); '
+        'print(json.dumps(value.get("run_id") if value is not None else None))',
+    ])) == expected_run
 
 
 def pilot(args):
@@ -92,14 +105,26 @@ def pilot(args):
                           "stage": event, **data}), flush=True)
 
     with journal.transaction() as db:
-        db.execute("INSERT INTO leases VALUES(?,?,?)", (lane.name, run, time.time() + 2700))
+        db.execute("INSERT INTO leases VALUES(?,?,?)", (lane.name, run, time.time() + 3600))
         journal.record(db, run, "pilot_lease_acquired", lane=lane.name, mechanism=args.fault,
-                       variant_images=images, condition=args.condition, intensity=args.intensity)
+                       variant_images=images, condition=args.condition, intensity=args.intensity,
+                       repeat=args.repeat)
     stage = "reset"
     cleanup_ok = False
     topic = None
     previous = None
     legacy_started = False
+    if args.fault in {"I35", "R10"}:
+        mounted_profile = route
+    else:
+        mounted_profile = None
+
+    def wait_for_restored_workload():
+        if mounted_profile:
+            until(lambda: proxy_profile_visible(controls, lane, mounted_profile, None),
+                  RESTORE_PROPAGATION_TIMEOUT, "Proxy still serves the previous fault profile")
+        if args.fault == "R06":
+            wait_ready(controls, lane, "product-catalog")
 
     def remember_generation(topic_name, baseline):
         nonlocal topic, previous
@@ -109,6 +134,7 @@ def pilot(args):
     try:
         if controls.read(lane)[1] is not None:
             raise RuntimeError("A different run owns this lane")
+        wait_for_restored_workload()
         if args.fault == "V24":
             install_proxy(controls, lane, route)
             wait_ready(controls, lane, route.proxy)
@@ -131,10 +157,20 @@ def pilot(args):
         if reset["generation"] != run:
             raise RuntimeError("Lane controller activated a different generation")
         record("reset", checks=sorted(set(reset["checks"]) | set(fresh_checks)), traffic=traffic)
+        stage = "warmup"
+        started = time.time()
+        stages[stage] = started
+        record("warmup_started", start=started)
+        healthy = until(lambda: verifier.healthy_since(lane, started, time.time(), WARMUP_SECONDS, mechanism),
+                        WARMUP_TIMEOUT)
+        record("warmup", confirmed_at=healthy)
+        if controls.read(lane)[1] is not None:
+            raise RuntimeError("A fault profile appeared during baseline warm-up")
         stage = "baseline"
         started = time.time()
         stages[stage] = started
-        healthy = until(lambda: verifier.healthy_since(lane, started, time.time(), 600),
+        record("baseline_started", start=started)
+        healthy = until(lambda: verifier.healthy_since(lane, started, time.time(), 600, mechanism),
                         BASELINE_OBSERVATION_TIMEOUT)
         record("baseline", start=started, confirmed_at=healthy, variant_images=images)
         stage = "inject"
@@ -159,11 +195,20 @@ def pilot(args):
             stage = "restore"
             injector.restore(lane, run)
             record("restore")
-        stage = "recovery"
+            wait_for_restored_workload()
         recovered = time.time()
+        record("restore_effective", confirmed_at=recovered)
+        stage = "stabilize"
         stages[stage] = recovered
+        record("stabilize_started", start=recovered)
+        stable = until(lambda: verifier.healthy_since(lane, recovered, time.time(), SETTLE_SECONDS, mechanism),
+                       WARMUP_TIMEOUT)
+        record("stabilized", confirmed_at=stable)
+        stage = "recovery"
+        stages[stage] = time.time()
+        record("recovery_started", start=stages[stage])
         recovery_seconds = mechanism["verifier"]["recovery_seconds"]
-        confirmed = until(lambda: verifier.healthy_since(lane, recovered, time.time(), recovery_seconds, mechanism),
+        confirmed = until(lambda: verifier.healthy_since(lane, stages[stage], time.time(), recovery_seconds, mechanism),
                           RECOVERY_OBSERVATION_TIMEOUT)
         reported = samples(controls, lane, since=f"{int(time.time() - started) + 60}s")
         at_risk = [row for start, rows in reported.items() if started - 15 <= start < recovered
@@ -197,6 +242,8 @@ def pilot(args):
                 injector.restore(lane, run)
             if controls.read(lane)[1] is not None:
                 raise RuntimeError("A different profile now owns the lane")
+            if "inject" in stages:
+                wait_for_restored_workload()
             lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80, owner=run)
             if topic:
                 restore_topic(controls, lane, topic, previous)
@@ -233,6 +280,7 @@ def main():
     parser.add_argument("condition")
     parser.add_argument("intensity", type=int)
     parser.add_argument("--step-traffic", action="store_true", help="Run R06 browse peak at 40 requests per second")
+    parser.add_argument("--repeat", type=int, choices=(1, 2, 3), help="Round number for the baseline retest")
     args = parser.parse_args()
 
     def interrupt(_signum, _frame):

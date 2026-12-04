@@ -17,7 +17,7 @@ else:
 
 BUCKET = 15
 SAMPLE_MINIMUM = 12
-RETENTION = 180
+RETENTION = 240
 PRODUCTS = ("0PUK6V6EV0", "1YMWWN1N4O", "OLJCESPC7Z")
 CARD = {"creditCardNumber": "4432801561520454", "creditCardCvv": 123,
         "creditCardExpirationYear": 2099, "creditCardExpirationMonth": 1}
@@ -121,7 +121,7 @@ def window(start, orders, quotes, payments, ledger, signals, payment_failures):
         ):
             breached.add("shipping")
 
-    count = Counter(row[0] for row in payments) if payments is not None else Counter()
+    count = Counter(payments) if payments is not None else Counter()
     missing_payment = sum(count[row["trace"]] != 1 for row in successes)
     accidental_payment = sum(count[row["trace"]] != 0 for row in orders if not row["order"])
     if payments is not None and len(orders) >= SAMPLE_MINIMUM:
@@ -155,14 +155,33 @@ def window(start, orders, quotes, payments, ledger, signals, payment_failures):
                        "accidental_payment": accidental_payment, "payment_failures": payment_failures}}
 
 
+def publish(bucket, generation, orders, quotes):
+    evidence = read(resource(LEDGER), "evidence.json", {}).get(str(bucket), {})
+    if "receipts" not in evidence and time.time() < bucket + BUCKET + 90:
+        return False
+    value = window(bucket, orders, quotes, evidence.get("receipts"), evidence.get("orders"),
+                   evidence.get("signals", []), evidence.get("payment_failures", 0))
+    value["generation"] = generation
+    observed = resource(OBSERVATIONS)
+    history = {row["start"]: row for row in read(observed, "windows.json", [])
+               if row["start"] >= bucket - BUCKET * RETENTION}
+    history[bucket] = value
+    update(observed, "windows.json", [history[key] for key in sorted(history)])
+    print("OBSERVATION " + json.dumps(value), flush=True)
+    return True
+
+
 def main():
     generation = None
     traffic = "steady"
     work = {}
     logged = set()
-    next_sample = time.time()
+    next_sample = time.monotonic()
+    sample = 0
+    publication = None
+    retry_at = 0
     slots = BoundedSemaphore(96)
-    with ThreadPoolExecutor(max_workers=24) as pool:
+    with ThreadPoolExecutor(max_workers=24) as pool, ThreadPoolExecutor(max_workers=1) as publisher:
         def submit(task, *args):
             if not slots.acquire(blocking=False):
                 return None
@@ -171,11 +190,11 @@ def main():
             return future
 
         while True:
-            now = time.time()
-            if now < next_sample:
-                time.sleep(min(0.2, next_sample - now))
+            monotonic = time.monotonic()
+            if monotonic < next_sample:
+                time.sleep(next_sample - monotonic)
                 continue
-            next_sample = now + 0.5
+            now = time.time()
             start = int(now) // BUCKET * BUCKET
             if start not in work:
                 try:
@@ -186,58 +205,52 @@ def main():
                     pass
                 if generation is not None:
                     work[start] = (generation, [], [])
+            interval = 1 / 6 if traffic == "checkout-step" else 0.5
+            # Recover from a scheduling pause without issuing a catch-up burst.
+            next_sample = max(next_sample + interval, monotonic + interval / 2)
+            regular_sample = traffic != "checkout-step" or sample % 3 == 0
+            sample += 1
             if start in work:
                 sample_generation, orders, quotes = work[start]
-                if order := submit(checkout, sample_generation, PRODUCTS[len(orders) % len(PRODUCTS)]):
+                product_index = 0 if traffic == "checkout-step" else len(orders) % len(PRODUCTS)
+                product = PRODUCTS[product_index]
+                if order := submit(checkout, sample_generation, product):
                     orders.append(order)
-                if traffic in {"checkout-step", "checkout-burst"}:
-                    orders.extend(result for _ in range(5 if traffic == "checkout-burst" else 2)
+                if traffic == "checkout-burst":
+                    orders.extend(result for _ in range(5)
                                   if (result := submit(checkout, sample_generation, PRODUCTS[0])))
                 if traffic == "shipping-peak" and int(now * 2) % 2 == 0:
                     quotes.extend(result for _ in range(6) if (result := submit(shipping)))
                 elif traffic == "quote-expiry" and int(now * 2) % 8 == 0:
                     quotes.extend(result for slot in range(16)
                                   if (result := submit(shipping, slot, int(now / 4) % 2 == 0)))
-                elif traffic not in {"shipping-peak", "quote-expiry"} and (
+                elif regular_sample and traffic not in {"shipping-peak", "quote-expiry"} and (
                     quote := submit(shipping, None, None, traffic == "shipping-date")
                 ):
                     quotes.append(quote)
                 if traffic in {"browse-peak", "browse-step"}:
                     for _ in range(17 if traffic == "browse-step" else 7):
                         submit(http, f"{FRONTEND}/api/products?currencyCode=USD")
-            for bucket, (sample_generation, old_orders, old_quotes) in list(work.items()):
-                if now >= bucket + BUCKET + 6 and all(f.done() for f in old_orders + old_quotes):
-                    ready = [f.result() for f in old_orders]
-                    if bucket not in logged:
-                        for row in ready:
-                            print("CHECKOUT " + json.dumps({"window": bucket, "generation": sample_generation,
-                                                           **row}), flush=True)
-                        logged.add(bucket)
-                    if now < bucket + BUCKET + 42:
-                        continue
-                    try:
-                        evidence_deadline = bucket + BUCKET + 90
-                        evidence = read(resource(LEDGER), "evidence.json", {}).get(str(bucket), {})
-                        if not evidence and now < evidence_deadline:
-                            continue
-                        status, receipts, _ = http("http://payment-mock:8080/transactions")
-                        if status != 200 and now < evidence_deadline:
-                            continue
-                        value = window(bucket, ready, [f.result() for f in old_quotes],
-                                       receipts if status == 200 else None,
-                                       evidence.get("orders"), evidence.get("signals", []),
-                                       evidence.get("payment_failures", 0))
-                        value["generation"] = sample_generation
-                        observed = resource(OBSERVATIONS)
-                        history = {row["start"]: row for row in read(observed, "windows.json", [])
-                                   if row["start"] >= bucket - BUCKET * RETENTION}
-                        history[bucket] = value
-                        update(observed, "windows.json", [history[key] for key in sorted(history)])
-                        print("OBSERVATION " + json.dumps(value), flush=True)
+            if publication and publication[1].done():
+                bucket, result = publication
+                try:
+                    if result.result():
                         del work[bucket]
                         logged.discard(bucket)
-                    except (OSError, ValueError, KeyError, RuntimeError) as error:
-                        print(f"Observation publish deferred: {type(error).__name__}", flush=True)
+                except (OSError, ValueError, KeyError, RuntimeError) as error:
+                    print(f"Observation publish deferred: {type(error).__name__}", flush=True)
+                publication = None
+                retry_at = time.monotonic() + 1
+            for bucket, (sample_generation, old_orders, old_quotes) in list(work.items()):
+                if now >= bucket + BUCKET + 6 and all(f.done() for f in old_orders + old_quotes):
+                    if bucket not in logged:
+                        print("\n".join("CHECKOUT " + json.dumps({"window": bucket, "generation": sample_generation,
+                                                                **f.result()}) for f in old_orders), flush=True)
+                        logged.add(bucket)
+                    if publication is None and monotonic >= retry_at and now >= bucket + BUCKET + 42:
+                        publication = (bucket, publisher.submit(publish, bucket, sample_generation,
+                                                                [f.result() for f in old_orders],
+                                                                [f.result() for f in old_quotes]))
 
 
 if __name__ == "__main__":

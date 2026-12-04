@@ -37,20 +37,11 @@ def verify():
     return checks
 
 
-def verify_mocks(generation):
-    import json
-
+def verify_mocks():
     for service in ("payment-mock", "quote"):
         with urlopen(f"http://{service}:8080/ready", timeout=2) as response:
             if response.status != 200:
                 raise RuntimeError(f"Unready fixture: {service}")
-    with urlopen("http://payment-mock:8080/transactions", timeout=4) as response:
-        raw = response.read(8_000_001)
-        if len(raw) > 8_000_000:
-            raise RuntimeError("Payment fixture history exceeds the verifier bound")
-        prefixes = tuple(tenant + generation[:8] for tenant in ("6546560a", "6546560b"))
-        if any(receipt[0].startswith(prefixes) for receipt in json.loads(raw)):
-            raise RuntimeError("The payment fixture namespace is already in use")
 
 
 def reconcile():
@@ -78,7 +69,7 @@ def reconcile():
     if generation:
         if GENERATION.fullmatch(generation) is None:
             raise ValueError("Invalid generation")
-        verify_mocks(generation)
+        verify_mocks()
         checks.append("mocks")
     updated = read(resource(REQUEST), "request.json")
     if updated != request or time.time() >= expires:
