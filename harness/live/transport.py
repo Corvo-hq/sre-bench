@@ -1,15 +1,18 @@
 """Transparent Shipping TCP proxy with bounded connection admission."""
 import asyncio
 from contextlib import suppress
+from itertools import cycle
 import json
 from pathlib import Path
 from socket import gethostbyname
 import time
 
 ORIGIN = "sre-bench-shipping-origin"
+LEGACY_ORIGIN = "sre-bench-shipping-legacy"
 PROFILE = Path("/fault/profile.json")
 MAX_CONNECTIONS = 128
 active = 0
+use_legacy = cycle((False, True))
 
 
 def report(event, **fields):
@@ -41,6 +44,7 @@ async def handle(origin, reader, writer):
     global active
     settings = profile()
     limit = MAX_CONNECTIONS
+    mixed = settings.get("profile") == "shipping-mixed-schema"
     if settings.get("profile") == "shipping-connection-cap" and settings.get("intensity") in (4, 8, 12):
         limit = settings["intensity"]
     if active >= limit:
@@ -50,7 +54,12 @@ async def handle(origin, reader, writer):
         return
     active += 1
     try:
-        backend_reader, backend_writer = await asyncio.wait_for(asyncio.open_connection(origin, 8080), 2)
+        legacy = mixed and next(use_legacy)
+        backend = LEGACY_ORIGIN if legacy else origin
+        backend_reader, backend_writer = await asyncio.wait_for(asyncio.open_connection(backend, 8080), 2)
+        if mixed:
+            event = {"time": time.time(), "version": "legacy" if legacy else "variant"}
+            print("SHIPPING_VERSION " + json.dumps(event), flush=True)
         tasks = [asyncio.create_task(relay(reader, backend_writer)),
                  asyncio.create_task(relay(backend_reader, writer))]
         try:

@@ -46,6 +46,7 @@ def declined_payments(client, lane):
 def dependency_signals(client, lane):
     signals = defaultdict(set)
     resets = defaultdict(set)
+    shipping_versions = defaultdict(set)
     for workload, markers in (
         ("sre-bench-shipping-proxy", {"TRANSPORT": "shipping.connection_rejected"}),
         ("sre-bench-quote-proxy", {"CARRIER_LATENCY": "quote.carrier_tail", "QUOTE_RESET": "quote.hop_resets",
@@ -58,12 +59,18 @@ def dependency_signals(client, lane):
             continue
         for line in logs.splitlines():
             marker, _, payload = line.partition(" ")
-            if marker in markers:
+            if marker == "SHIPPING_VERSION" and workload == "sre-bench-shipping-proxy":
+                event = json.loads(payload)
+                shipping_versions[int(event["time"]) // 15 * 15].add(event["version"])
+            elif marker in markers:
                 event = json.loads(payload)
                 start = int(event["time"]) // 15 * 15
                 signals[start].add(markers[marker])
                 if marker in {"QUOTE_RESET", "QUOTE_RETRY_ERROR"}:
                     resets[start].add(event["trace"])
+    for start, versions in shipping_versions.items():
+        if {"legacy", "variant"} <= versions:
+            signals[start].add("shipping.mixed_backends")
     for workload, markers in (
         ("checkout", {"PAYMENT_DEADLINE": "checkout.payment_deadline",
                       "CHECKOUT_SHIPPING_POOL_WAIT": "checkout.shipping_pool_wait",
