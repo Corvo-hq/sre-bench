@@ -26,7 +26,7 @@ lookup() {
     local response
     if response=$(gc "$@" --format=json 2>&1); then
         printf '%s\n' "$response"
-    elif [[ $response != *'NOT_FOUND'* && $response != *'was not found'* ]]; then
+    elif [[ $response != *'NOT_FOUND'* && $response != *'was not found'* && $response != *'code=404,'* ]]; then
         printf '%s\n' "$response" >&2
         return 1
     fi
