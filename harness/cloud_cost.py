@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_CEILING
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from .gateway import Budget
@@ -108,7 +109,14 @@ def main():
         parser.error("Interval must be 0 or between 60 and 600")
     budget = Budget(Journal(args.journal))
     while True:
-        print(json.dumps(publish(budget, args.reserve_hours)), flush=True)
+        try:
+            estimate = publish(budget, args.reserve_hours)
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+            if not args.interval:
+                raise
+            print(f"GCP inventory refresh failed: {type(error).__name__}", file=sys.stderr, flush=True)
+        else:
+            print(json.dumps(estimate), flush=True)
         if not args.interval:
             return
         time.sleep(args.interval)

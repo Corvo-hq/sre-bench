@@ -46,4 +46,4 @@
 - I35 `fa5cb6430ea0469c9bbbbe13305d4f37`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 50 個完整觀測窗。基線的 SLO breach 分布為 `shipping` 1 個。
 - I35 `11018e0347724351807d4810fdabe49c`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。
 - T21 `d7f4aaa1fe8542d1967faf90a5642184`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。4 個完整注入窗中，4 個含機制訊號，2 個出現 `ledger` breach，2 個同時出現兩者。核對 180 筆 Checkout 訂單，1 筆缺失或重複。`recovery` 失敗，原因為 `Fault-period Checkout orders did not all reach Accounting`。還原後收集到 37 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 2 個。還原後的 SLO 量測缺口 分布為 `payment` 1 個。
-- T21 `0175928c69164b6f9367b8126065bc1e`。條件 `dataset-a`、強度 `60`。
+- T21 `0175928c69164b6f9367b8126065bc1e`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。
