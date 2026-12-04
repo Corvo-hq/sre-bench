@@ -11,6 +11,7 @@ One regional internal L7 Gateway                      $1.80–2.64
 NAT, disk and registry allowance                      $0.50–2.00
 S01 (one node, no Gateway)                            $7.70–9.20
 S02–S03 (one to two nodes)                           $9.50–16.64
+S02–S03 with two nodes                              $14.30–16.64
 At maximum estimated daily cost, 14 days are ~$233.
 Billing reports: select corvo-qa and label sre-bench=true.
 Some network SKUs do not carry the label. Reconcile those separately.
