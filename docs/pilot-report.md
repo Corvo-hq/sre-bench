@@ -2,7 +2,7 @@
 
 基線要求四項 SLO 連續健康 600 秒。資格驗證要求目錄中的機制訊號和指定 SLO breach 同時出現在同一個已完成的觀測窗。還原後要求 300 秒健康窗及訂單逐筆核對。完整通過也要求釋放 lane 租約並保存觀測窗。
 
-新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。報告保留各次實際通過的檢查。私有 Gateway DNS 與 TLS 驗收仍待 infra。
+新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。各輪的 `dns_tls` 記錄代表該次以 lane 內觀測 Pod 驗證私有 Gateway 網域、CA 與 `/api/products` 回應。
 
 ## 健康基線重跑
 
@@ -13,6 +13,19 @@
 - R06 已清理 0/3 輪，完整通過 0 輪。
 - I35 已清理 0/3 輪，完整通過 0 輪。
 - R10 已清理 0/3 輪，完整通過 0 輪。
+
+## Infra 接線後三輪驗收
+
+- C01 已清理 0/3 輪，完整通過 0 輪。
+- C04 已清理 0/3 輪，完整通過 0 輪。
+- N11 已清理 0/3 輪，完整通過 0 輪。
+- N12 已清理 0/3 輪，完整通過 0 輪。
+- T22 已清理 0/3 輪，完整通過 0 輪。
+- V24 已清理 0/3 輪，完整通過 0 輪。
+- V28 已清理 0/3 輪，完整通過 0 輪。
+- K30 已清理 0/3 輪，完整通過 0 輪。
+- K31 已清理 0/3 輪，完整通過 0 輪。
+- I34 已清理 0/3 輪，完整通過 0 輪。
 
 完整通過 3/16 個機制。下表時間為 UTC，— 表示當時沒有這個階段的驗收紀錄。
 
@@ -26,7 +39,7 @@
 | R10 | lane-01 | `416a4fd3d1e64025bd00abd776e111cc` | 未通過 | — | — | — | — | 2026-12-04T20:51:07+00:00 |
 | R10 | lane-01 | `161d1a9356514ee08ffa44e02cfb6d30` | 未通過 | — | — | — | — | 2026-12-04T21:07:01+00:00 |
 | R10 | lane-01 | `bed2cf9535d042b081ecea1731a7e7fc` | 2026-12-04T21:20:00+00:00 | 2026-12-04T21:20:56+00:00 | 2026-12-04T21:21:45+00:00 | 2026-12-04T21:22:53+00:00 | 未通過 | 2026-12-04T21:32:05+00:00 |
-| R10 | lane-01 | 重跑 1 · `7ec181cc01a54ff5930861b0f90eb339` | — | — | — | — | — | — |
+| R10 | lane-01 | 重跑 1 · `7ec181cc01a54ff5930861b0f90eb339` | 2026-12-04T23:21:00+00:00 | 2026-12-04T23:21:54+00:00 | 2026-12-04T23:22:00+00:00 | 2026-12-04T23:23:06+00:00 | — | — |
 | N11 | — | 未執行 | — | — | — | — | — | — |
 | N12 | — | 未執行 | — | — | — | — | — | — |
 | D16 | lane-02 | `2bf7ce9bac324fe69f96756e34e3d1b8` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:15+00:00 | 2026-12-04T20:39:30+00:00 | 2026-12-04T20:40:32+00:00 | 未通過 | 2026-12-04T20:49:40+00:00 |
@@ -44,7 +57,7 @@
 | I35 | lane-02 | `e5798a653ff642869b9b31509c81f44a` | 未通過 | — | — | — | — | 2026-12-04T21:27:04+00:00 |
 | I35 | lane-02 | `fa5cb6430ea0469c9bbbbe13305d4f37` | 未通過 | — | — | — | — | 2026-12-04T22:02:39+00:00 |
 | I35 | lane-02 | `11018e0347724351807d4810fdabe49c` | 未通過 | — | — | — | — | 2026-12-04T22:24:22+00:00 |
-| I35 | lane-02 | 重跑 1 · `37bcfb570fb64e88ba52f1c477fc384f` | — | — | — | — | — | — |
+| I35 | lane-02 | 重跑 1 · `37bcfb570fb64e88ba52f1c477fc384f` | 2026-12-04T23:23:00+00:00 | 2026-12-04T23:23:53+00:00 | 2026-12-04T23:24:30+00:00 | 2026-12-04T23:26:06+00:00 | — | — |
 
 ## 驗證摘要
 
@@ -56,12 +69,12 @@
 - R10 `416a4fd3d1e64025bd00abd776e111cc`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Baseline interrupted after recurring Shipping latency breach`。另一次執行中止原因為 `Independent verifier did not confirm the required window`。
 - R10 `161d1a9356514ee08ffa44e02cfb6d30`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 33 個完整觀測窗。
 - R10 `bed2cf9535d042b081ecea1731a7e7fc`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。7 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。`recovery` 失敗，原因為 `Independent verifier did not confirm the required window`。還原後收集到 33 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 2 個、`shipping` 4 個。
-- R10 `7ec181cc01a54ff5930861b0f90eb339`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-peak`。
+- R10 `7ec181cc01a54ff5930861b0f90eb339`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-peak`。暖機觀測通過於 2026-12-04T23:10:00+00:00。還原穩定觀測通過於 2026-12-04T23:23:45+00:00。從還原設定到確認工作負載已套用約 3 秒。
 - D17 `1a49fe61246047c093e19dafd7e1558d`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。6 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。核對 239 筆 Checkout 訂單，0 筆缺失或重複。
 - I35 `e5798a653ff642869b9b31509c81f44a`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 51 個完整觀測窗。基線的 SLO breach 分布為 `checkout` 1 個、`payment` 1 個、`shipping` 49 個。基線的 SLO 量測缺口 分布為 `payment` 1 個。
 - I35 `fa5cb6430ea0469c9bbbbe13305d4f37`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 50 個完整觀測窗。基線的 SLO breach 分布為 `shipping` 1 個。
 - I35 `11018e0347724351807d4810fdabe49c`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 77 個完整觀測窗。基線的 SLO breach 分布為 `checkout` 2 個、`payment` 1 個、`shipping` 5 個。基線的 SLO 量測缺口 分布為 `payment` 1 個。
-- I35 `37bcfb570fb64e88ba52f1c477fc384f`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `quote-expiry`。
+- I35 `37bcfb570fb64e88ba52f1c477fc384f`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `quote-expiry`。暖機觀測通過於 2026-12-04T23:10:00+00:00。從還原設定到確認工作負載已套用約 71 秒。
 - T21 `d7f4aaa1fe8542d1967faf90a5642184`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。4 個完整注入窗中，4 個含機制訊號，2 個出現 `ledger` breach，2 個同時出現兩者。核對 180 筆 Checkout 訂單，1 筆缺失或重複。`recovery` 失敗，原因為 `Fault-period Checkout orders did not all reach Accounting`。還原後收集到 37 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 2 個。還原後的 SLO 量測缺口 分布為 `payment` 1 個。
 - T21 `0175928c69164b6f9367b8126065bc1e`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 77 個完整觀測窗。基線的 SLO breach 分布為 `checkout` 3 個、`payment` 1 個。基線的 SLO 量測缺口 分布為 `ledger` 1 個、`payment` 1 個。
 - T21 `8553005ae6a24330a691f53859ded589`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。4 個完整注入窗中，4 個含機制訊號，2 個出現 `ledger` breach，2 個同時出現兩者。核對 180 筆 Checkout 訂單，0 筆缺失或重複。
