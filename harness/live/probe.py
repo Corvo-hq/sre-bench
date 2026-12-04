@@ -216,9 +216,12 @@ def main():
                     if now < bucket + BUCKET + 42:
                         continue
                     try:
-                        status, receipts, _ = http("http://payment-mock:8080/transactions")
+                        evidence_deadline = bucket + BUCKET + 90
                         evidence = read(resource(LEDGER), "evidence.json", {}).get(str(bucket), {})
-                        if not evidence and now < bucket + BUCKET + 90:
+                        if not evidence and now < evidence_deadline:
+                            continue
+                        status, receipts, _ = http("http://payment-mock:8080/transactions")
+                        if status != 200 and now < evidence_deadline:
                             continue
                         value = window(bucket, ready, [f.result() for f in old_quotes],
                                        receipts if status == 200 else None,
