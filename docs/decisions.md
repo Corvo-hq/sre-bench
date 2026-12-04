@@ -74,4 +74,4 @@
 - S05 使用單機 SQLite 台帳和每 lane 檔案鎖。未清理完成的試驗保留租約，完成操作員補償及健康重驗才放行。共同軌保存快照與原始觸發，以獨立 session 重跑。
 - Gateway 以 input 等價 token、output token 及美金百萬分位記帳，開跑前預留 API 費用與 GCP 後續費用。雲端估值過期或上游用量無法確認會停發。Anthropic token 計數屬估值，因此預留安全餘量，回執超過預留會停止發放。
 - 正式 rubric 的證據條件由評分端與同 lane、同時窗且 agent 曾取得的快照列比對。盲審抽樣按產品、軌別和類別分層，匯出移除產品欄位。
-- R06 的 lane executor 直接調整 Catalog CPU limit，保存原值並用 UID 與 resourceVersion 驗證變更。第一輪真實試跑已觀察到 CPU 限流並完成還原，Checkout 維持在 SLO 內。後續以較高的階梯流量查驗同窗 SLO breach。
+- R06 的 lane executor 直接調整 Catalog CPU limit，保存原值並用 UID 與 resourceVersion 驗證變更。`browse-peak` 可提高瀏覽流量，`checkout-peak` 則使用每秒六次 Checkout 的階梯設定。第一輪真實試跑已觀察到 CPU 限流並完成還原，Checkout 維持在 SLO 內。

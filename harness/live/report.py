@@ -98,6 +98,8 @@ def markdown(events):
                 facts.append("基線使用映像 " + "、".join(f"`{image}`" for image in images.values()))
             if reset := stages.get("reset"):
                 facts.append("reset 通過 " + "、".join(f"`{check}`" for check in reset["checks"]))
+                if traffic := reset.get("traffic"):
+                    facts.append(f"流量設定為 `{traffic}`")
             spec = catalog[fault]["verifier"]
             signals = set(spec["signals"])
             slo = spec["slo"]

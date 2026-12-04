@@ -51,6 +51,9 @@ def pilot(args):
     lane = args.lane
     catalog = load_catalog()
     mechanism = catalog[args.fault]
+    variants = mechanism["variants"]
+    if args.condition not in variants["conditions"] or args.intensity not in variants["intensity"]:
+        raise ValueError("Variant is outside the catalog")
     journal = Journal(args.journal)
     budget = Budget(journal)
     budget.preflight()
@@ -112,7 +115,8 @@ def pilot(args):
             legacy_started = True
             shipping_legacy.install(controls, lane)
             record("legacy_shipping_smoke")
-        catalog_traffic = "browse-step" if args.step_traffic and args.condition == "browse-peak" else args.condition
+        catalog_traffic = {"browse-peak": "browse-step" if args.step_traffic else "browse-peak",
+                           "checkout-peak": "checkout-step"}.get(args.condition, "steady")
         traffic = {"R06": catalog_traffic, "R10": "shipping-peak", "I35": "quote-expiry", "V28": "shipping-date",
                    "N11": "checkout-step", "K30": "checkout-step", "K31": "checkout-burst",
                    "C04": "checkout-step" if args.condition == "peak" else "steady",
@@ -126,7 +130,7 @@ def pilot(args):
         reset = lifecycle.request(lane, "reset", f"{run}:reset", time.time() + 80, traffic=traffic, generation=run)
         if reset["generation"] != run:
             raise RuntimeError("Lane controller activated a different generation")
-        record("reset", checks=sorted(set(reset["checks"]) | set(fresh_checks)))
+        record("reset", checks=sorted(set(reset["checks"]) | set(fresh_checks)), traffic=traffic)
         stage = "baseline"
         started = time.time()
         stages[stage] = started
@@ -140,7 +144,8 @@ def pilot(args):
         started = time.time()
         stages[stage] = started
         attestation = ImageAttestation(next(iter(images.values())), built=True, healthy_smoke=True) if images else None
-        injector.inject(lane, run, args.fault, args.condition, args.intensity, attestation)
+        traffic_variant = "step" if traffic.endswith(("-step", "-burst")) else "steady"
+        injector.inject(lane, run, args.fault, args.condition, args.intensity, attestation, traffic=traffic_variant)
         record("inject", started=started)
         qualification_error = None
         try:
