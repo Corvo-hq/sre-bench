@@ -13,7 +13,7 @@
         "steps": [
           "Apply a shorter payment client deadline to the selected lane traffic condition."
         ],
-        "requires_image_smoke": false
+        "requires_image_smoke": true
       },
       "restore": {
         "mode": "reset_owned_profile",
@@ -170,7 +170,7 @@
         "steps": [
           "Reduce the lane Accounting connection pool during synthetic order traffic."
         ],
-        "requires_image_smoke": false
+        "requires_image_smoke": true
       },
       "restore": {
         "mode": "reset_owned_profile",
@@ -535,7 +535,7 @@
         "steps": [
           "Introduce reproducible response delay through the lane-owned Checkout to Payment proxy."
         ],
-        "requires_image_smoke": false
+        "requires_image_smoke": true
       },
       "restore": {
         "mode": "reset_owned_profile",
@@ -587,7 +587,7 @@
         "steps": [
           "Apply a bounded reset rate to a synthetic Shipping to Quote proxy route."
         ],
-        "requires_image_smoke": false
+        "requires_image_smoke": true
       },
       "restore": {
         "mode": "reset_owned_profile",
@@ -1111,7 +1111,7 @@
         "steps": [
           "Select the fixture eviction control and fill the bounded synthetic keyspace."
         ],
-        "requires_image_smoke": false
+        "requires_image_smoke": true
       },
       "restore": {
         "mode": "reset_owned_profile",
@@ -1583,7 +1583,7 @@
         "steps": [
           "Introduce bounded Quote mock errors while normal lane shipping and checkout traffic continue."
         ],
-        "requires_image_smoke": false
+        "requires_image_smoke": true
       },
       "restore": {
         "mode": "reset_owned_profile",
@@ -1742,7 +1742,7 @@
         "steps": [
           "Run bounded fixture compression periodically inside the lane catalog workload."
         ],
-        "requires_image_smoke": false
+        "requires_image_smoke": true
       },
       "restore": {
         "mode": "reset_owned_profile",
