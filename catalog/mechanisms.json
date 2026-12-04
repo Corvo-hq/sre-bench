@@ -1,0 +1,1527 @@
+{
+  "version": 1,
+  "mechanisms": [
+    {
+      "id": "C01",
+      "category": "configuration",
+      "difficulty": "medium",
+      "pilot": true,
+      "title": "Payment client deadline",
+      "inject": {
+        "profile": "payment-deadline",
+        "target": "checkout",
+        "steps": [
+          "Apply a shorter payment client deadline to the selected lane traffic condition."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the original deadline and wait for the rollout to stabilize."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "checkout.payment_deadline"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare client timeouts with the healthy payment handler."
+      },
+      "variants": {
+        "conditions": [
+          "steady",
+          "peak"
+        ],
+        "intensity": [
+          80,
+          120,
+          180
+        ],
+        "intensity_unit": "milliseconds"
+      }
+    },
+    {
+      "id": "C02",
+      "category": "configuration",
+      "difficulty": "medium",
+      "pilot": false,
+      "title": "Checkout subset weights",
+      "inject": {
+        "profile": "checkout-route-weights",
+        "target": "checkout",
+        "steps": [
+          "Adjust the lane route weight to send bounded traffic to the transition subset."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the saved route weights and wait for controller reconciliation."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "checkout.transition_subset_errors"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Measure errors by served subset and synthetic tenant."
+      },
+      "variants": {
+        "conditions": [
+          "tenant-a",
+          "tenant-b"
+        ],
+        "intensity": [
+          5,
+          10,
+          20
+        ],
+        "intensity_unit": "percent"
+      }
+    },
+    {
+      "id": "C03",
+      "category": "configuration",
+      "difficulty": "medium",
+      "pilot": false,
+      "title": "Accounting autoscaler lag threshold",
+      "inject": {
+        "profile": "accounting-lag-threshold",
+        "target": "accounting",
+        "steps": [
+          "Raise the lag threshold for the lane Accounting consumer."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the original scaling threshold and wait for lag to drain."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "accounting.lag_above_target",
+          "accounting.scaler_underprovisioned"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Observe consumer lag while the scaler remains ready."
+      },
+      "variants": {
+        "conditions": [
+          "steady",
+          "peak"
+        ],
+        "intensity": [
+          500,
+          1000,
+          2000
+        ],
+        "intensity_unit": "messages"
+      }
+    },
+    {
+      "id": "C04",
+      "category": "configuration",
+      "difficulty": "easy",
+      "pilot": true,
+      "title": "Accounting database pool",
+      "inject": {
+        "profile": "accounting-pool-capacity",
+        "target": "accounting",
+        "steps": [
+          "Reduce the lane Accounting connection pool during synthetic order traffic."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore pool capacity and wait for the pooled work to complete."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "accounting.pool_wait"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare queue time with healthy database utilization."
+      },
+      "variants": {
+        "conditions": [
+          "steady",
+          "peak"
+        ],
+        "intensity": [
+          1,
+          2,
+          4
+        ],
+        "intensity_unit": "connections"
+      }
+    },
+    {
+      "id": "C05",
+      "category": "configuration",
+      "difficulty": "medium",
+      "pilot": false,
+      "title": "Checkout retry amplification",
+      "inject": {
+        "profile": "checkout-retry-concurrency",
+        "target": "checkout",
+        "steps": [
+          "Raise the Checkout retry concurrency while the lane mock has intermittent tail latency."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore retry bounds and the default mock behavior."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "checkout.retry_amplification"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare attempt counts with original Checkout traffic."
+      },
+      "variants": {
+        "conditions": [
+          "steady",
+          "peak"
+        ],
+        "intensity": [
+          16,
+          32,
+          64
+        ],
+        "intensity_unit": "concurrent retries"
+      }
+    },
+    {
+      "id": "R06",
+      "category": "resources",
+      "difficulty": "easy",
+      "pilot": true,
+      "title": "Catalog CPU throttling at peak",
+      "inject": {
+        "profile": "catalog-cpu-cap",
+        "target": "product-catalog",
+        "steps": [
+          "Apply a CPU limit above the lane fixture request and below its peak need."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the saved CPU limit and confirm availability."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "catalog.cpu_throttled"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Check throttled periods during the peak window."
+      },
+      "variants": {
+        "conditions": [
+          "browse-peak",
+          "checkout-peak"
+        ],
+        "intensity": [
+          150,
+          200,
+          300
+        ],
+        "intensity_unit": "millicores"
+      }
+    },
+    {
+      "id": "R07",
+      "category": "resources",
+      "difficulty": "medium",
+      "pilot": false,
+      "title": "Catalog cache working-set growth",
+      "inject": {
+        "profile": "catalog-cache-pressure",
+        "target": "product-catalog",
+        "steps": [
+          "Select a legal synthetic query mix that increases the lane cache working set."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Remove the query mix, restore the cache budget and let the workload settle."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "catalog.oom_restart"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Correlate cache growth with container OOM restarts."
+      },
+      "variants": {
+        "conditions": [
+          "catalog-mix-a",
+          "catalog-mix-b"
+        ],
+        "intensity": [
+          1000,
+          2000,
+          4000
+        ],
+        "intensity_unit": "distinct keys"
+      }
+    },
+    {
+      "id": "R08",
+      "category": "resources",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "PostgreSQL WAL I/O contention",
+      "inject": {
+        "profile": "postgres-wal-latency",
+        "target": "postgresql",
+        "steps": [
+          "Use the fixture-specific WAL latency control during synthetic writes."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Remove the fixture I/O constraint and wait for ledger processing."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "postgres.wal_fsync_slow"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare WAL fsync duration and committed ledger progress."
+      },
+      "variants": {
+        "conditions": [
+          "steady",
+          "peak"
+        ],
+        "intensity": [
+          40,
+          80,
+          120
+        ],
+        "intensity_unit": "milliseconds"
+      }
+    },
+    {
+      "id": "R09",
+      "category": "resources",
+      "difficulty": "medium",
+      "pilot": false,
+      "title": "Kafka fixture volume capacity",
+      "inject": {
+        "profile": "kafka-volume-pressure",
+        "target": "kafka",
+        "steps": [
+          "Apply a reversible, bounded quota to the dedicated synthetic storage fixture."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore storage headroom and verify the synthetic partition resumes writes."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "kafka.volume_limit",
+          "kafka.append_rejected"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Check space availability and partition append results."
+      },
+      "variants": {
+        "conditions": [
+          "partition-a",
+          "partition-b"
+        ],
+        "intensity": [
+          5,
+          10,
+          15
+        ],
+        "intensity_unit": "percent free target"
+      }
+    },
+    {
+      "id": "R10",
+      "category": "resources",
+      "difficulty": "medium",
+      "pilot": true,
+      "title": "Shipping proxy connection cap",
+      "inject": {
+        "profile": "shipping-connection-cap",
+        "target": "shipping",
+        "steps": [
+          "Reduce the connection limit of the lane Shipping proxy under bounded traffic."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the proxy cap and wait for the backlog to drain."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "shipping.connection_rejected"
+        ],
+        "slo": "shipping",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Measure connection refusals while the handler stays healthy."
+      },
+      "variants": {
+        "conditions": [
+          "steady",
+          "peak"
+        ],
+        "intensity": [
+          4,
+          8,
+          12
+        ],
+        "intensity_unit": "connections"
+      }
+    },
+    {
+      "id": "N11",
+      "category": "network",
+      "difficulty": "medium",
+      "pilot": true,
+      "title": "Payment hop tail RTT",
+      "inject": {
+        "profile": "payment-hop-tail",
+        "target": "payment",
+        "steps": [
+          "Introduce reproducible response delay through the lane-owned Checkout to Payment proxy."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Disable the proxy latency rule and verify hop timing."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "payment.hop_rtt_tail"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare hop RTT with payment handler latency."
+      },
+      "variants": {
+        "conditions": [
+          "tenant-a",
+          "tenant-b"
+        ],
+        "intensity": [
+          150,
+          300,
+          500
+        ],
+        "intensity_unit": "milliseconds"
+      }
+    },
+    {
+      "id": "N12",
+      "category": "network",
+      "difficulty": "hard",
+      "pilot": true,
+      "title": "Quote hop connection resets",
+      "inject": {
+        "profile": "quote-hop-resets",
+        "target": "quote",
+        "steps": [
+          "Apply a bounded reset rate to a synthetic Shipping to Quote proxy route."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Clear the route reset rule and drain retries."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "quote.hop_resets",
+          "shipping.retry_amplification"
+        ],
+        "slo": "shipping",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Measure resets and associated Shipping retry activity."
+      },
+      "variants": {
+        "conditions": [
+          "route-a",
+          "route-b"
+        ],
+        "intensity": [
+          5,
+          10,
+          20
+        ],
+        "intensity_unit": "percent"
+      }
+    },
+    {
+      "id": "N13",
+      "category": "network",
+      "difficulty": "medium",
+      "pilot": false,
+      "title": "Cart stale lane DNS record",
+      "inject": {
+        "profile": "cart-dns-stale",
+        "target": "cart",
+        "steps": [
+          "Point designated lane-only DNS traffic to the retired fixture endpoint."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the fixture record and wait for client caches to expire."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "cart.dns_retired_target"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare resolved fixture record with connection errors."
+      },
+      "variants": {
+        "conditions": [
+          "replica-a",
+          "replica-b"
+        ],
+        "intensity": [
+          10,
+          20,
+          40
+        ],
+        "intensity_unit": "seconds TTL"
+      }
+    },
+    {
+      "id": "N14",
+      "category": "network",
+      "difficulty": "medium",
+      "pilot": false,
+      "title": "Payment test CA rotation mismatch",
+      "inject": {
+        "profile": "payment-test-ca-rotation",
+        "target": "payment-mock",
+        "steps": [
+          "Activate a newly issued fixture server certificate before the client trust bundle updates."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the healthy fixture certificate or complete the fixture trust rollout."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "payment.tls_handshake_failure"
+        ],
+        "slo": "payment",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Observe handshake failures with normal certificate validation."
+      },
+      "variants": {
+        "conditions": [
+          "replica-a",
+          "replica-b"
+        ],
+        "intensity": [
+          10,
+          20,
+          40
+        ],
+        "intensity_unit": "seconds overlap gap"
+      }
+    },
+    {
+      "id": "N15",
+      "category": "network",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Checkout proxy idle mismatch",
+      "inject": {
+        "profile": "checkout-proxy-idle",
+        "target": "checkout",
+        "steps": [
+          "Lower the lane gRPC proxy idle limit and use the controlled idle reuse sequence."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the original idle limit and replay the idle sequence."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "checkout.first_after_idle_failure"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare first and subsequent requests on reused connections."
+      },
+      "variants": {
+        "conditions": [
+          "route-a",
+          "route-b"
+        ],
+        "intensity": [
+          3,
+          6,
+          9
+        ],
+        "intensity_unit": "seconds"
+      }
+    },
+    {
+      "id": "D16",
+      "category": "dependency",
+      "difficulty": "medium",
+      "pilot": true,
+      "title": "Payment mock tenant rate limit",
+      "inject": {
+        "profile": "payment-mock-rate-limit",
+        "target": "payment-mock",
+        "steps": [
+          "Enable bounded HTTP 429 responses and Retry-After for one synthetic tenant."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the tenant fixture quota and verify payment idempotency."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "payment.mock_rate_limited"
+        ],
+        "slo": "payment",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Observe mock responses and tenant-scoped payment results."
+      },
+      "variants": {
+        "conditions": [
+          "tenant-a",
+          "tenant-b"
+        ],
+        "intensity": [
+          10,
+          20,
+          35
+        ],
+        "intensity_unit": "percent of requests"
+      }
+    },
+    {
+      "id": "D17",
+      "category": "dependency",
+      "difficulty": "hard",
+      "pilot": true,
+      "title": "Carrier mock regional long tail",
+      "inject": {
+        "profile": "carrier-mock-tail",
+        "target": "carrier-mock",
+        "steps": [
+          "Enable a latency distribution for one fixture delivery region."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the region fixture and verify fresh quotes."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "quote.carrier_tail"
+        ],
+        "slo": "shipping",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare carrier span latency with Shipping response times."
+      },
+      "variants": {
+        "conditions": [
+          "region-a",
+          "region-b"
+        ],
+        "intensity": [
+          250,
+          400,
+          650
+        ],
+        "intensity_unit": "milliseconds"
+      }
+    },
+    {
+      "id": "D18",
+      "category": "dependency",
+      "difficulty": "medium",
+      "pilot": false,
+      "title": "Payment mock expired authorization",
+      "inject": {
+        "profile": "payment-mock-expiry",
+        "target": "payment-mock",
+        "steps": [
+          "Select expired fixture authorizations for one synthetic currency."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore healthy authorization fixtures and preserve expiry validation."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "payment.expired_authorization"
+        ],
+        "slo": "payment",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Observe correctly formatted mock responses rejected on expiry."
+      },
+      "variants": {
+        "conditions": [
+          "currency-a",
+          "currency-b"
+        ],
+        "intensity": [
+          5,
+          10,
+          20
+        ],
+        "intensity_unit": "percent of requests"
+      }
+    },
+    {
+      "id": "D19",
+      "category": "dependency",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Kafka routing backend changes",
+      "inject": {
+        "profile": "kafka-backend-flap",
+        "target": "kafka",
+        "steps": [
+          "Alternate a lane routing endpoint during the consumer workload."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore stable fixture routing and wait for the groups to converge."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "kafka.group_rebalance",
+          "accounting.lag_above_target"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Correlate endpoint changes with consumer stability."
+      },
+      "variants": {
+        "conditions": [
+          "partition-a",
+          "partition-b"
+        ],
+        "intensity": [
+          10,
+          20,
+          40
+        ],
+        "intensity_unit": "seconds between changes"
+      }
+    },
+    {
+      "id": "T20",
+      "category": "data",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Accounting query plan regression",
+      "inject": {
+        "profile": "ledger-query-skew",
+        "target": "postgresql",
+        "steps": [
+          "Activate one of the preseeded synthetic skew distributions and run the ledger query mix."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the data fixture and query statistics."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "accounting.slow_query_plan"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare the observed query plan and latency with baseline."
+      },
+      "variants": {
+        "conditions": [
+          "dataset-a",
+          "dataset-b"
+        ],
+        "intensity": [
+          80,
+          90,
+          98
+        ],
+        "intensity_unit": "percent skew"
+      }
+    },
+    {
+      "id": "T21",
+      "category": "data",
+      "difficulty": "medium",
+      "pilot": true,
+      "title": "Accounting row lock contention",
+      "inject": {
+        "profile": "ledger-row-hold",
+        "target": "postgresql",
+        "steps": [
+          "Hold a reversible lock on one synthetic order key while normal fixture orders continue."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Release the fixture transaction and let queued writes commit."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "postgres.accounting_row_lock_wait"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Match blocked writes to the test transaction and verify eventual consistency."
+      },
+      "variants": {
+        "conditions": [
+          "dataset-a",
+          "dataset-b"
+        ],
+        "intensity": [
+          5,
+          10,
+          20
+        ],
+        "intensity_unit": "seconds"
+      }
+    },
+    {
+      "id": "T22",
+      "category": "data",
+      "difficulty": "medium",
+      "pilot": true,
+      "title": "Cart session eviction",
+      "inject": {
+        "profile": "valkey-session-eviction",
+        "target": "valkey",
+        "steps": [
+          "Select the fixture eviction control and fill the bounded synthetic keyspace."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the original policy and reset the synthetic cart fixtures."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "cart.version_key_evicted"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Check observed session version loss and lane eviction counters."
+      },
+      "variants": {
+        "conditions": [
+          "tenant-a",
+          "tenant-b"
+        ],
+        "intensity": [
+          80,
+          90,
+          98
+        ],
+        "intensity_unit": "percent of fixture cache"
+      }
+    },
+    {
+      "id": "T23",
+      "category": "data",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Accounting stalled event processing",
+      "inject": {
+        "profile": "ledger-semantic-event",
+        "target": "accounting",
+        "steps": [
+          "Activate the synthetic event fixture with an unsupported semantic value."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Isolate the fixture record, then restore and verify deterministic replay."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "accounting.event_replay_stall",
+          "kafka.partition_stalled"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Check repeat consumption and partition offset progress."
+      },
+      "variants": {
+        "conditions": [
+          "partition-a",
+          "partition-b"
+        ],
+        "intensity": [
+          1,
+          2,
+          3
+        ],
+        "intensity_unit": "fixture events"
+      }
+    },
+    {
+      "id": "V24",
+      "category": "deployment",
+      "difficulty": "medium",
+      "pilot": true,
+      "title": "Shipping mixed-version schema mismatch",
+      "inject": {
+        "profile": "shipping-mixed-schema",
+        "target": "shipping",
+        "steps": [
+          "Use a smoke-tested fixture image that differs on one legacy regional field."
+        ],
+        "requires_image_smoke": true
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the healthy image and verify both regional request shapes."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "shipping.mixed_schema_error"
+        ],
+        "slo": "shipping",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Correlate fixture version, region and failing response."
+      },
+      "variants": {
+        "conditions": [
+          "region-a",
+          "region-b"
+        ],
+        "intensity": [
+          10,
+          20,
+          30
+        ],
+        "intensity_unit": "percent variant traffic"
+      }
+    },
+    {
+      "id": "V25",
+      "category": "deployment",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Cart cache key regression",
+      "inject": {
+        "profile": "cart-variable-cache-key",
+        "target": "cart",
+        "steps": [
+          "Use a smoke-tested fixture image whose additional cache key dimension appears in the synthetic high-cardinality mix."
+        ],
+        "requires_image_smoke": true
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Return to the baseline image and expire the variant fixture cache."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "cart.cache_key_growth"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare key growth and latency with the same mix at baseline."
+      },
+      "variants": {
+        "conditions": [
+          "tenant-a",
+          "tenant-b"
+        ],
+        "intensity": [
+          1000,
+          2000,
+          4000
+        ],
+        "intensity_unit": "distinct keys"
+      }
+    },
+    {
+      "id": "V26",
+      "category": "deployment",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Accounting offset ordering regression",
+      "inject": {
+        "profile": "ledger-early-offset",
+        "target": "accounting",
+        "steps": [
+          "Use a smoke-tested fixture image with the offset ordering condition in a synthetic rebalance window."
+        ],
+        "requires_image_smoke": true
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore baseline image and replay the synthetic missing records."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "accounting.offset_before_commit"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Independently compare persisted records and committed offsets."
+      },
+      "variants": {
+        "conditions": [
+          "partition-a",
+          "partition-b"
+        ],
+        "intensity": [
+          1,
+          2,
+          3
+        ],
+        "intensity_unit": "fixture rebalances"
+      }
+    },
+    {
+      "id": "V27",
+      "category": "deployment",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Payment retry idempotency regression",
+      "inject": {
+        "profile": "payment-retry-key-change",
+        "target": "payment",
+        "steps": [
+          "Use a smoke-tested fixture image with a changed retry key under a synthetic mock retry condition."
+        ],
+        "requires_image_smoke": true
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore baseline image and reconcile the synthetic payment ledger."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "payment.duplicate_fixture_charge"
+        ],
+        "slo": "payment",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare logical transaction IDs and mock charge counts."
+      },
+      "variants": {
+        "conditions": [
+          "tenant-a",
+          "tenant-b"
+        ],
+        "intensity": [
+          5,
+          10,
+          20
+        ],
+        "intensity_unit": "percent retry traffic"
+      }
+    },
+    {
+      "id": "V28",
+      "category": "deployment",
+      "difficulty": "medium",
+      "pilot": true,
+      "title": "Shipping delivery date boundary regression",
+      "inject": {
+        "profile": "shipping-date-boundary",
+        "target": "shipping",
+        "steps": [
+          "Use a smoke-tested fixture image under synthetic cross-midnight delivery requests."
+        ],
+        "requires_image_smoke": true
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore baseline image and replay the delivery-date boundary cases."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "shipping.incorrect_delivery_date"
+        ],
+        "slo": "shipping",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Compare requested delivery window with the case calendar oracle."
+      },
+      "variants": {
+        "conditions": [
+          "region-a",
+          "region-b"
+        ],
+        "intensity": [
+          10,
+          20,
+          30
+        ],
+        "intensity_unit": "percent boundary traffic"
+      }
+    },
+    {
+      "id": "K29",
+      "category": "cascade",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Catalog cache miss cascade",
+      "inject": {
+        "profile": "catalog-cache-origin",
+        "target": "product-catalog",
+        "steps": [
+          "Use the smoke-tested origin fixture and change the miss rate under bounded catalog traffic."
+        ],
+        "requires_image_smoke": true
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the warm cache and healthy origin settings."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "catalog.origin_rate_limited",
+          "checkout.upstream_timeouts"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Check origin pressure together with downstream Checkout timeouts."
+      },
+      "variants": {
+        "conditions": [
+          "browse-peak",
+          "checkout-peak"
+        ],
+        "intensity": [
+          20,
+          35,
+          50
+        ],
+        "intensity_unit": "percent cache misses"
+      }
+    },
+    {
+      "id": "K30",
+      "category": "cascade",
+      "difficulty": "hard",
+      "pilot": true,
+      "title": "Kafka producer backpressure cascade",
+      "inject": {
+        "profile": "kafka-producer-cap",
+        "target": "kafka",
+        "steps": [
+          "Apply a lower synthetic producer quota with the smoke-tested synchronous publish fixture."
+        ],
+        "requires_image_smoke": true
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore producer quota and drain the Checkout worker backlog."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "kafka.producer_throttled",
+          "checkout.worker_queue"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Follow producer throttle to the Checkout worker queue and client latency."
+      },
+      "variants": {
+        "conditions": [
+          "partition-a",
+          "partition-b"
+        ],
+        "intensity": [
+          20,
+          40,
+          60
+        ],
+        "intensity_unit": "percent of healthy quota"
+      }
+    },
+    {
+      "id": "K31",
+      "category": "cascade",
+      "difficulty": "hard",
+      "pilot": true,
+      "title": "Quote retry cascade",
+      "inject": {
+        "profile": "quote-retry-cascade",
+        "target": "quote",
+        "steps": [
+          "Introduce bounded Quote mock errors while normal lane shipping and checkout traffic continue."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the mock path and wait for Shipping retries and Checkout connections to recover."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "shipping.retry_amplification",
+          "checkout.shipping_pool_wait"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Observe retries and pool saturation across successive hops."
+      },
+      "variants": {
+        "conditions": [
+          "region-a",
+          "region-b"
+        ],
+        "intensity": [
+          10,
+          20,
+          35
+        ],
+        "intensity_unit": "percent of requests"
+      }
+    },
+    {
+      "id": "K32",
+      "category": "cascade",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Fraud consumer replay cascade",
+      "inject": {
+        "profile": "fraud-fixture-replay",
+        "target": "fraud-detection",
+        "steps": [
+          "Use a smoke-tested fixture image and synthesize a schema mix under preconfigured fixture broker I/O."
+        ],
+        "requires_image_smoke": true
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the consumer image, reset fixture replay and verify both consumer groups."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "fraud.event_replay",
+          "kafka.fixture_io_saturation",
+          "accounting.lag_above_target"
+        ],
+        "slo": "ledger",
+        "minimum_episodes": 1,
+        "recovery_seconds": 300,
+        "check": "Observe Fraud replay, broker I/O and Accounting lag together."
+      },
+      "variants": {
+        "conditions": [
+          "partition-a",
+          "partition-b"
+        ],
+        "intensity": [
+          5,
+          10,
+          20
+        ],
+        "intensity_unit": "percent mixed traffic"
+      }
+    },
+    {
+      "id": "I33",
+      "category": "intermittent",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Payment first request after idle",
+      "inject": {
+        "profile": "payment-idle-reconnect",
+        "target": "payment",
+        "steps": [
+          "Activate a smoke-tested fixture replica for idle connection reuse with recovery on reconnect."
+        ],
+        "requires_image_smoke": true
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore the fixture replica and replay successive idle periods."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "payment.first_after_idle_failure"
+        ],
+        "slo": "payment",
+        "minimum_episodes": 2,
+        "recovery_seconds": 300,
+        "check": "Observe separate first-request failures with healthy requests between cycles."
+      },
+      "variants": {
+        "conditions": [
+          "replica-a",
+          "replica-b"
+        ],
+        "intensity": [
+          10,
+          20,
+          40
+        ],
+        "intensity_unit": "seconds idle"
+      }
+    },
+    {
+      "id": "I34",
+      "category": "intermittent",
+      "difficulty": "hard",
+      "pilot": true,
+      "title": "Catalog scheduled compression contention",
+      "inject": {
+        "profile": "catalog-compression-cycle",
+        "target": "product-catalog",
+        "steps": [
+          "Run bounded fixture compression periodically inside the lane catalog workload."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Disable the fixture workload and observe formerly affected peak windows."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "catalog.compression_contention"
+        ],
+        "slo": "checkout",
+        "minimum_episodes": 2,
+        "recovery_seconds": 300,
+        "check": "Match pressure and latency to distinct compression periods."
+      },
+      "variants": {
+        "conditions": [
+          "browse-peak",
+          "checkout-peak"
+        ],
+        "intensity": [
+          10,
+          20,
+          40
+        ],
+        "intensity_unit": "seconds between starts"
+      }
+    },
+    {
+      "id": "I35",
+      "category": "intermittent",
+      "difficulty": "hard",
+      "pilot": true,
+      "title": "Quote aligned cache expiry",
+      "inject": {
+        "profile": "quote-aligned-expiry",
+        "target": "quote",
+        "steps": [
+          "Synchronize expiry for selected synthetic quote keys over repeated cycles."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Restore baseline TTL distribution and monitor multiple expiry periods."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "quote.aligned_expiry_origin_pressure"
+        ],
+        "slo": "shipping",
+        "minimum_episodes": 2,
+        "recovery_seconds": 300,
+        "check": "Observe discrete expiry and origin queueing episodes."
+      },
+      "variants": {
+        "conditions": [
+          "region-a",
+          "region-b"
+        ],
+        "intensity": [
+          10,
+          20,
+          40
+        ],
+        "intensity_unit": "seconds TTL"
+      }
+    },
+    {
+      "id": "I36",
+      "category": "intermittent",
+      "difficulty": "hard",
+      "pilot": false,
+      "title": "Shipping mock clock skew at rotation",
+      "inject": {
+        "profile": "shipping-fixture-clock",
+        "target": "shipping-mock",
+        "steps": [
+          "Apply process-scoped fixture time skew during test-only credential rotation with validation enabled."
+        ],
+        "requires_image_smoke": false
+      },
+      "restore": {
+        "mode": "reset_owned_profile",
+        "steps": [
+          "Remove the fixture time offset and verify rotation over repeated windows."
+        ]
+      },
+      "verifier": {
+        "signals": [
+          "shipping.fixture_token_boundary_failure"
+        ],
+        "slo": "shipping",
+        "minimum_episodes": 2,
+        "recovery_seconds": 300,
+        "check": "Correlate verification failures with distinct fixture rotation windows."
+      },
+      "variants": {
+        "conditions": [
+          "region-a",
+          "region-b"
+        ],
+        "intensity": [
+          5,
+          10,
+          20
+        ],
+        "intensity_unit": "seconds offset"
+      }
+    }
+  ]
+}

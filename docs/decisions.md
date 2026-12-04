@@ -62,25 +62,9 @@
 - 清理前確認沒有活躍 lane、待處理帳務或復原需求。先移除 K656 的 Billing 預算 `SRE Bench K656 (corvo-qa)`，再刪除 `sre-bench-k656-budget-guard` subscription 和 `sre-bench-k656-budget` topic，最後刪除 `sre-bench-k656-ca` 及 `gs://corvo-qa-sre-bench-k656-tfstate` 的所有物件版本和 bucket。同步刪除維運快取中的 K656 CA 私鑰與舊 state 封存檔。GCS soft delete 依 bucket 政策在刪除後另保留 7 天。
 - State 不存密碼或私鑰，保留期間仍適用專案 Viewer 繼承的 bucket 讀取權。結案紀錄只保存必要的費用、測試結果與資源清理時間。
 
-## K656 公開入口
+## K656 Harness 實作取捨
 
-- H303 選用 corvoai.io 的單層 `bench-*` 子網域及既有 Universal SSL。只管理五個新增的 proxied CNAME。H304 確認後以一個 Access IdP 限定公司信箱，24 小時工作階段。Cloudflared 用各應用專屬 audience 再驗證 JWT。
-- 公開入口在獨立 Terraform state 和 `sre-bench-public` namespace。Connector 與代理排到觀測池，DNS 最後發布、最先撤回。Tunnel token 直接進 Kubernetes Secret。公開材料來自經雜湊驗證的兩個公開來源，Prometheus 經唯讀代理，商店管理路徑保持私有。
-- 人工商店操作會進入所在 lane 的真實遙測。驗收結帳與人工使用須和 harness 試跑錯開。
-
-### K656 公開觀測入口
-
-- 公開 SigNoz 採專用的固定 trace 查詢頁，私有 SigNoz 提供管理與 Viewer 邀請。發布前由營運者以保存於 K656 Secret 的隨機管理員密碼驗證組織與 root 帳號，使用者只在私有介面完成邀請。
-- H304 須確認受管理的 Google Workspace 和 MFA，或核准公司信箱驗證碼並確認共用與外部轉寄信箱均不會取得 Access。Cloudflare 的 Tunnel 和 Access 編輯權限涵蓋帳戶，用短效期和工作站出口 IP 限制，每次操作後撤銷並補記時間。
-- 審查現場觀測池 CPU request 3649m／3920m，加上代理和 connector 150m 後預估 3799m（96.9%），餘 121m。發布後補記實測依據及兩個 Pod 的排程狀態。
-- Holdout 開始前移除 SigNoz 與 Prometheus 的 DNS 和 tunnel 路由。兩條 lane 完成清理後再驗收重開。完整回收需先停公開 DNS 和 connector，再銷毀公開入口 Terraform。
-
-### Demo 與正式排程共用 Lane Lease
-
-- 每條 lane 預建具名 `Lease/sre-bench-run-lock`。正式端與 demo worker pin 同一份 harness `lease-v1` helper，兩端以 UID、holder、transition 與條件更新互斥。由原持有者完成還原、健康檢查與清理才釋放。過期保留 holder，維護確認原程序退出與未完成請求收斂後，才能用同一 run 接手還原。
-- 正式排程沿用本機 SQLite、排程鎖及預算。Kubernetes 管理 demo worker，該 worker 只讀正式排程發布的預算判定，並以 5 GiB 獨占 PVC 保存自己的復原紀錄。觀測池增加 50m CPU 和 96Mi 記憶體 request，沿用既有節點。每 lane 的獨立 harness observer 繼續是 evidence ConfigMap 的唯一 writer。
-- 遷移在同一個停排窗口切換兩端。案例瀏覽可先常駐，個別 API 操作頁和完整 SigNoz 依窗口開啟。雙 lane 的 600 秒基線、兩端競爭以及 R06 還原驗證通過後再恢復排程。[切換與復原程序](demo.md#切換到共用-lane-lease)
-
-### P01–P04 觀測憑證
-
-原生 SigNoz Viewer 可向與 Collector 共用的可寫 ClickHouse 帳號送 SQL。P01–P04 使用獨立的私有 HTTPS 查詢入口。應用層只接受 lane、時間窗及查詢篩選參數；資料庫層以獨立密碼、固定唯讀設定和四張表的 SELECT grants 保護判分資料。入口使用既有觀測池與 ClickHouse，沒有新增 node pool、LoadBalancer 或公開 DNS。每個請求的時間窗和同時查詢數都有上限，以維持觀測寫入和 lane 基線的可比較性。部署及輪替見 [觀測維護](observability.md#p01p04-產品唯讀查詢)。
+- 首批 16 種試跑候選為 C01、C04、R06、R10、N11、N12、D16、D17、T21、T22、V24、V28、K30、K31、I34、I35。每類兩種，兼顧同步結帳、非同步入帳、版本相容性與可在診斷時限內重現的週期故障。
+- 公開目錄定義可測機制、允許的控制項與參數範圍。正式案例選中的組合、種子和評分資料須留在私人 holdout，測試代理只接收不透明案號及診斷證據。
+- 注入器以 CAS 更新 lane 已存在且有擁有標籤的 ConfigMap。它提交宣告式 profile，lane 控制器負責消化 profile 和補償實際變更。獨立 verifier 根據服務探針與觀測窗口驗證機制及業務後果。間歇性故障須看到至少兩次發作，中間含一個已測且達標的窗口。
+- 本地測試使用記憶體儲存及獨立合成觀測窗口，覆蓋目錄各列的介面、作用域、注入冪等及回復條件。真實驗收須有 profile 消費端、實際負載、觀測發布端及映像來源。

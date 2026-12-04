@@ -1,5 +1,7 @@
-.orch/
 __pycache__/
+.venv/
+.orch/
+*.pyc
 .terraform/
 .terraform.tfstate.lock.info
 *.tfstate
