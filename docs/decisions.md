@@ -71,3 +71,4 @@
 - Gateway 以 input 等價 token、output token 及美金百萬分位記帳，開跑前預留 API 費用與 GCP 後續費用。雲端估值過期或上游用量無法確認會停發。Anthropic token 計數屬估值，因此預留安全餘量，回執超過預留會停止發放。
 - 正式 rubric 的證據條件由評分端與同 lane、同時窗且 agent 曾取得的快照列比對。盲審抽樣按產品、軌別和類別分層，匯出移除產品欄位。
 - R06 的 lane executor 直接調整 Catalog CPU limit，保存原值並用 UID 與 resourceVersion 驗證變更。`browse-peak` 可提高瀏覽流量，`checkout-peak` 平均每秒六次 Checkout，將同批的三次請求平滑安排在同一個半秒內。第一輪真實試跑已觀察到 CPU 限流並完成還原，Checkout 維持在 SLO 內。
+- R06 的兩條 lane 都保留 Catalog 的 50m CPU request。150m 的 Checkout 重跑已確認內核限流，當輪 Checkout 仍達標。補驗提供 60m CPU cap 與既有的 40 requests/s 瀏覽尖峰，沿用同一個 Checkout SLO、基線和恢復要求。Executor 會拒絕低於或等於 lane request 的 cap。
