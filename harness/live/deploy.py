@@ -1,0 +1,149 @@
+"""Install owned, namespaced K656 lifecycle and observation components."""
+import argparse
+from hashlib import sha256
+import ipaddress
+import json
+from pathlib import Path
+import subprocess
+
+from harness.lanes import LIFECYCLE_REQUEST, LIFECYCLE_STATUS
+from injector.control import CONTROL, OBSERVATIONS, KubeConfigMaps, Lane
+
+from . import controller
+
+SOURCE = Path(__file__).parent
+MANAGER = "sre-bench-harness"
+LEDGER = "sre-bench-ledger-evidence"
+CODE = "sre-bench-harness-runtime"
+IMAGE = "docker.io/library/python:3.13.9-alpine@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1"
+DATA = {
+    CONTROL: {"profile.json": "null"}, OBSERVATIONS: {"windows.json": "[]"},
+    LIFECYCLE_REQUEST: {"request.json": "null"}, LIFECYCLE_STATUS: {"status.json": "null"},
+    LEDGER: {"evidence.json": "{}"},
+}
+
+
+def labels(lane):
+    return {"sre-bench": "true", "sre-bench-card": "k656", "sre-bench-lane": lane.name,
+            "app.kubernetes.io/managed-by": MANAGER}
+
+
+def manifest(lane, api_networks):
+    def obj(version, kind, name, **body):
+        return {"apiVersion": version, "kind": kind, "metadata": {
+            "name": name, "namespace": lane.namespace, "labels": labels(lane),
+        }, **body}
+
+    code = {name: (SOURCE / name).read_text() for name in ("api.py", "controller.py", "probe.py")}
+    digest = sha256(json.dumps(code, sort_keys=True).encode()).hexdigest()
+    output = [obj("v1", "ConfigMap", CODE, data=code)]
+    for name, script, reads, writes, deployments in (
+        ("sre-bench-lifecycle", "controller.py", [CONTROL, LIFECYCLE_REQUEST],
+         [LIFECYCLE_STATUS], list(controller.WORKLOADS)),
+        ("sre-bench-publisher", "probe.py", [LIFECYCLE_STATUS, LEDGER], [OBSERVATIONS], []),
+    ):
+        selector = {"app": name}
+        output.extend([
+            obj("v1", "ServiceAccount", name),
+            obj("rbac.authorization.k8s.io/v1", "Role", name, rules=[
+                {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get"], "resourceNames": reads},
+                {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "update"],
+                 "resourceNames": writes},
+            ] + ([{"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get"],
+                   "resourceNames": deployments}] if deployments else [])),
+            obj("rbac.authorization.k8s.io/v1", "RoleBinding", name, subjects=[
+                {"kind": "ServiceAccount", "name": name, "namespace": lane.namespace},
+            ], roleRef={"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name}),
+            obj("apps/v1", "Deployment", name, spec={
+                "replicas": 1, "strategy": {"type": "Recreate"}, "selector": {"matchLabels": selector},
+                "template": {
+                    "metadata": {"labels": labels(lane) | selector,
+                                 "annotations": {"sre-bench-runtime-sha256": digest}},
+                    "spec": {
+                        "serviceAccountName": name, "enableServiceLinks": False,
+                        "securityContext": {"runAsNonRoot": True, "runAsUser": 65534,
+                                            "seccompProfile": {"type": "RuntimeDefault"}},
+                        "containers": [{
+                            "name": name, "image": IMAGE, "command": ["python", "-Bu", f"/app/{script}"],
+                            "env": [{"name": "LANE", "value": lane.name}],
+                            "securityContext": {"readOnlyRootFilesystem": True, "allowPrivilegeEscalation": False,
+                                                "capabilities": {"drop": ["ALL"]}},
+                            "volumeMounts": [{"name": "code", "mountPath": "/app", "readOnly": True}],
+                            "resources": {"requests": {"cpu": "20m", "memory": "32Mi"},
+                                          "limits": {"cpu": "250m", "memory": "128Mi"}},
+                        }],
+                        "volumes": [{"name": "code", "configMap": {"name": CODE}}],
+                    },
+                },
+            }),
+        ])
+    output.append(obj("networking.k8s.io/v1", "NetworkPolicy", "sre-bench-harness-api", spec={
+        "podSelector": {"matchExpressions": [{"key": "app", "operator": "In",
+                                                "values": ["sre-bench-lifecycle", "sre-bench-publisher"]}]},
+        "policyTypes": ["Egress"],
+        "egress": [{"to": [{"ipBlock": {"cidr": str(network)}} for network in api_networks],
+                    "ports": [{"protocol": "TCP", "port": 443}]}],
+    }))
+    return output
+
+
+def command(client, lane, args, obj=None):
+    result = subprocess.run([*client.command, "--namespace", lane.namespace, *args],
+                            input=json.dumps(obj) if obj is not None else None,
+                            capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise RuntimeError("K656 deployment command failed for " + " ".join(args[:3]) + ": " + result.stderr.strip())
+    return result.stdout
+
+
+def install(client, lane, api_networks):
+    selector = "jsonpath={.metadata.labels.sre-bench}{'|'}{.metadata.labels.sre-bench-card}{'|'}{.metadata.labels.sre-bench-lane}"
+    selector = selector.replace("'", '"')
+    namespace = command(client, lane, ["get", "namespace", lane.namespace, "-o", selector])
+    if namespace != f"true|k656|{lane.name}":
+        raise PermissionError("Namespace does not belong to the K656 lane")
+    resources = manifest(lane, api_networks)
+    for name, data in DATA.items():
+        previous = command(client, lane, ["get", "configmap", name, "--ignore-not-found", "-o",
+            selector + '{"|"}{.metadata.labels.sre-bench\\.corvo\\.dev/lane}'])
+        if not previous:
+            command(client, lane, ["create", "-f", "-", "-o", "name"], {
+                "apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": name, "namespace": lane.namespace, "labels": labels(lane)}, "data": data,
+            })
+        else:
+            owned, card, current, legacy = previous.split("|")
+            if (owned, card) != ("true", "k656") or (current or legacy) != lane.name:
+                raise PermissionError("Refusing to adopt a ConfigMap from another owner")
+            command(client, lane, ["label", "configmap", name, *[f"{k}={v}" for k, v in labels(lane).items()],
+                                   "--overwrite"])
+    for item in resources:
+        previous = command(client, lane, ["get", item["kind"], item["metadata"]["name"], "--ignore-not-found",
+                                           "-o", selector + '{"|"}{.metadata.labels.app\\.kubernetes\\.io/managed-by}'])
+        if previous and previous != f"true|k656|{lane.name}|{MANAGER}":
+            raise PermissionError("Refusing to replace a resource from another owner")
+    print(command(client, lane, ["apply", "-f", "-", "-o", "name"],
+                  {"apiVersion": "v1", "kind": "List", "items": resources}), end="")
+
+
+def ip_network(value):
+    address = ipaddress.IPv4Address(value)
+    if not address.is_private:
+        raise argparse.ArgumentTypeError("A private IPv4 API address is required")
+    return ipaddress.IPv4Network(f"{address}/32")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kubeconfig", type=Path, required=True)
+    parser.add_argument("--context", required=True)
+    parser.add_argument("--api-address", type=ip_network, action="append", required=True)
+    parser.add_argument("lanes", nargs="+", type=Lane)
+    args = parser.parse_args()
+    client = KubeConfigMaps(args.kubeconfig, args.context, writable=True)
+    for lane in args.lanes:
+        install(client, lane, args.api_address)
+
+
+if __name__ == "__main__":
+    main()
