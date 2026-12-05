@@ -3,6 +3,13 @@
 const element = (id) => document.getElementById(id);
 const datasets = { public: "公開機制", formal: "Holdout", replacement: "替補" };
 const tools = { opensre: "OpenSRE", "nuphos-claude": "Nuphos", "signoz-agent": "SigNoz Agent", holmesgpt: "HolmesGPT" };
+const phases = {
+    idle: "可用", busy: "benchmark 使用中", preflight: "前置檢查", preparing: "準備工作負載",
+    warmup: "健康暖機", baseline: "驗證 600 秒基線", qualifying: "等待故障訊號", active: "注入已生效",
+    restore_requested: "已要求還原", restoring: "還原故障設定", recovering: "驗證恢復健康",
+    cleaning: "清理測試資源", healthy: "健康，已清理", failed: "演練中止，已清理",
+    recovery_required: "待重試還原，lane 保留",
+};
 
 function node(tag, text, className) {
     const value = document.createElement(tag);
@@ -40,6 +47,52 @@ async function consolePage(config) {
     }
     let cases = [];
     let selected;
+    let run;
+    let submitting = false;
+    let statusSequence = 0;
+    function buttons() {
+        element("inject").disabled = submitting || !run?.supported.includes(selected?.id);
+        element("restore").disabled = submitting || !run?.run_id || run.supported.length > 0
+            || ["restore_requested", "restoring", "recovering", "cleaning"].includes(run.phase);
+    }
+    function showRun(value) {
+        run = value;
+        element("action-state").textContent = value ? phases[value.phase] || value.phase : "等待 harness worker";
+        element("run-detail").textContent = value?.run_id ? `${value.case_id} · ${value.run_id}` : "";
+        buttons();
+    }
+    async function updateRun() {
+        const lane = element("run-lane").value;
+        const sequence = ++statusSequence;
+        try {
+            const value = await request(`/api/run/state?lane=${lane}`);
+            if (statusSequence === sequence) showRun(value);
+        } catch (error) {
+            if (statusSequence === sequence) {
+                showRun(null);
+                element("run-detail").textContent = error.message;
+            }
+        }
+    }
+    async function command(action) {
+        const lane = element("run-lane").value;
+        const args = action === "inject" ? {case_id: selected?.id} : {run_id: run?.run_id};
+        const sequence = ++statusSequence;
+        submitting = true;
+        buttons();
+        try {
+            const value = await request(`/api/run/${action}`, {
+                method: "POST", headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({lane, ...args}),
+            });
+            if (statusSequence === sequence) showRun(value);
+        } catch (error) {
+            if (statusSequence === sequence) element("run-detail").textContent = error.message;
+        } finally {
+            submitting = false;
+            buttons();
+        }
+    }
     function select(item) {
         selected = item;
         const detail = element("case-detail");
@@ -50,6 +103,7 @@ async function consolePage(config) {
         }
         detail.append(facts);
         render();
+        buttons();
     }
     function render() {
         const query = element("search").value.trim().toLowerCase();
@@ -104,11 +158,24 @@ async function consolePage(config) {
     }
     element("search").addEventListener("input", render);
     element("dataset").addEventListener("change", render);
-    element("run-lane").addEventListener("change", updateSlo);
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) updateSlo();
+    element("run-lane").addEventListener("change", () => {
+        showRun(null);
+        updateRun();
+        updateSlo();
     });
+    element("inject").addEventListener("click", () => command("inject"));
+    element("restore").addEventListener("click", () => command("restore"));
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+            updateSlo();
+            if (!submitting) updateRun();
+        }
+    });
+    updateRun();
     updateSlo();
+    setInterval(() => {
+        if (!document.hidden && !submitting) updateRun();
+    }, 5000);
     setInterval(() => {
         if (!document.hidden) updateSlo();
     }, 15000);

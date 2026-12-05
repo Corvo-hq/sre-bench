@@ -85,8 +85,6 @@ server {
     # The native UI uses its existing SigNoz accounts and sessions.
     client_max_body_size 2m;
     proxy_read_timeout 30s;
-    proxy_set_header Cookie "";
-    proxy_set_header Cf-Access-Jwt-Assertion "";
     add_header Cache-Control "no-store" always;
     add_header X-Content-Type-Options "nosniff" always;
 

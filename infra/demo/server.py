@@ -9,9 +9,11 @@ import os
 from pathlib import Path
 import re
 import subprocess
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Thread
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from bridge import Bridge, worker_listener
 
 
 ROOT = Path(__file__).parent
@@ -24,6 +26,8 @@ ISSUER = os.environ["ACCESS_ISSUER"]
 AUDIENCES = json.loads(os.environ["ACCESS_AUDIENCES"])
 CATALOGUE = Path(os.environ.get("DEMO_CATALOGUE", "/catalogue/cases.json"))
 CALLS = BoundedSemaphore(2)
+BRIDGE = Bridge()
+COMMANDS = BoundedSemaphore(4)
 MAX_OUTPUT = 128 * 1024
 
 
@@ -142,22 +146,39 @@ class Handler(BaseHTTPRequestHandler):
             raise PermissionError from error
         return service, email
 
+    def coordinator(self, action, actor, lane, **arguments):
+        if not COMMANDS.acquire(blocking=False):
+            self.reply(429, {"error": "演練控制台忙碌"})
+            return
+        try:
+            status, body = BRIDGE.request({"action": action, "actor": actor, "lane": lane, **arguments})
+        finally:
+            COMMANDS.release()
+        self.reply(status, body)
+
     def do_GET(self):
         if self.path == "/ready":
             self.reply(200, {"ready": True})
             return
         try:
-            service, _ = self.identity()
+            service, actor = self.identity()
         except PermissionError:
             self.reply(403, {"error": "需要 Cloudflare Access"})
             return
         if self.path == "/api/config":
             self.reply(200, {
                 "service": service, "operation": SERVICES.get(service), "links": ORIGINS,
-                "products": PRODUCTS, "actionsEnabled": False,
+                "products": PRODUCTS,
             })
             return
         parsed = urlsplit(self.path)
+        if parsed.path == "/api/run/state" and service == "demo":
+            lanes = parse_qs(parsed.query).get("lane", [])
+            if len(lanes) != 1 or lanes[0] not in LANES:
+                self.reply(400, {"error": "請選擇 lane"})
+                return
+            self.coordinator("state", actor, lanes[0])
+            return
         if parsed.path == "/api/slo" and service == "demo":
             lanes = parse_qs(parsed.query).get("lane", [])
             if len(lanes) != 1 or lanes[0] not in LANES:
@@ -203,6 +224,22 @@ class Handler(BaseHTTPRequestHandler):
         except PermissionError:
             self.reply(403, {"error": "需要同站的 Access 工作階段"})
             return
+        if service == "demo" and self.path in {"/api/run/inject", "/api/run/restore"}:
+            action = self.path.rsplit("/", 1)[-1]
+            argument = "case_id" if action == "inject" else "run_id"
+            pattern = r"[A-Za-z0-9_-]{1,80}" if action == "inject" else r"[a-f0-9]{32}"
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if self.headers.get_content_type() != "application/json" or not 0 < length <= 1024:
+                    raise ValueError
+                body = json.loads(self.rfile.read(length))
+                if set(body) != {"lane", argument} or body["lane"] not in LANES or not re.fullmatch(pattern, body[argument]):
+                    raise ValueError
+            except (ValueError, TypeError, OSError):
+                self.reply(400, {"error": "演練操作參數錯誤"})
+                return
+            self.coordinator(action, actor, body.pop("lane"), **body)
+            return
         if self.path != "/api/operate" or service not in SERVICES:
             self.reply(404, {"error": "找不到此操作"})
             return
@@ -240,4 +277,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    Thread(target=worker_listener, args=(BRIDGE,), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()

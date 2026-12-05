@@ -112,6 +112,7 @@ resource "kubernetes_deployment_v1" "demo" {
           security_context {
             allow_privilege_escalation = false
             read_only_root_filesystem  = true
+            run_as_non_root            = true
             capabilities {
               drop = ["ALL"]
             }
@@ -147,11 +148,23 @@ resource "kubernetes_deployment_v1" "demo" {
             mount_path = "/catalogue"
             read_only  = true
           }
+          volume_mount {
+            name       = "bridge"
+            mount_path = "/bridge"
+            read_only  = true
+          }
         }
         volume {
           name = "cases"
           secret {
             secret_name = "demo-catalogue"
+            optional    = true
+          }
+        }
+        volume {
+          name = "bridge"
+          secret {
+            secret_name = "demo-bridge"
             optional    = true
           }
         }
