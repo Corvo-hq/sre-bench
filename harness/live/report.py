@@ -84,6 +84,7 @@ def repeat_summary(results, mechanisms):
     for fault in mechanisms:
         closed = set()
         baselines = set()
+        injected = set()
         confirmed = set()
         for _, _, stages in results.get(fault, []):
             repeat = stages["pilot_lease_acquired"].get("repeat")
@@ -91,11 +92,14 @@ def repeat_summary(results, mechanisms):
                 continue
             if "baseline" in stages:
                 baselines.add(repeat)
+            if "inject" in stages:
+                injected.add(repeat)
             if "pilot_lease_released" in stages and "cleanup" in stages:
                 closed.add(repeat)
             if passed(stages):
                 confirmed.add(repeat)
-        yield f"- {fault} 已清理 {len(closed)}/3 輪，基線通過 {len(baselines)} 輪，完整通過 {len(confirmed)} 輪。"
+        yield (f"- {fault} 已清理 {len(closed)}/3 個編號輪次，基線通過 {len(baselines)} 輪，"
+               f"實際注入 {len(injected)} 輪，完整通過 {len(confirmed)} 輪。")
 
 
 def markdown(events, cloud_budget=None):
@@ -140,9 +144,16 @@ def markdown(events, cloud_budget=None):
             continue
         if fault not in results:
             yield f"| {fault} | — | 未執行 | — | — | — | — | — | — |"
+        attempts_by_round = defaultdict(int)
         for run, lane, stages in results.get(fault, []):
             repeat = stages["pilot_lease_acquired"].get("repeat")
-            cells = [fault, lane, f"重跑 {repeat} · `{run}`" if repeat else f"`{run}`"]
+            label = f"`{run}`"
+            if repeat:
+                attempts_by_round[repeat] += 1
+                attempt = attempts_by_round[repeat]
+                round_label = f"重跑 {repeat} · 補跑 {attempt - 1}" if attempt > 1 else f"重跑 {repeat}"
+                label = f"{round_label} · {label}"
+            cells = [fault, lane, label]
             for name in ("baseline", "inject", "qualified", "restore", "recovery", "cleanup"):
                 if stage := stages.get(name):
                     stamp = stage.get("started", stage["stamp"]) if name == "inject" else stage["stamp"]
