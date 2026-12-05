@@ -21,7 +21,7 @@ from . import cart_cache, shipping_legacy
 from .api import OBSERVER_EVIDENCE
 from .deploy import command, wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
-from .evidence import CheckoutLog, ledger, merge_samples, samples
+from .evidence import CheckoutLog, catalog_cpu_samples, ledger, merge_samples, samples
 from .kafka_quota import KafkaQuotaFault
 from .observer import query as observe, require_pg_hba_ready
 from .postgres_lock import PostgresLockFault, require_fixture
@@ -73,6 +73,8 @@ def fault_orders(reported, observed, run, started, recovered):
 
 def pilot(args):
     lane = args.lane
+    if args.catalog_cpu_observer and (args.fault != "R06" or not args.observer):
+        raise ValueError("The Catalog CPU observer image is only used for an observed R06 pilot")
     catalog = load_catalog()
     mechanism = catalog[args.fault]
     variants = mechanism["variants"]
@@ -104,7 +106,7 @@ def pilot(args):
         raise RuntimeError("The fixture proxy must be connected before the baseline")
     if route:
         proxy_image(controls, lane, route)
-    workloads = VARIANT_WORKLOADS.get(args.fault, ())
+    workloads = ("product-catalog",) if args.catalog_cpu_observer else VARIANT_WORKLOADS.get(args.fault, ())
 
     def variant_images():
         staged = {workload: state(controls, lane, workload)[1] for workload in workloads}
@@ -113,7 +115,8 @@ def pilot(args):
         return staged
 
     images = variant_images()
-    if any(not matches(image, workload) for workload, image in images.items()):
+    if any(not matches(image, "catalog-cpu-observer" if args.catalog_cpu_observer else workload)
+           for workload, image in images.items()):
         raise RuntimeError("Stage all required built variant images before the baseline")
     run = uuid4().hex
     verifier = Verifier(KubeConfigMaps(args.kubeconfig, args.context), generation=run)
@@ -213,6 +216,14 @@ def pilot(args):
             if facts.get("dns_tls") is not True or facts.get("events") is not True or facts.get("namespace") != lane.namespace:
                 raise RuntimeError("Lane observer did not verify its private Gateway and event access")
             fresh_checks = [*fresh_checks, "dns_tls"]
+        if args.catalog_cpu_observer:
+            def cpu_smoke():
+                logs = command(controls, lane, ["logs", "deploy/product-catalog", "-c", "product-catalog",
+                                                "--since=15s"])
+                return any(catalog_cpu_samples(logs.splitlines()))
+
+            until(cpu_smoke, 20, "Product Catalog did not report readable container CPU counters")
+            fresh_checks.append("catalog_cpu_counters")
         record("reset", checks=sorted(set(reset["checks"]) | set(fresh_checks) | {"pg_hba"}), traffic=traffic)
         stage = "warmup"
         started = time.time()
@@ -349,6 +360,7 @@ def main():
     parser.add_argument("condition")
     parser.add_argument("intensity", type=int)
     parser.add_argument("--step-traffic", action="store_true", help="Run R06 browse peak at 40 requests per second")
+    parser.add_argument("--catalog-cpu-observer", action="store_true", help="Use the staged R06 Catalog CPU observer image")
     parser.add_argument("--repeat", type=int, choices=(1, 2, 3), help="Round number of the pilot")
     parser.add_argument("--campaign", choices=("post-maintenance",), help="Group rounds in the pilot report")
     parser.add_argument("--observer", action="store_true", help="Verify private HTTPS and reconcile through the lane observer")
