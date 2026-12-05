@@ -40,7 +40,7 @@
     "input": {"productIds": ["OLJCESPC7Z"]}, "fixed": {"userId": "sre-bench-demo-readonly"}
   },
   "shipping": {
-    "title": "Shipping", "port": 8080, "method": "oteldemo.ShippingService/GetQuote",
-    "input": {"address": {"city": "Taipei", "country": "Taiwan", "zipCode": "100"}, "items": [{"productId": "OLJCESPC7Z", "quantity": 1}]}
+    "title": "Shipping", "port": 8080, "path": "/get-quote", "http": "POST",
+    "input": {"address": {"streetAddress": "100 K656 Pilot Way", "city": "Mountain View", "state": "CA", "country": "US", "zipCode": "94043"}, "items": [{"productId": "OLJCESPC7Z", "quantity": 1}]}
   }
 }

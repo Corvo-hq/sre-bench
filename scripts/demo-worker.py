@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Join the K656 harness coordinator from the same host as its queue and journal."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 import fcntl
 import json
 from pathlib import Path
@@ -22,7 +22,11 @@ BRIDGE = "http://127.0.0.1:18091"
 HTTP = build_opener(ProxyHandler({}))
 CASE = "R06"
 WORKLOAD = "product-catalog"
-FAILURES = (OSError, RuntimeError, ValueError, KeyError, sqlite3.Error, subprocess.SubprocessError)
+CONDITION = "browse-peak"
+LIFECYCLE_TRAFFIC = "browse-step"
+FAULT_TRAFFIC = "step"
+CPU_INTENSITY = 60
+FAULT_PHASE = "early"
 
 
 def relay(path, body, key):
@@ -77,14 +81,17 @@ class Coordinator:
     def status(self, lane, actor):
         from injector.control import Lane
 
-        with self.journal.transaction() as db:
+        # A polling browser must never acquire the production file locks or a SQLite write lock.
+        with closing(sqlite3.connect(self.journal.path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN")
             lease = db.execute("SELECT run_id FROM leases WHERE lane=?", (lane,)).fetchone()
             if lease:
                 run = lease["run_id"]
                 claim = db.execute(
                     "SELECT payload FROM events WHERE run_id=? AND kind='demo_lease_acquired'", (run,)
                 ).fetchone()
-                if not claim or json.loads(claim["payload"])["actor"] != actor:
+                if not claim:
                     return {"phase": "busy", "supported": []}
                 current = db.execute("SELECT state FROM runs WHERE id=?", (run,)).fetchone()
                 return {"phase": current["state"], "run_id": run, "case_id": CASE, "supported": []}
@@ -93,11 +100,7 @@ class Coordinator:
                    AND json_extract(payload,'$.lane')=? AND json_extract(payload,'$.actor')=?
                    ORDER BY seq DESC LIMIT 1""", (lane, actor)
             ).fetchone()
-        try:
-            with self.locks(lane):
-                if self.control.read(Lane(lane))[1] is not None:
-                    return {"phase": "busy", "supported": []}
-        except Busy:
+        if self.control.read(Lane(lane))[1] is not None:
             return {"phase": "busy", "supported": []}
         if previous:
             prior = json.loads(previous["payload"])
@@ -138,7 +141,8 @@ class Coordinator:
                 db.execute("INSERT INTO runs VALUES(?,?,?)", (run, "preflight", lane))
                 db.execute("INSERT INTO leases VALUES(?,?,?)", (lane, run, time.time() + 3600))
                 self.journal.record(db, run, "demo_lease_acquired", lane=lane, actor=actor, case_id=CASE, image=self.image,
-                                    condition="browse-peak", intensity=60, traffic="steady", phase="early")
+                                    condition=CONDITION, intensity=CPU_INTENSITY, traffic=FAULT_TRAFFIC,
+                                    lifecycle_traffic=LIFECYCLE_TRAFFIC, phase=FAULT_PHASE)
             self.start_job(lock, lane, run, actor)
         except BaseException:
             lock.close()
@@ -149,7 +153,7 @@ class Coordinator:
         from injector.control import Lane
 
         restore = Event()
-        thread = Thread(target=self.exercise, args=(lock, Lane(lane), run, actor, restore, recover), daemon=True)
+        thread = Thread(target=self.exercise, args=(lock, Lane(lane), run, actor, restore, recover))
         self.jobs[lane] = (run, restore, thread)
         thread.start()
 
@@ -164,17 +168,20 @@ class Coordinator:
         if job and job[0] == run and job[2].is_alive():
             job[1].set()
         else:
-            self.resume(lane, run, actor)
+            self.resume(lane, run)
         return {"phase": "restore_requested", "run_id": run, "case_id": CASE, "supported": []}
 
-    def resume(self, lane, run, actor):
+    def resume(self, lane, run):
         lock = self.locks(lane)
         try:
             with self.journal.transaction() as db:
-                lease = db.execute("SELECT run_id FROM leases WHERE lane=?", (lane,)).fetchone()
-                if not lease or lease["run_id"] != run:
+                claim = db.execute(
+                    """SELECT events.payload FROM leases JOIN events USING (run_id)
+                       WHERE leases.lane=? AND run_id=? AND events.kind='demo_lease_acquired'""", (lane, run)
+                ).fetchone()
+                if not claim:
                     raise Busy
-            self.start_job(lock, lane, run, actor, recover=True)
+            self.start_job(lock, lane, run, json.loads(claim["payload"])["actor"], recover=True)
         except BaseException:
             lock.close()
             raise
@@ -182,40 +189,69 @@ class Coordinator:
     def recover_after_restart(self):
         with self.journal.transaction() as db:
             jobs = db.execute(
-                """SELECT leases.lane, leases.run_id, events.payload FROM leases JOIN events USING (run_id)
+                """SELECT leases.lane, leases.run_id FROM leases JOIN events USING (run_id)
                    WHERE events.kind='demo_lease_acquired'"""
             ).fetchall()
         for job in jobs:
             try:
-                self.resume(job["lane"], job["run_id"], json.loads(job["payload"])["actor"])
+                self.resume(job["lane"], job["run_id"])
             except Busy:
                 continue
 
     def exercise(self, lock, lane, run, actor, restore, recover):
         from harness.live.evidence import CheckoutLog
+
+        verifier = None
+        log = None
+        stop_evidence = Event()
+        sampler = Thread(target=self.sample_evidence, args=(lane, stop_evidence))
+        with lock:
+            state = "failed"
+            try:
+                sampler.start()
+                if not recover:
+                    verifier = self.verifier(run)
+                    log = CheckoutLog(self.control, lane, self.journal.path.parent)
+                    if self.inject(lane, run, restore, verifier, log):
+                        state = "healthy"
+            except Exception as error:
+                try:
+                    self.journal.append(run, "demo_run_failed", reason=type(error).__name__)
+                except Exception as journal_error:
+                    print(f"Demo failure journal unavailable: {type(journal_error).__name__}", flush=True)
+            finally:
+                try:
+                    try:
+                        self.clean(lane, run, verifier, log)
+                    finally:
+                        stop_evidence.set()
+                        if sampler.ident is not None:
+                            sampler.join()
+                    self.release(lane, run, actor, state)
+                except Exception as error:
+                    self.journal.append(run, "demo_cleanup_failed", reason=type(error).__name__)
+                    self.phase(run, "recovery_required")
+                finally:
+                    if log:
+                        log.close()
+
+    def sample_evidence(self, lane, stop):
+        from harness.live.evidence import Evidence, INTERVAL
+
+        bridge = Evidence(self.control, lane, observer=True)
+        while not stop.is_set():
+            started = time.monotonic()
+            try:
+                bridge.publish()
+            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+                print(f"Demo observer evidence unavailable for {lane.name}: {type(error).__name__}", flush=True)
+            stop.wait(max(0, INTERVAL - (time.monotonic() - started)))
+
+    def verifier(self, run):
         from injector.control import KubeConfigMaps
         from injector.verifier import Verifier
 
-        verifier = Verifier(KubeConfigMaps(self.kubeconfig, CONTEXT), generation=run)
-        log = None
-        with lock:
-            state = "failed" if recover else "healthy"
-            try:
-                if not recover:
-                    log = CheckoutLog(self.control, lane, self.journal.path.parent)
-                    self.inject(lane, run, restore, verifier, log)
-            except FAILURES as error:
-                state = "failed"
-                self.journal.append(run, "demo_run_failed", reason=type(error).__name__)
-            try:
-                self.clean(lane, run, verifier, log)
-                self.release(lane, run, actor, state)
-            except FAILURES as error:
-                self.journal.append(run, "demo_cleanup_failed", reason=type(error).__name__)
-                self.phase(run, "recovery_required")
-            finally:
-                if log:
-                    log.close()
+        return Verifier(KubeConfigMaps(self.kubeconfig, CONTEXT), generation=run)
 
     def wait_healthy(self, lane, topic, verifier, log, since, seconds, timeout, *, image, cancel=None):
         from harness.live import pilot, reset, variant_rollout
@@ -278,7 +314,7 @@ class Coordinator:
         topic, _, _ = reset.prepare(self.control, lane, run, self.journal.path.parent / "k656-workspaces", remember)
         self.journal.append(run, "demo_reset_intent")
         generation = self.lifecycle.request(lane, "reset", f"{run}:reset", time.time() + 80,
-                                            traffic="browse-peak", generation=run)
+                                            traffic=LIFECYCLE_TRAFFIC, generation=run)
         if generation["generation"] != run:
             raise RuntimeError("Lifecycle activated a different generation")
 
@@ -302,8 +338,8 @@ class Coordinator:
             raise RuntimeError("Pre-injection identity changed or cancelled")
         begun = time.time()
         self.journal.append(run, "demo_inject_intent", started=begun)
-        self.injector.inject(lane, run, CASE, "browse-peak", 60, ImageAttestation(self.image, True, True),
-                             traffic="steady", phase="early")
+        self.injector.inject(lane, run, CASE, CONDITION, CPU_INTENSITY, ImageAttestation(self.image, True, True),
+                             traffic=FAULT_TRAFFIC, phase=FAULT_PHASE)
         self.phase(run, "qualifying")
         require_pg_hba_ready(self.control, lane)
         deadline = time.monotonic() + 270
@@ -314,27 +350,30 @@ class Coordinator:
                 self.journal.append(run, "demo_qualified", breach_start=confirmed)
                 self.phase(run, "active")
                 restore.wait(180)
-                return
+                return True
             restore.wait(5)
         if not restore.is_set():
             raise TimeoutError("Did not observe the mechanism signal and SLO breach")
+        return False
 
     def clean(self, lane, run, verifier, log):
         from harness.live import pilot, reset, variant_rollout
         from harness.live.deploy import wait_ready
         from harness.live.evidence import ledger, merge_samples, samples
 
-        # The journal records intent before every operation with a compensating action.
-        events = {row["kind"]: row["payload"] for row in self.journal.events(run)}
-        if "demo_variant_intent" not in events:
-            return
-        self.phase(run, "restoring")
         owned = self.control.read(lane)[1]
         if owned and owned["run_id"] != run:
             raise Busy
         if owned:
             self.injector.restore(lane, run)
+        # The journal records intent before every operation with a compensating action.
+        events = {row["kind"]: row["payload"] for row in self.journal.events(run)}
+        if "demo_variant_intent" not in events:
+            return
+        self.phase(run, "restoring")
         if "demo_inject_intent" in events and "demo_recovery_verified" not in events:
+            if verifier is None:
+                verifier = self.verifier(run)
             pilot.until(lambda: variant_rollout.profile_cleared(self.control, lane, WORKLOAD, "/sre-bench", variant_rollout.READER),
                         pilot.RESTORE_PROPAGATION_TIMEOUT)
             wait_ready(self.control, lane, WORKLOAD)
@@ -401,8 +440,6 @@ class Coordinator:
                 return 202, self.restore(lane, actor, run)
             return 422, {"error": "操作無效"}
         except Busy:
-            self.journal.append(command["id"], "demo_request_busy", lane=lane, actor=actor, action=action,
-                                case_id=command.get("case_id", CASE))
             return 409, {"error": "benchmark 使用中"}
 
 
@@ -427,24 +464,26 @@ def main():
     stop = Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    coordinator.recover_after_restart()
-    while not stop.is_set():
-        try:
-            command = relay("/poll", {}, key)
-            if command:
-                try:
-                    status, body = coordinator.dispatch(command)
-                except FAILURES as error:
-                    print(f"Demo worker request failed: {type(error).__name__}", flush=True)
-                    status, body = 503, {"error": "harness 拒絕操作，請查詢 lane 狀態"}
-                relay("/result", {"id": command["id"], "status": status, "body": body}, key)
-        except OSError:
-            pass  # No new lane work while the private port-forward is down.
-        stop.wait(0.75)
-    for _, restore, _ in coordinator.jobs.values():
-        restore.set()
-    for _, _, thread in coordinator.jobs.values():
-        thread.join()
+    try:
+        coordinator.recover_after_restart()
+        while not stop.is_set():
+            try:
+                command = relay("/poll", {}, key)
+                if command:
+                    try:
+                        status, body = coordinator.dispatch(command)
+                    except Exception as error:
+                        print(f"Demo worker request failed: {type(error).__name__}", flush=True)
+                        status, body = 503, {"error": "harness 拒絕操作，請查詢 lane 狀態"}
+                    relay("/result", {"id": command["id"], "status": status, "body": body}, key)
+            except OSError:
+                pass  # No new lane work while the private port-forward is down.
+            stop.wait(0.75)
+    finally:
+        for _, restore, _ in coordinator.jobs.values():
+            restore.set()
+        for _, _, thread in coordinator.jobs.values():
+            thread.join()
 
 
 if __name__ == "__main__":

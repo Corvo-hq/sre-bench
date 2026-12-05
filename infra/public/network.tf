@@ -117,7 +117,10 @@ resource "kubernetes_network_policy_v1" "outbound" {
     }
 
     dynamic "egress" {
-      for_each = each.key == "connector" ? { 7844 = local.tunnel_edge_ips, 443 = var.access_key_ips } : {}
+      for_each = {
+        for port, ips in { 7844 = local.tunnel_edge_ips, 443 = var.access_key_ips } :
+        port => ips if each.key == "connector" || (each.key == "demo" && port == "443")
+      }
       content {
         dynamic "to" {
           for_each = egress.value

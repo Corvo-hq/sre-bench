@@ -1,6 +1,5 @@
 """Private origins for the Access-protected demo, with fixed API destinations."""
 
-import base64
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -12,6 +11,8 @@ import subprocess
 from threading import BoundedSemaphore, Thread
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+import jwt
 
 from bridge import Bridge, worker_listener
 
@@ -29,6 +30,7 @@ CALLS = BoundedSemaphore(2)
 BRIDGE = Bridge()
 COMMANDS = BoundedSemaphore(4)
 MAX_OUTPUT = 128 * 1024
+ACCESS_KEYS = jwt.PyJWKClient(f"{ISSUER}/cdn-cgi/access/certs", timeout=2)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -39,11 +41,11 @@ class NoRedirect(HTTPRedirectHandler):
 HTTP = build_opener(NoRedirect)
 
 
-def audit(actor, operation, lane, service, result):
+def audit(actor, operation, lane, service, result, *, case_id=None, run_id=None):
     print(json.dumps({
         "event": "demo_api", "time": datetime.now(timezone.utc).isoformat(),
         "actor": actor, "operation": operation, "lane": lane,
-        "service": service, "result": result,
+        "service": service, "case_id": case_id, "run_id": run_id, "result": result,
     }), flush=True)
 
 
@@ -126,35 +128,34 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def identity(self):
-        # NetworkPolicy gives only cloudflared access to this port. Its per-host
-        # Access config verifies the signature and audience before forwarding.
+        # The tunnel and origin each verify the per-host Access token.
         host = self.headers.get("Host", "")
         service = HOSTS.get(host)
         tokens = self.headers.get_all("Cf-Access-Jwt-Assertion", [])
         if not service or len(tokens) != 1 or len(tokens[0]) > 16000:
             raise PermissionError
         try:
-            _, payload, _ = tokens[0].split(".")
-            claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-            email = claims["email"]
-            if (claims["iss"] != ISSUER or not isinstance(claims["aud"], list)
-                    or AUDIENCES[service] not in claims["aud"]
-                    or claims["exp"] <= datetime.now(timezone.utc).timestamp()
-                    or not re.fullmatch(r"[^@\s]+@corvoai\.io", email, re.IGNORECASE)):
+            token = tokens[0]
+            if jwt.get_unverified_header(token).get("alg") != "RS256":
                 raise PermissionError
-        except (KeyError, ValueError, TypeError, AttributeError) as error:
+            claims = jwt.decode(
+                token, ACCESS_KEYS.get_signing_key_from_jwt(token).key, algorithms=["RS256"],
+                issuer=ISSUER, audience=AUDIENCES[service], options={"require": ["exp", "email"]},
+            )
+            email = claims["email"]
+            if not re.fullmatch(r"[^@\s]+@corvoai\.io", email, re.IGNORECASE):
+                raise PermissionError
+        except (jwt.PyJWTError, KeyError, ValueError, TypeError, OSError) as error:
             raise PermissionError from error
-        return service, email
+        return service, email.lower()
 
-    def coordinator(self, action, actor, lane, **arguments):
+    def worker_request(self, action, actor, lane, **arguments):
         if not COMMANDS.acquire(blocking=False):
-            self.reply(429, {"error": "演練控制台忙碌"})
-            return
+            return 429, {"error": "演練控制台忙碌"}
         try:
-            status, body = BRIDGE.request({"action": action, "actor": actor, "lane": lane, **arguments})
+            return BRIDGE.request({"action": action, "actor": actor, "lane": lane, **arguments})
         finally:
             COMMANDS.release()
-        self.reply(status, body)
 
     def do_GET(self):
         if self.path == "/ready":
@@ -177,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(lanes) != 1 or lanes[0] not in LANES:
                 self.reply(400, {"error": "請選擇 lane"})
                 return
-            self.coordinator("state", actor, lanes[0])
+            self.reply(*self.worker_request("state", actor, lanes[0]))
             return
         if parsed.path == "/api/slo" and service == "demo":
             lanes = parse_qs(parsed.query).get("lane", [])
@@ -217,15 +218,23 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "找不到此頁面"})
 
     def do_POST(self):
+        service = HOSTS.get(self.headers.get("Host"))
+        action = {
+            "/api/run/inject": "inject",
+            "/api/run/restore": "restore",
+            "/api/operate": "operate",
+        }.get(self.path)
+        actor = None
         try:
             service, actor = self.identity()
             if self.headers.get("Origin") != f"https://{self.headers['Host']}":
                 raise PermissionError
         except PermissionError:
+            if action:
+                audit(actor, action, None, service, 403)
             self.reply(403, {"error": "需要同站的 Access 工作階段"})
             return
-        if service == "demo" and self.path in {"/api/run/inject", "/api/run/restore"}:
-            action = self.path.rsplit("/", 1)[-1]
+        if service == "demo" and action in {"inject", "restore"}:
             argument = "case_id" if action == "inject" else "run_id"
             pattern = r"[A-Za-z0-9_-]{1,80}" if action == "inject" else r"[a-f0-9]{32}"
             try:
@@ -233,14 +242,21 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get_content_type() != "application/json" or not 0 < length <= 1024:
                     raise ValueError
                 body = json.loads(self.rfile.read(length))
-                if set(body) != {"lane", argument} or body["lane"] not in LANES or not re.fullmatch(pattern, body[argument]):
+                if not isinstance(body, dict) or set(body) != {"lane", argument} or body["lane"] not in LANES or not re.fullmatch(pattern, body[argument]):
                     raise ValueError
             except (ValueError, TypeError, OSError):
+                audit(actor, action, None, service, 400)
                 self.reply(400, {"error": "演練操作參數錯誤"})
                 return
-            self.coordinator(action, actor, body.pop("lane"), **body)
+            lane = body.pop("lane")
+            status, response = self.worker_request(action, actor, lane, **body)
+            audit(actor, action, lane, service, status, case_id=body.get("case_id"),
+                  run_id=body.get("run_id", response.get("run_id")))
+            self.reply(status, response)
             return
-        if self.path != "/api/operate" or service not in SERVICES:
+        if action != "operate" or service not in SERVICES:
+            if action:
+                audit(actor, action, None, service, 404)
             self.reply(404, {"error": "找不到此操作"})
             return
         try:
@@ -248,17 +264,28 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get_content_type() != "application/json" or not 0 < length <= 4096:
                 raise ValueError
             body = json.loads(self.rfile.read(length))
-            if set(body) != {"lane", "input"} or body["lane"] not in LANES:
+            if not isinstance(body, dict) or set(body) != {"lane", "input"} or body["lane"] not in LANES:
                 raise ValueError
         except (ValueError, TypeError, OSError):
+            audit(actor, action, None, service, 400)
             self.reply(400, {"error": "請提供指定 lane 與 JSON 參數"})
             return
         lane = body["lane"]
         operation = SERVICES[service].get("method", SERVICES[service].get("path"))
         if not CALLS.acquire(blocking=False):
+            audit(actor, operation, lane, service, 429)
             self.reply(429, {"error": "操作頁忙碌，請稍後重試"})
             return
         try:
+            status, state = self.worker_request("state", actor, lane)
+            if status != 200:
+                audit(actor, operation, lane, service, status)
+                self.reply(status, state)
+                return
+            if not state.get("supported"):
+                audit(actor, operation, lane, service, 409)
+                self.reply(409, {"error": "benchmark 使用中"})
+                return
             value = api_operation(service, lane, body["input"])
         except PermissionError as error:
             audit(actor, operation, lane, service, "lease_required")

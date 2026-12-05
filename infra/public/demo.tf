@@ -51,8 +51,8 @@ locals {
     { for name, host in var.hostnames : name => host if contains(["shop_1", "shop_2"], name) || (var.expose_observability && contains(["signoz", "prometheus"], name)) }
   )
   demo_service_selectors = {
-    quote    = { app = "sre-bench-quote-proxy" }
-    shipping = { app = "sre-bench-shipping-proxy" }
+    quote    = "sre-bench-quote-proxy"
+    shipping = "sre-bench-shipping-proxy"
   }
   demo_network = merge(
     { for target in flatten([
@@ -60,10 +60,21 @@ locals {
         for name, spec in local.demo_services : {
           key       = "${name}-${lane.namespace}"
           namespace = lane.namespace
-          pods      = lookup(local.demo_service_selectors, name, { "opentelemetry.io/name" = name })
+          pods      = name == "quote" ? { "sre-bench-app" = name } : { "opentelemetry.io/name" = name }
           port      = spec.port
           caller    = local.demo
         } if var.publish_demo && !try(spec.requiresLease, false)
+      ]
+    ]) : target.key => target },
+    { for target in flatten([
+      for _, lane in local.shops : [
+        for name, app in local.demo_service_selectors : {
+          key       = "${name}-proxy-${lane.namespace}"
+          namespace = lane.namespace
+          pods      = { app = app }
+          port      = local.demo_services[name].port
+          caller    = local.demo
+        } if var.publish_demo
       ]
     ]) : target.key => target },
     { "demo-prometheus" = merge(local.origins_network["prometheus"], { caller = local.demo }) }

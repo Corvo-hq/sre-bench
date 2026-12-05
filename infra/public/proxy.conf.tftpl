@@ -15,6 +15,9 @@ access_log /dev/stdout route;
 # port, so changing client IPs or opening more connections cannot bypass it.
 limit_req_zone $server_port zone=public_queries:1m rate=4r/s;
 limit_req_zone $server_port zone=signoz_sessions:1m rate=1r/s;
+%{ if full_signoz ~}
+limit_req_zone $server_port zone=signoz_native:1m rate=20r/s;
+%{ endif ~}
 limit_req_status 429;
 
 upstream signoz_read {
@@ -91,7 +94,7 @@ server {
     if ($uri ~ "%") { return 404; }
     location ~* ^/(?:api/v[0-9]+/register|signup|sign-up)(?:/|$) { return 404; }
     location /api/ {
-        limit_req zone=public_queries burst=20 nodelay;
+        limit_req zone=signoz_native burst=60 nodelay;
         proxy_pass http://${signoz}:8080/api/;
     }
     location / {
