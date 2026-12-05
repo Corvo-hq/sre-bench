@@ -1614,19 +1614,29 @@
     {
       "mechanism": "D17",
       "lane": "lane-02",
-      "times": {},
+      "times": {
+        "baseline": "2026-12-05T17:16:15+00:00",
+        "inject": "2026-12-05T17:17:00+00:00",
+        "qualified": "2026-12-05T17:17:45+00:00",
+        "restore": "2026-12-05T17:18:45+00:00",
+        "recovery": "2026-12-05T17:26:15+00:00",
+        "cleanup": "2026-12-05T17:27:19+00:00"
+      },
       "last": "2026-12-05T17:03:23+00:00",
-      "passed": false,
-      "outcome": "unfinished",
+      "passed": true,
+      "outcome": "passed",
       "workflow": "observed-v2",
-      "cooccurring": null,
+      "cooccurring": {
+        "matched": 4,
+        "windows": 6
+      },
       "round": null,
       "campaign": null
     }
   ],
   "cost": {
-    "as_of": "2026-12-05T17:06:02+00:00",
-    "accrued_cents": 3222,
+    "as_of": "2026-12-05T17:26:28+00:00",
+    "accrued_cents": 3347,
     "reserved_cents": 3934
   },
   "reviewed": {

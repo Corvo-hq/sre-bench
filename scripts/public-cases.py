@@ -268,7 +268,8 @@ def build(output, catalog, snapshot, holdout_path):
                   formal_link=link, formal_count=len(cases), formal_summary=formal_summary,
                   products_table="".join(f'<tr><th scope="row">{name}</th><td colspan="3">待評測</td></tr>' for name in PRODUCTS))
     output.mkdir(parents=True, exist_ok=True)
-    for filename, fields in (("index.html", values), ("pilot-report.html", {"runs": run_details(by_mechanism, mechanisms), "as_of": coverage})):
+    detail = dict(values, runs=run_details(by_mechanism, mechanisms))
+    for filename, fields in (("index.html", values), ("pilot-report.html", detail)):
         rendered = Template((SITE / filename).read_text(encoding="utf-8")).substitute(fields)
         (output / filename).write_text(rendered, encoding="utf-8")
     for filename in ("report.css", "report.js"):
