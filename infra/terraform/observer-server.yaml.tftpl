@@ -55,6 +55,19 @@
           sre-bench-code-sha256: "${code_hash}"
       spec:
         serviceAccountName: sre-bench-cpu
+        tolerations:
+          - key: sre-bench-role
+            operator: Equal
+            value: observability
+            effect: NoSchedule
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: cloud.google.com/gke-nodepool
+                      operator: In
+                      values: [sre-bench-obs]
         securityContext:
           runAsNonRoot: true
           runAsUser: 65534
