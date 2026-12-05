@@ -36,17 +36,16 @@ map $msec $trace_end {
 server {
     listen 8080;
     root /srv/cases;
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" always;
+
+    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
 
     location = / {
-        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
         try_files /index.html =404;
     }
-    location = /mechanisms.json {
-        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
-        try_files $uri =404;
-    }
-    location = /pilot-report.html {
-        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    location ~ ^/(?:mechanisms\.json|pilot-report\.html|report\.(?:css|js)|formal-cases\.json)$ {
         try_files $uri =404;
     }
     location / { return 404; }
