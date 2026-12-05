@@ -75,4 +75,4 @@
 - R06 的兩條 lane 都保留 Catalog 的 50m CPU request。150m Checkout 尖峰的三輪皆觀測到內核限流，也通過原定十分鐘基線。限流和 Checkout 超標未在同一觀測窗出現。補驗採用 60m CPU cap 與既有的每秒 40 次請求瀏覽尖峰，沿用同一個 Checkout SLO、基線和恢復要求。Executor 會拒絕低於或等於 lane request 的 cap。
 - N11 首輪的 500 ms 設定已觸發付款 hop 延遲，驗證期間的 Checkout p95 仍在 750 ms 以內。目錄與付款代理增加 700 ms 設定作為補驗，保留原有強度及同窗驗收條件。新代理依固定 digest 重新通過正常流量基線後才套用此設定。
 - C04 與 N11 的首輪在恢復後遇到唯讀入帳查詢錯誤。`accounting.shipping` 的主鍵是配送追蹤 ID。查詢計畫顯示舊版按 Checkout 訂單各跑一次配送全表掃描。改以同一批訂單彙總配送筆數，只掃描一次配送表。入帳時間、配送與商品筆數仍逐筆核對，觀測身分和五秒 SQL 逾時保留。
-- K31 的六筆 Checkout 突發在無故障時已塞住原本兩個配送連線槽，暖機觀測出現 pool wait。補驗以固定四槽的新 Checkout 映像套用同一流量、原 Quote 重試策略和原驗收門檻。槽位數在基線、注入與還原期間一致，先通過同一 digest 的十分鐘健康基線。
+- K31 的六筆 Checkout 突發在無故障時已塞住兩槽及四槽的配送連線池，兩次暖機皆觀察到 pool wait。後續使用 `checkout-retry-burst`，每半秒送三筆 Checkout，讓四槽池有空間承接上一批的請求。注入期間實際 Quote 503 在 450 ms 後回應，以觀察重試是否跨突發占用槽位。Quote 錯誤比例、Shipping 重試策略、連線槽等待訊號及 Checkout SLO 沿用原判定，三個階段統一使用同一流量和 digest。

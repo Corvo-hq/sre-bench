@@ -240,8 +240,9 @@ def markdown(events, cloud_budget=None):
                     facts.append("逐筆核對使用執行期間持續讀取的 Checkout 紀錄")
                 elif ledger.get("checkout_source") == "follow_and_recent":
                     facts.append("逐筆核對合併執行期間與近期的 Checkout 紀錄")
-            if diagnosis := stages.get("fault_order_diagnosis"):
-                facts.extend(finding.rstrip("。") for finding in diagnosis["findings"])
+            for key in ("fault_order_diagnosis", "pilot_diagnosis"):
+                if diagnosis := stages.get(key):
+                    facts.extend(finding.rstrip("。") for finding in diagnosis["findings"])
             if failure := stages.get("failed"):
                 reason = failure["reason"]
                 if failure["failed_stage"] == "reset" and "kafka-get-offsets.sh" in reason and "timed out" in reason:
