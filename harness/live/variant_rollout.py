@@ -43,6 +43,10 @@ def matches(image, workload):
     return re.fullmatch(re.escape(f"{REPOSITORY}/{VARIANTS[workload]}@sha256:") + r"[0-9a-f]{64}", image) is not None
 
 
+def stageable(image, workload):
+    return matches(image, workload) or (workload == "product-catalog" and matches(image, "catalog-cpu-observer"))
+
+
 def state(client, lane, workload, *, restoring=False):
     path = ('jsonpath={.metadata.namespace}{"|"}{.metadata.labels.sre-bench}{"|"}'
             '{.metadata.labels.sre-bench-card}{"|"}{.metadata.labels.sre-bench-lane}{"|"}'
@@ -57,7 +61,7 @@ def state(client, lane, workload, *, restoring=False):
     parsed_volumes = json.loads(volumes) if volumes else None
     partial_restore = (restoring and image == BASE_IMAGES[workload] and has_reader
                        and any(item["name"] == VOLUME for item in parsed_volumes or []))
-    expected = [workload, READER] if matches(image, workload) or partial_restore else [workload]
+    expected = [workload, READER] if stageable(image, workload) or partial_restore else [workload]
     if (namespace, owned, card, lane_name, replicas, names.split()) != (
         lane.namespace, "true", "k656", lane.name, "1", expected
     ) or (len(expected) == 2 and not has_reader):
@@ -69,10 +73,10 @@ def rollout(client, lane, workload, image=None):
     if client.read(lane)[1] is not None:
         raise RuntimeError("Clear the active profile before changing workload images")
     base = BASE_IMAGES[workload]
-    if image and not matches(image, workload):
+    if image and not stageable(image, workload):
         raise ValueError("Use a built digest from the owned variant repository")
     version, current, volumes, mounts = state(client, lane, workload, restoring=image is None)
-    if current != base and not matches(current, workload):
+    if current != base and not stageable(current, workload):
         raise RuntimeError("Unexpected current image")
     desired = image or base
     if current == desired and (image or not any(item["name"] == VOLUME for item in volumes or [])):

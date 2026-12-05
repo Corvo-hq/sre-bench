@@ -167,7 +167,11 @@ def dependency_signals(client, lane):
         if {"legacy", "variant"} <= versions:
             signals[start].add("shipping.mixed_backends")
     for workload, markers in app_markers:
-        for line in app_logs[workload].result().splitlines():
+        lines = app_logs[workload].result().splitlines()
+        if workload == "product-catalog":
+            for start in catalog_throttled_windows(lines):
+                signals[start].add("catalog.cpu_throttled")
+        for line in lines:
             marker, _, content = line.partition(" ")
             if marker in markers:
                 trace, stamp = content.split()
@@ -256,6 +260,32 @@ def throttled_windows(previous, current):
             bucket = stamp // 15_000 * 15
             if prior_stamp < stamp and prior_stamp // 15_000 * 15 == bucket and value > prior_value:
                 windows.add(bucket)
+    return windows
+
+
+def catalog_cpu_samples(lines):
+    for line in lines:
+        if not line.startswith("CATALOG_CGROUP_CPU "):
+            continue
+        try:
+            _, series, stamp, limit, counter = line.split()
+            stamp, limit, counter = int(stamp), int(limit), int(counter)
+        except ValueError:
+            continue
+        if stamp > 0 and limit >= 0 and counter >= 0:
+            yield series, stamp, limit, counter
+
+
+def catalog_throttled_windows(lines):
+    previous = {}
+    windows = set()
+    for series, stamp, limit, counter in catalog_cpu_samples(lines):
+        if limit == 0:
+            continue
+        key = (series, limit)
+        current = {key: (stamp, counter)}
+        windows.update(throttled_windows(previous, current))
+        previous.update(current)
     return windows
 
 
