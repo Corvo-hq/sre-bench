@@ -26,7 +26,10 @@ def topic_offsets(client, lane, topic):
     try:
         return command(client, lane, args)
     except subprocess.TimeoutExpired:
-        return command(client, lane, args)
+        try:
+            return command(client, lane, args)
+        except subprocess.TimeoutExpired as error:
+            raise TimeoutError("Kafka offset read timed out after two attempts") from error
 
 
 def topic_env(client, lane, workload):
