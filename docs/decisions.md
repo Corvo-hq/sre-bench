@@ -61,3 +61,16 @@
 - Teardown 後保留版本化 GCS state、Secret Manager CA 備份、預算與 Pub/Sub，供復原及結清帳務。結案負責人在最後一筆 K656 費用核對完成時記錄結案日期，並在該日起 30 個曆日內手動清理。
 - 清理前確認沒有活躍 lane、待處理帳務或復原需求。先移除 K656 的 Billing 預算 `SRE Bench K656 (corvo-qa)`，再刪除 `sre-bench-k656-budget-guard` subscription 和 `sre-bench-k656-budget` topic，最後刪除 `sre-bench-k656-ca` 及 `gs://corvo-qa-sre-bench-k656-tfstate` 的所有物件版本和 bucket。同步刪除維運快取中的 K656 CA 私鑰與舊 state 封存檔。GCS soft delete 依 bucket 政策在刪除後另保留 7 天。
 - State 不存密碼或私鑰，保留期間仍適用專案 Viewer 繼承的 bucket 讀取權。結案紀錄只保存必要的費用、測試結果與資源清理時間。
+
+## K656 公開入口
+
+- H303 選用 corvoai.io 的單層 `bench-*` 子網域及既有 Universal SSL。只管理五個新增的 proxied CNAME。H304 確認後以一個 Access IdP 限定公司信箱，24 小時工作階段。Cloudflared 用各應用專屬 audience 再驗證 JWT。
+- 公開入口在獨立 Terraform state 和 `sre-bench-public` namespace。Connector 與代理排到觀測池，DNS 最後發布、最先撤回。Tunnel token 直接進 Kubernetes Secret。公開材料來自經雜湊驗證的兩個公開來源，Prometheus 經唯讀代理，商店管理路徑保持私有。
+- 人工商店操作會進入所在 lane 的真實遙測。驗收結帳與人工使用須和 harness 試跑錯開。
+
+### K656 公開觀測入口
+
+- 公開 SigNoz 採專用的固定 trace 查詢頁，私有 SigNoz 提供管理與 Viewer 邀請。發布前由營運者以保存於 K656 Secret 的隨機管理員密碼驗證組織與 root 帳號，使用者只在私有介面完成邀請。
+- H304 須確認受管理的 Google Workspace 和 MFA，或核准公司信箱驗證碼並確認共用與外部轉寄信箱均不會取得 Access。Cloudflare 的 Tunnel 和 Access 編輯權限涵蓋帳戶，用短效期和工作站出口 IP 限制，每次操作後撤銷並補記時間。
+- 審查現場觀測池 CPU request 3649m／3920m，加上代理和 connector 150m 後預估 3799m（96.9%），餘 121m。發布後補記實測依據及兩個 Pod 的排程狀態。
+- Holdout 開始前移除 SigNoz 與 Prometheus 的 DNS 和 tunnel 路由。兩條 lane 完成清理後再驗收重開。完整回收需先停公開 DNS 和 connector，再銷毀公開入口 Terraform。
