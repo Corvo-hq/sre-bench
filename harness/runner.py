@@ -17,7 +17,7 @@ from .adapters import Adapter, AgentRequest, Answer, Trigger
 from .evidence import EvidenceTools, Snapshot, encode
 from .storage import Journal
 
-RESET_CHECKS = frozenset({"manifest", "database", "kafka", "valkey", "mocks", "dns_tls", "workspace"})
+RESET_CHECKS = frozenset({"manifest", "database", "pg_hba", "kafka", "valkey", "mocks", "dns_tls", "workspace"})
 PHASE_SECONDS = {
     "reset": 600, "baseline": 660, "inject": 60, "qualify": 300, "run": 1200,
     "verify": 360, "cleanup": 660,
@@ -65,6 +65,7 @@ class Run:
 
 class LanePorts(Protocol):
     def reset(self, lane: Lane, seed: int, traffic: str, phase: str, key: str, deadline: float) -> set[str]: ...
+    def check_database(self, lane: Lane) -> None: ...
     def cleanup(self, lane: Lane, key: str, deadline: float) -> None: ...
     def capture(self, lane: Lane, start: float, end: float, deadline: float) -> Snapshot: ...
     def persist(self, run_id: str, snapshot: Snapshot, event: Trigger) -> None: ...
@@ -250,6 +251,8 @@ class Runner:
                     self.injector.inject(run.lane, run.id, run.case.fault_id, run.case.condition,
                                          run.case.intensity, run.case.image, traffic=run.case.traffic, phase=run.case.phase)
             with self._phase(run, "qualify") as deadline:
+                self.ports.check_database(run.lane)
+                self.journal.append(run.id, "qualify_pg_hba")
                 if mechanism:
                     breach = self._until(
                         lambda: self.verifier.qualify(run.lane, mechanism, injected_at, self.clock()),

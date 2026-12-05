@@ -19,8 +19,8 @@ from harness.broker import BareGitDrafts, Broker, Patch, ResourcePolicy, SANDBOX
 from harness.evidence import EvidenceTools, Snapshot
 from harness.gateway import Budget, BudgetLimit, Gateway, HAIKU, SONNET, Reply, Usage
 from harness.grader import Gold, export_review, grade, judge
-from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST, LIFECYCLE_STATUS
-from harness.live import controller, transport, variant_rollout
+from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST, LIFECYCLE_STATUS, LaneServices
+from harness.live import controller, observer, transport, variant_rollout
 from harness.live.deploy import IMAGE, manifest
 from harness.live.evidence import checkout_samples, merge_samples
 from harness.live.kafka_quota import KafkaQuotaFault
@@ -164,6 +164,28 @@ class LaneLifecycleTests(unittest.TestCase):
                          [LIFECYCLE_REQUEST, LIFECYCLE_STATUS, LIFECYCLE_STATUS])
         client._call.assert_called_once()
 
+    def test_postgres_rule_check_rejects_false_and_unavailable_observations(self):
+        lifecycle = Mock()
+        lifecycle.reset.return_value = {"database"}
+        lane = Lane("lane-01")
+        service = LaneServices(lifecycle, None)
+        args = (lane, 1, "steady", "early", "pilot:reset", 30)
+        with patch.object(observer, "query", return_value=True) as query:
+            self.assertEqual(service.reset(*args), {"database", "pg_hba"})
+            query.assert_called_once_with(
+                lifecycle, lane, "sql", "SELECT to_json(sre_bench_health.pg_hba_ready());"
+            )
+        lifecycle.reset.assert_called_once_with(*args)
+        lifecycle.reset.reset_mock()
+        for result in (False, None, 1, "true"):
+            with self.subTest(result=result), patch.object(observer, "query", return_value=result):
+                with self.assertRaisesRegex(RuntimeError, "pg_hba"):
+                    service.reset(*args)
+        lifecycle.reset.assert_not_called()
+        with patch.object(observer, "query", side_effect=subprocess.TimeoutExpired("query", 20)):
+            with self.assertRaisesRegex(RuntimeError, "could not verify PostgreSQL pg_hba"):
+                service.check_database(lane)
+
     def test_payment_window_distinguishes_absent_evidence_from_empty_receipts(self):
         rows = [{"trace": f"trace-{index}", "order": f"order-{index}", "latency": 0.1, "started": 10}
                 for index in range(SAMPLE_MINIMUM)]
@@ -222,9 +244,14 @@ class Fixtures:
         self.history = []
         self.archive = {}
         self.last = clock()
+        self.database_checks = []
 
     def reset(self, lane, seed, traffic, phase, key, deadline):
+        self.check_database(lane)
         return RESET_CHECKS
+
+    def check_database(self, lane):
+        self.database_checks.append(lane)
 
     def cleanup(self, lane, key, deadline):
         if self.store.read(lane)[1] is not None:
@@ -341,6 +368,7 @@ class HarnessTests(unittest.TestCase):
         service.save(self.root / "snap.json", snapshot, trigger)
         replay = service.load(self.root / "snap.json", self.lane)
         self.assertEqual(runner.execute(replace(run, id="toy-run2"), ToyAgent(sessions), replay), answer)
+        self.assertEqual(fixture.database_checks, [self.lane, self.lane])
 
     def test_kill_cleanup_and_quarantine(self):
         store = MemoryControl()
