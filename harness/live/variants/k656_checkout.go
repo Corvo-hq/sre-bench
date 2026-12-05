@@ -11,7 +11,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-var k656ShippingSlots = make(chan struct{}, 2)
+var k656ShippingSlots = make(chan struct{}, 4)
 
 func k656ShippingSlot(ctx context.Context) (func(), error) {
 	traceID := trace.SpanContextFromContext(ctx).TraceID().String()
