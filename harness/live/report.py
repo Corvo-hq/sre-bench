@@ -197,6 +197,8 @@ def markdown(events):
                     facts.append(f"注入期間 `{slo}` p95 介於 {min(timings):g} 至 {max(timings):g} ms")
             if ledger := stages.get("fault_orders_reconciled"):
                 facts.append(f"核對 {ledger['count']} 筆 Checkout 訂單，{ledger['missing_or_duplicate']} 筆缺失或重複")
+            if diagnosis := stages.get("fault_order_diagnosis"):
+                facts.extend(diagnosis["findings"])
             if failure := stages.get("failed"):
                 reason = failure["reason"]
                 if failure["failed_stage"] == "reset" and "kafka-get-offsets.sh" in reason and "timed out" in reason:
