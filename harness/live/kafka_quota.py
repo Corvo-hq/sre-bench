@@ -3,7 +3,7 @@ import re
 import subprocess
 
 from .deploy import command
-from .reset import GENERATION, KAFKA_CLI_TIMEOUT
+from .reset import GENERATION, kafka_admin
 
 CLIENT_QUOTA = re.compile(r"(?:\bproducer_byte_rate)=(\d+)")
 HEALTHY_BYTES_PER_SECOND = 4096
@@ -29,9 +29,8 @@ class KafkaQuotaFault:
         return name, HEALTHY_BYTES_PER_SECOND * profile["intensity"] // 100
 
     def _config(self, lane, name, *args):
-        return command(self.client, lane, ["exec", "deploy/kafka", "--", "/opt/kafka/bin/kafka-configs.sh",
-                       "--bootstrap-server", "kafka:9092", "--entity-type", "clients",
-                       "--entity-name", name, *args], timeout=KAFKA_CLI_TIMEOUT)
+        return kafka_admin(self.client, lane, "kafka-configs.sh", "--entity-type", "clients",
+                           "--entity-name", name, *args)
 
     def _rate(self, lane, name):
         try:
