@@ -4,7 +4,7 @@
 
 新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。各輪的 `dns_tls` 記錄代表該次以 lane 內觀測 Pod 驗證私有 Gateway 網域、CA 與 `/api/products` 回應。
 
-GCP 費用採資源清單及單價估算。2026-12-05T03:19:11+00:00 樣本已發生金額約 USD 9.99，預留金額約 USD 31.52。盤點共 2 個節點、14 個磁碟、0.505 GiB Registry 映像及 42 個 Cloud Build 分鐘。估算方法見 [lane 契約](contracts.md)。
+GCP 費用採資源清單及單價估算。2026-12-05T03:29:22+00:00 樣本已發生金額約 USD 10.22，預留金額約 USD 31.52。盤點共 2 個節點、14 個磁碟、0.505 GiB Registry 映像及 43 個 Cloud Build 分鐘。估算方法見 [lane 契約](contracts.md)。
 
 ## 健康基線重跑
 
@@ -22,7 +22,7 @@ GCP 費用採資源清單及單價估算。2026-12-05T03:19:11+00:00 樣本已�
 - C04 已清理 1/3 輪，基線通過 1 輪，完整通過 0 輪。
 - N11 已清理 1/3 輪，基線通過 1 輪，完整通過 0 輪。
 - N12 已清理 1/3 輪，基線通過 1 輪，完整通過 1 輪。
-- T22 已清理 0/3 輪，基線通過 0 輪，完整通過 0 輪。
+- T22 已清理 0/3 輪，基線通過 1 輪，完整通過 0 輪。
 - V24 已清理 1/3 輪，基線通過 1 輪，完整通過 1 輪。
 - V28 已清理 0/3 輪，基線通過 0 輪，完整通過 0 輪。
 - K30 已清理 1/3 輪，基線通過 1 輪，完整通過 0 輪。
@@ -57,7 +57,7 @@ GCP 費用採資源清單及單價估算。2026-12-05T03:19:11+00:00 樣本已�
 | T21 | lane-01 | `d7f4aaa1fe8542d1967faf90a5642184` | 2026-12-04T21:43:00+00:00 | 2026-12-04T21:43:50+00:00 | 2026-12-04T21:44:00+00:00 | 2026-12-04T21:45:07+00:00 | 未通過 | 2026-12-04T21:55:20+00:00 |
 | T21 | lane-01 | `0175928c69164b6f9367b8126065bc1e` | 未通過 | — | — | — | — | 2026-12-04T22:30:45+00:00 |
 | T21 | lane-01 | `8553005ae6a24330a691f53859ded589` | 2026-12-04T22:50:15+00:00 | 2026-12-04T22:51:01+00:00 | 2026-12-04T22:51:15+00:00 | 2026-12-04T22:52:23+00:00 | 2026-12-04T22:57:30+00:00 | 2026-12-04T22:58:36+00:00 |
-| T22 | lane-01 | 重跑 1 · `9ec9459f5b4d4ab7a4414dccc80f8feb` | — | — | — | — | — | — |
+| T22 | lane-01 | 重跑 1 · `9ec9459f5b4d4ab7a4414dccc80f8feb` | 2026-12-05T03:23:00+00:00 | 2026-12-05T03:23:46+00:00 | 未通過 | 2026-12-05T03:28:17+00:00 | — | — |
 | V24 | lane-02 | 重跑 1 · `0b105db32d5b40ca9dab4572cce13ada` | 2026-12-05T01:35:00+00:00 | 2026-12-05T01:35:47+00:00 | 2026-12-05T01:36:00+00:00 | 2026-12-05T01:37:01+00:00 | 2026-12-05T01:44:15+00:00 | 2026-12-05T01:45:34+00:00 |
 | V24 | lane-02 | 重跑 2 · `89ffc2e1188044b7b8e92ede2bbd68f2` | — | — | — | — | — | — |
 | V28 | — | 未執行 | — | — | — | — | — | — |
@@ -108,4 +108,4 @@ GCP 費用採資源清單及單價估算。2026-12-05T03:19:11+00:00 樣本已�
 - K31 `569e62c9e11c47ccb5cdc374f90d7231`。條件 `region-a`、強度 `35`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/checkout-deadline@sha256:9dbddeaa696421e693cc7e14cf88d7861ecf11343eba5caa7c1762fd914d5274`、`asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/shipping-quote-retry@sha256:c75727086f490b354047292b72aab4fdc91e14234d2f33fb56d639fbc3f6d94f`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `checkout-burst`。`warmup` 失敗，原因為 `Independent verifier did not confirm the required window`。暖機收集到 11 個完整觀測窗。暖機的 SLO breach 分布為 `checkout` 1 個。暖機觀測到 `checkout.shipping_pool_wait` 6 個。暖機的 `checkout` breach 窗 p95 最高為 892.9 ms。
 - N12 `cc30eed2723b4d6e84f37ef940219699`。條件 `route-a`、強度 `20`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/shipping-quote-retry@sha256:c75727086f490b354047292b72aab4fdc91e14234d2f33fb56d639fbc3f6d94f`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。暖機觀測通過於 2026-12-05T02:44:00+00:00。還原穩定觀測通過於 2026-12-05T02:58:45+00:00。還原後連續健康 300 秒，確認於 2026-12-05T03:07:45+00:00。從還原設定到確認工作負載已套用約 58 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原後收集到 33 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 1 個。還原後的 `checkout` breach 窗 p95 最高為 181.3 ms。4 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 29.1 至 51.4 ms。核對 300 筆 Checkout 訂單，0 筆缺失或重複。
 - I34 `8775c2c0832048cdae955a67d7b8b59a`。條件 `checkout-peak`、強度 `40`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/catalog-compression@sha256:35ffa5a7d59b72deb8a5062810db8626cdae456d37f677f7524c574f3f8c0bed`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `checkout-step`。暖機觀測通過於 2026-12-05T02:48:15+00:00。還原穩定觀測通過於 2026-12-05T03:08:45+00:00。還原後連續健康 300 秒，確認於 2026-12-05T03:15:45+00:00。從還原設定到確認工作負載已套用約 43 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 51 個完整觀測窗。基線起算至驗收時間的 SLO breach 分布為 `checkout` 1 個。基線起算至驗收時間的 `checkout` breach 窗 p95 最高為 1707.4 ms。還原後收集到 24 個完整觀測窗。還原後的 SLO 量測缺口 分布為 `ledger` 2 個、`payment` 2 個。17 個完整注入窗中，2 個含機制訊號，0 個出現 `checkout` breach，0 個同時出現兩者。注入期間 `checkout` p95 介於 102 至 243.6 ms。清理後唯讀重查，2026-12-05T03:02:45+00:00 時窗的觀測記錄有 90 筆成功訂單，當時一般 Pod 日誌最早只查到 2026-12-05T03:10:45+00:00 時窗，故判定日誌輪替造成訂單 ID 缺口。後續執行從基線起持續讀取 Checkout 探針紀錄緩衝，逐窗比對成功筆數與逐筆入帳的規則沿用原值。`recovery` 失敗，原因為 `Checkout records do not match the published order count for window 1796439765`。還原後收集到 25 個完整觀測窗。還原後的 SLO 量測缺口 分布為 `ledger` 2 個、`payment` 2 個。
-- T22 `9ec9459f5b4d4ab7a4414dccc80f8feb`。條件 `tenant-a`、強度 `98`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/cart-version@sha256:8df2e29d1aaf7279383b88c4c1d92251108ece9113829495836dd7c714c2dbc2`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。暖機觀測通過於 2026-12-05T03:12:00+00:00。
+- T22 `9ec9459f5b4d4ab7a4414dccc80f8feb`。條件 `tenant-a`、強度 `98`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/cart-version@sha256:8df2e29d1aaf7279383b88c4c1d92251108ece9113829495836dd7c714c2dbc2`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。暖機觀測通過於 2026-12-05T03:12:00+00:00。從還原設定到確認工作負載已套用約 62 秒。Cart 掛載的 fault profile 為 valkey-session-eviction、tenant-a、98。首個 Cart 請求在填充前讀取 INFO stats 時，StackExchange.Redis 回報 admin mode 未啟用。租戶 A 的原生 evicted_keys 維持 0，故障期間仍有獨立的 Checkout breach。當時租戶 A 快取有 887 個鍵，使用約 1.35 MiB，距 8 MiB 上限尚遠。後續映像在合成租戶快取開放 INFO，並在成功清空購物車後移除對應版本鍵。

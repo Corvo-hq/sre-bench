@@ -14,10 +14,11 @@ internal sealed class K656VersionStore
 {
     private static readonly Regex User = new(@"^k656-harness-([0-9a-f]{32})-([0-9a-f]{32})$");
     private static readonly byte[] Filler = new byte[32 * 1024];
+    // The isolated version caches expose INFO for native eviction evidence.
     private static readonly Lazy<Task<ConnectionMultiplexer>> TenantA =
-        new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-version-a:6379,connectTimeout=2000"));
+        new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-version-a:6379,connectTimeout=2000,allowAdmin=true"));
     private static readonly Lazy<Task<ConnectionMultiplexer>> TenantB =
-        new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-version-b:6379,connectTimeout=2000"));
+        new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-version-b:6379,connectTimeout=2000,allowAdmin=true"));
     private readonly object _gate = new();
     private string _lastFilled = "";
 
@@ -31,6 +32,14 @@ internal sealed class K656VersionStore
         if (!match.Success) return;
         var database = await Database(Tenant(match.Groups[2].Value));
         await database.StringSetAsync(userId, "present", TimeSpan.FromHours(1));
+    }
+
+    internal static async Task Forget(string userId)
+    {
+        var match = User.Match(userId);
+        if (!match.Success) return;
+        var database = await Database(Tenant(match.Groups[2].Value));
+        await database.KeyDeleteAsync(userId);
     }
 
     internal async Task Verify(string userId)
@@ -50,7 +59,20 @@ internal sealed class K656VersionStore
                 _lastFilled = run;
             }
             if (start)
-                await Fill(database, run, tenant, intensity);
+            {
+                try
+                {
+                    await Fill(database, run, tenant, intensity);
+                }
+                catch
+                {
+                    lock (_gate)
+                    {
+                        if (_lastFilled == run) _lastFilled = "";
+                    }
+                    throw;
+                }
+            }
         }
         if (!await database.KeyExistsAsync(userId))
         {
