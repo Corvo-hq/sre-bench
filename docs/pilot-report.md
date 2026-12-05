@@ -16,14 +16,14 @@
 
 ## Infra 接線後三輪驗收
 
-- C01 已清理 0/3 輪，基線通過 0 輪，完整通過 0 輪。
+- C01 已清理 1/3 輪，基線通過 1 輪，完整通過 0 輪。
 - C04 已清理 1/3 輪，基線通過 1 輪，完整通過 0 輪。
 - N11 已清理 1/3 輪，基線通過 1 輪，完整通過 0 輪。
 - N12 已清理 0/3 輪，基線通過 0 輪，完整通過 0 輪。
 - T22 已清理 0/3 輪，基線通過 0 輪，完整通過 0 輪。
 - V24 已清理 1/3 輪，基線通過 1 輪，完整通過 1 輪。
 - V28 已清理 0/3 輪，基線通過 0 輪，完整通過 0 輪。
-- K30 已清理 0/3 輪，基線通過 0 輪，完整通過 0 輪。
+- K30 已清理 1/3 輪，基線通過 1 輪，完整通過 0 輪。
 - K31 已清理 0/3 輪，基線通過 0 輪，完整通過 0 輪。
 - I34 已清理 0/3 輪，基線通過 0 輪，完整通過 0 輪。
 
@@ -31,7 +31,7 @@
 
 | 機制 | Lane | Run | 基線 | 注入 | 機制與 SLO breach | 還原 | 恢復驗收 | 清理 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C01 | lane-01 | 重跑 1 · `e223b2a52d2d462ba69ce2f2db7ec5a8` | — | — | — | — | — | — |
+| C01 | lane-01 | 重跑 1 · `e223b2a52d2d462ba69ce2f2db7ec5a8` | 2026-12-05T02:28:45+00:00 | 2026-12-05T02:29:32+00:00 | 2026-12-05T02:31:00+00:00 | 2026-12-05T02:32:09+00:00 | 未通過 | 2026-12-05T02:40:52+00:00 |
 | C04 | lane-01 | 重跑 1 · `56f8c0afbf4046a7b252525634a2e89b` | 2026-12-05T02:02:45+00:00 | 2026-12-05T02:03:34+00:00 | 2026-12-05T02:04:00+00:00 | 2026-12-05T02:05:08+00:00 | 未通過 | 2026-12-05T02:15:21+00:00 |
 | R06 | lane-01 | `67c31d3d42a54deea52646b471b889a4` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:17+00:00 | 未通過 | 2026-12-04T20:42:50+00:00 | — | 2026-12-04T20:42:55+00:00 |
 | R06 | lane-01 | `5618653404cf4438aa6691ec02c6183a` | 未通過 | — | — | — | — | 2026-12-04T22:09:47+00:00 |
@@ -58,8 +58,8 @@
 | T22 | — | 未執行 | — | — | — | — | — | — |
 | V24 | lane-02 | 重跑 1 · `0b105db32d5b40ca9dab4572cce13ada` | 2026-12-05T01:35:00+00:00 | 2026-12-05T01:35:50+00:00 | 2026-12-05T01:36:00+00:00 | 2026-12-05T01:37:01+00:00 | 2026-12-05T01:44:15+00:00 | 2026-12-05T01:45:34+00:00 |
 | V28 | — | 未執行 | — | — | — | — | — | — |
-| K30 | lane-02 | 重跑 1 · `c9f31e7a25ca43fc9f5ba5bb52b37559` | — | — | — | — | — | — |
-| K31 | — | 未執行 | — | — | — | — | — | — |
+| K30 | lane-02 | 重跑 1 · `c9f31e7a25ca43fc9f5ba5bb52b37559` | 2026-12-05T02:28:15+00:00 | 2026-12-05T02:30:07+00:00 | 2026-12-05T02:29:45+00:00 | 2026-12-05T02:31:56+00:00 | 未通過 | 2026-12-05T02:40:05+00:00 |
+| K31 | lane-02 | 重跑 1 · `569e62c9e11c47ccb5cdc374f90d7231` | — | — | — | — | — | — |
 | I34 | — | 未執行 | — | — | — | — | — | — |
 | I35 | lane-02 | `e5798a653ff642869b9b31509c81f44a` | 未通過 | — | — | — | — | 2026-12-04T21:27:04+00:00 |
 | I35 | lane-02 | `fa5cb6430ea0469c9bbbbe13305d4f37` | 未通過 | — | — | — | — | 2026-12-04T22:02:39+00:00 |
@@ -99,5 +99,6 @@
 - V24 `0b105db32d5b40ca9dab4572cce13ada`。條件 `region-a`、強度 `30`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/shipping-quote-retry@sha256:c75727086f490b354047292b72aab4fdc91e14234d2f33fb56d639fbc3f6d94f`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。暖機觀測通過於 2026-12-05T01:24:00+00:00。還原穩定觀測通過於 2026-12-05T01:38:15+00:00。從還原設定到確認工作負載已套用約 35 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原設定寫入後、生效前仍有 1 個窗帶機制訊號。還原後收集到 20 個完整觀測窗。4 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 30.4 至 162.9 ms。核對 216 筆 Checkout 訂單，0 筆缺失或重複。
 - N11 `3d83519ee5b145ea9d25f8bea7132723`。條件 `tenant-a`、強度 `500`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/payment-hop@sha256:6322e4d0b98767c8e26e2426770ef86f71ab30bec31dbf47650bceda515029c9`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `checkout-step`。暖機觀測通過於 2026-12-05T01:48:15+00:00。還原穩定觀測通過於 2026-12-05T02:06:30+00:00。從還原設定到確認工作負載已套用約 67 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原設定寫入後、生效前仍有 4 個窗帶機制訊號。17 個完整注入窗中，16 個含機制訊號，0 個出現 `checkout` breach，0 個同時出現兩者。注入期間 `checkout` p95 介於 132.2 至 705.2 ms。回放封存窗以同一 verifier 確認 2026-12-05T02:12:30+00:00 時已具備 300 秒連續健康。結束後使用批次唯讀查詢重查 2160 筆當時的成功 Checkout，無缺失或重複。抽取 100 筆的查詢計畫只掃描配送表一次，資料庫執行時間 20.89 ms。保留原輪次的查詢失敗與驗收結果。`recovery` 失敗，原因為 `Lane observer sql query failed`。還原後收集到 23 個完整觀測窗。
 - C04 `56f8c0afbf4046a7b252525634a2e89b`。條件 `peak`、強度 `1`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/accounting-pool@sha256:e0fa036c841efe1f653bde45eb85538c946bfb1ab95681f0047b56f7e0812237`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `checkout-step`。暖機觀測通過於 2026-12-05T01:48:45+00:00。還原穩定觀測通過於 2026-12-05T02:06:00+00:00。從還原設定到確認工作負載已套用約 13 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 52 個完整觀測窗。基線起算至驗收時間的 SLO breach 分布為 `checkout` 1 個。基線起算至驗收時間的 `checkout` breach 窗 p95 最高為 1045 ms。5 個完整注入窗中，3 個含機制訊號，1 個出現 `ledger` breach，1 個同時出現兩者。回放封存窗以同一 verifier 確認 2026-12-05T02:13:45+00:00 時已具備 300 秒連續健康。結束後使用批次唯讀查詢重查 720 筆當時的成功 Checkout，無缺失或重複。抽取 100 筆的查詢計畫只掃描配送表一次，資料庫執行時間 54.27 ms。保留原輪次的查詢失敗與驗收結果。`recovery` 失敗，原因為 `Lane observer sql query failed`。還原後收集到 30 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 2 個。還原後的 `checkout` breach 窗 p95 最高為 885.6 ms。
-- K30 `c9f31e7a25ca43fc9f5ba5bb52b37559`。條件 `partition-a`、強度 `20`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/checkout-deadline@sha256:9dbddeaa696421e693cc7e14cf88d7861ecf11343eba5caa7c1762fd914d5274`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `checkout-step`。暖機觀測通過於 2026-12-05T02:17:15+00:00。
-- C01 `e223b2a52d2d462ba69ce2f2db7ec5a8`。條件 `peak`、強度 `80`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/checkout-deadline@sha256:9dbddeaa696421e693cc7e14cf88d7861ecf11343eba5caa7c1762fd914d5274`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `browse-peak`。暖機觀測通過於 2026-12-05T02:18:00+00:00。
+- K30 `c9f31e7a25ca43fc9f5ba5bb52b37559`。條件 `partition-a`、強度 `20`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/checkout-deadline@sha256:9dbddeaa696421e693cc7e14cf88d7861ecf11343eba5caa7c1762fd914d5274`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `checkout-step`。暖機觀測通過於 2026-12-05T02:17:15+00:00。還原穩定觀測通過於 2026-12-05T02:32:45+00:00。從還原設定到確認工作負載已套用約 7 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。10 個完整注入窗中，8 個含機制訊號，8 個出現 `checkout` breach，8 個同時出現兩者。注入期間 `checkout` p95 介於 142.2 至 3017.8 ms。回放封存窗以同一 verifier 確認 2026-12-05T02:38:30+00:00 時已具備 300 秒連續健康。結束後使用批次唯讀查詢重查 854 筆當時的成功 Checkout，無缺失或重複。抽取 100 筆的查詢計畫只掃描配送表一次，資料庫執行時間 25.45 ms。保留原輪次的查詢失敗與驗收結果。`recovery` 失敗，原因為 `Lane observer sql query failed`。還原後收集到 23 個完整觀測窗。
+- C01 `e223b2a52d2d462ba69ce2f2db7ec5a8`。條件 `peak`、強度 `80`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/checkout-deadline@sha256:9dbddeaa696421e693cc7e14cf88d7861ecf11343eba5caa7c1762fd914d5274`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `browse-peak`。暖機觀測通過於 2026-12-05T02:18:00+00:00。還原穩定觀測通過於 2026-12-05T02:34:00+00:00。從還原設定到確認工作負載已套用約 80 秒。暖機期間收集到 7 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。10 個完整注入窗中，2 個含機制訊號，2 個出現 `checkout` breach，2 個同時出現兩者。注入期間 `checkout` p95 介於 136.9 至 274.8 ms。回放封存窗以同一 verifier 確認 2026-12-05T02:39:45+00:00 時已具備 300 秒連續健康。結束後使用批次唯讀查詢重查 507 筆當時的成功 Checkout，無缺失或重複。抽取 100 筆的查詢計畫只掃描配送表一次，資料庫執行時間 30.42 ms。保留原輪次的查詢失敗與驗收結果。`recovery` 失敗，原因為 `Lane observer sql query failed`。還原後收集到 21 個完整觀測窗。
+- K31 `569e62c9e11c47ccb5cdc374f90d7231`。條件 `region-a`、強度 `35`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/checkout-deadline@sha256:9dbddeaa696421e693cc7e14cf88d7861ecf11343eba5caa7c1762fd914d5274`、`asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/shipping-quote-retry@sha256:c75727086f490b354047292b72aab4fdc91e14234d2f33fb56d639fbc3f6d94f`。
