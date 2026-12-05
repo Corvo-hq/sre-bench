@@ -1,4 +1,4 @@
-"""Relay bounded commands to the co-located harness worker over a port-forward."""
+"""Relay bounded commands to the harness worker over loopback."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -73,14 +73,12 @@ class WorkerHandler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self):
-        # Bind to loopback and require the exact address used by the port-forward
-        # so a browser on the coordinator host cannot send a cross-origin command.
         try:
             key = KEY.read_text().strip()
         except OSError:
             self.reply(503, None)
             return
-        if (self.headers.get("Host") != "127.0.0.1:18091" or len(key) != 64
+        if (self.headers.get("Host") != "127.0.0.1:8091" or len(key) != 64
                 or not compare_digest(self.headers.get("Authorization", "").encode(), f"Bearer {key}".encode())
                 or self.headers.get("Origin") or self.headers.get_content_type() != "application/json"):
             self.reply(403, None)

@@ -31,9 +31,11 @@
 | Grafana | 未部署 | 沒有網頁入口 |
 | OpenSRE、Nuphos、SigNoz Agent、HolmesGPT | 未接線 | Demo 顯示各產品的回應位置 |
 
-API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 lane。後端先查共用 coordinator，有租約、故障 profile 或 coordinator 離線時拒絕呼叫，其餘透過對應的 Service DNS 和專用 NetworkPolicy 發出。唯讀呼叫也會產生流量，因此只在 harness 確認停排的窗口發布操作頁。部署不掛 Kubernetes API token。
+API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 lane。後端先查共用 coordinator，有租約、故障 profile 或 coordinator 離線時拒絕呼叫，其餘透過對應的 Service DNS 和專用 NetworkPolicy 發出。唯讀呼叫也會產生流量，因此只在 harness 確認停排的窗口發布操作頁。控制台容器不掛 Kubernetes API token。
 
 ## 部署與驗收
+
+把 `expose_demo`、`publish_demo` 和 `demo_catalogue_only` 設成 `true` 可常駐發布案例控制台與商店及查詢連結。以案例模式完成驗收和共用鎖交接後，再開放 lane 注入及還原。個別服務操作頁由 `expose_demo_api` 控制，只在 harness 核准停排的窗口發布。
 
 1. 由 `infra/demo` 建置映像，推送到既有私有 K656 Artifact Registry，再將 `demo-console@sha256:…` 完整值填到私有 Terraform 設定的 `demo_image`。避免把 registry 登入權杖或其他憑證放進建置 context。
 2. 從已核對 SHA-256 的公開 `mechanisms.json` 和已 pin 的私有 suite Git commit 建立目錄。只有 UI 需要的欄位進入既有 K656 namespace 的 Secret。原始 `suite.json`、seed 和 `gold` 仍在私有 repo。先確認私有來源的存取授權及工作目錄權限。
@@ -49,67 +51,64 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
    ```
 
    更新既有 Secret 時，以 `create secret … --dry-run=client -o json | kubectl replace -f -` 經管道傳輸，勿把輸出存入日誌。Secret 和本機暫存均不進 Git 或 Terraform state。
-3. 沿用 [公開入口](public-access.md) 的 `k656/public` backend、Access IdP、現有五站開關與管理員驗證。先執行 `scripts/public-cloudflare.py check-dns --demo-only --inputs "$config"`。套用 `expose_demo=true` 和 `publish_demo=false`，等待 `deployment/demo-console` Ready，檢查 Access 設定及隧道 JWT audience。API 頁的 lane 網路規則隨發布建立。Demo Pod 使用觀測池 50m CPU request 和 64Mi 記憶體 request，先核對觀測節點容量及既有 12 核配額。
-4. 與 harness 確認 Demo 窗口後，套用 `publish_demo=true` 與 `full_signoz=true`。核對計畫只更動 K656。以 Access 帳號登入，再用 owner 指定的 SigNoz 管理員帳號登入完整 UI。管理員密碼從 [公開入口](public-access.md) 的 Secret 指令直接送往剪貼簿。代理阻擋註冊頁和註冊 API，既有原生帳號及角色仍由 SigNoz 驗證。開啟 Dashboards 與 Traces Explorer 核對 session 及查詢，確認網路面板未出現 429。
+3. 沿用 [公開入口](public-access.md) 的 `k656/public` backend、Access IdP、現有五站開關與管理員驗證。先執行 `scripts/public-cloudflare.py check-dns --demo-only --inputs "$config"`。套用 `expose_demo=true` 和 `publish_demo=false`，等待 `deployment/demo-console` Ready，檢查 Access 設定及隧道 JWT audience。API 頁的 lane 網路規則隨 `expose_demo_api` 和 `publish_demo` 一起開啟才建立。觀測池上控制台 request 為 50m／64Mi，啟用 worker 再加 50m／96Mi。套用前先核對觀測節點餘裕。
+4. 與 harness 確認 Demo 窗口後，套用 `publish_demo=true`、`expose_demo_api=true` 與 `full_signoz=true`。操作頁與完整 SigNoz 驗收後關閉對應開關。核對計畫只更動 K656。以 Access 帳號登入，再用 owner 指定的 SigNoz 管理員帳號登入完整 UI。管理員密碼從 [公開入口](public-access.md) 的 Secret 指令直接送往剪貼簿。代理阻擋註冊頁和註冊 API，既有原生帳號及角色仍由 SigNoz 驗證。開啟 Dashboards 與 Traces Explorer 核對 session 及查詢，確認網路面板未出現 429。
 5. 逐站確認匿名 `/` 與 API 路徑回 302 到核准的 Access team。確認公司信箱 PIN 登入、外部信箱被拒、完整 SigNoz UI 可登入而註冊回 404、案例數為 36 公開機制加 432 Holdout 和 144 替補。從 API 頁操作兩個 lane，核對選定 lane 與真實回應。
-6. 啟動下節的 worker。用控制台選 `R06` 和一條 lane，驗證 benchmark 租約有效時回「benchmark 使用中」。在取得同一把租約後跑完注入、觀測、還原、健康與清理。截圖與錄影存到 `$SRE_BENCH_CACHE/demo-evidence`，避免收錄 PIN、Cookie 或管理員密碼。
+6. 依下節與 harness 同步切換 Lease，再由控制台選 `R06` 驗證注入與還原。截圖與錄影存到 `$SRE_BENCH_CACHE/demo-evidence`，避免收錄 PIN、Cookie 或管理員密碼。
 
-## 啟動共用 harness worker
+## 切換到共用 Lane Lease
 
-Worker 跟現行 K656 queue 放在同一台主機，使用同一個 `k656-pilot-budget.sqlite`、`k656-queue-<lane>.lock` 和 `<lane>.lock`。它透過 Kubernetes API 驗證的 `port-forward` 主動向 Demo Pod 取指令。Pod 的 worker listener 只有 loopback 可達，憑證由專用 Secret 掛入，不經瀏覽器、Cloudflare 或 Terraform。先在 coordinator 主機的私有工作目錄建立 bridge key。
+正式排程、權威 SQLite journal 和 GCP 費用取樣留在原主機。Demo worker 由 Kubernetes 管理，與控制台容器共用 Pod，透過 `127.0.0.1:8091` 和 `demo-bridge` Secret 通訊。只有 worker 掛載專用 ServiceAccount 的輪替權杖。它使用 `demo-worker-journal` 的 5 GiB `ReadWriteOncePod` PVC 保存還原 journal、Checkout 稽核和本機 worker 單例鎖。既有每 lane 的 harness observer 繼續獨占寫入 `sre-bench-observer-evidence`。
 
-```bash
-source scripts/gcp.env.sh
-(umask 077; set -o noclobber; python3 -c 'import secrets; print(secrets.token_hex(32))' > "$SRE_BENCH_CACHE/demo-bridge-key")
-kubectl --context "$SRE_BENCH_CONTEXT" -n sre-bench-public create secret generic demo-bridge \
-  --from-file="key=$SRE_BENCH_CACHE/demo-bridge-key" --save-config=false
-kubectl --context "$SRE_BENCH_CONTEXT" -n sre-bench-public port-forward \
-  --address 127.0.0.1 deployment/demo-console 18091:8091
-```
+1. 與 harness 核對兩端都載入已審查的同一份 `lease-v1` helper。介面基準為 [harness commit 784222b](https://github.com/Corvo-hq/sre-bench/commit/784222bebe9b0190ab70159a048bb4a2dba67d63)。確認正式 runner、pilot queue、直接 CLI 與維護入口都已共用 Lease，並準備好正式排程的預算發布器。
+2. 建置兩個 release 映像，推到既有 K656 Artifact Registry，再將 digest 寫入私有設定。Worker 的建置只取指定 Git SHA 的 `catalog`、`harness`、`injector` 及本 checkout 的 worker 程式。以已通過 R06 現場試跑的 observer 映像填 `demo_worker_release.r06_image`。
 
-套用 `expose_demo=true` 時，Terraform 建立 `sre-bench-public/sre-bench-demo-worker` ServiceAccount，並在 `sre-bench-lane-01`、`sre-bench-lane-02` 各建立一組 Role 和 RoleBinding。Worker 可讀取具名的 R06 Deployment，僅能 patch `accounting`、`checkout` 和 `product-catalog`，且只能更新具名的 fault-control、lifecycle request 和 observer evidence ConfigMap。R06 以既有 fault-control ConfigMap 的標籤驗證 lane 歸屬。Kafka、資料庫、Valkey 和獨立 observer 的現行 harness 流程需要在兩條 lane 內讀 Pod 日誌和執行 `exec`。RBAC 無法依 Pod label 限制這兩個 subresource，因此權限涵蓋這兩條 lane 內動態命名的 Pod。Worker 對 Secrets API、其他 namespace 資源及叢集資源無額外權限。
+   ```bash
+   scripts/build-demo-worker.sh "$approved_harness_sha" "$worker_image_tag"
+   docker push "$worker_image_tag"
+   ```
 
-操作者保留原本的 K656 kubeconfig 供 port-forward 和簽發短效 TokenRequest 使用。在 coordinator 主機的私有目錄執行下列指令產生 worker 專用 kubeconfig。腳本驗證實際 Kubernetes 身分後才原子替換檔案，檔案權限為 `0600`。常駐部署每 10 分鐘以原操作者身分重跑第一行，監控失敗並在憑證到期前恢復簽發。Worker 每次呼叫 Kubernetes 重新讀取該檔。撤下 demo 前先停止並完成清理，再停續發、刪除本機 kubeconfig，最後關閉 `expose_demo` 以回收 ServiceAccount 和兩組綁定。
+3. 取得雙 lane 空檔並停排，等正式 run 清理完。確認本機 queue 和 lane 鎖可取得、正式 SQLite 無活動租約、兩條 lane 的 profile、lifecycle、部署與 Kafka topic 均已恢復。原本的 worker、port-forward 和直接寫入入口都應停用。以 `scripts/terraform.sh` 正常 plan/apply 建立兩個空的 `Lease/sre-bench-run-lock`。在核心 Terraform 的 `harness_lease_writer` 設 `{ kind = "User", name = "yuankai@corvoai.io" }`，以正式排程專用 context 的 `kubectl auth whoami` 為準。把兩個 `metadata.uid` 分別放入兩端設定。Public Terraform 先保留案例模式，以同一已驗證的 User 作為 `demo_budget_publisher`，建立 `sre-bench-public/sre-bench-demo-budget`。
 
-在同一主機的另一個程序啟動唯一的 worker。`approved_harness_checkout` 指向審查過、含 K656 現場功能的 harness checkout。`r06_observer_image` 取自已通過現場 R06 試跑的 observer 映像 digest。Worker 啟動時核對 ServiceAccount 身分。確認主機與 Pod 時鐘同步。常駐部署由程序管理器監督 worker 和 port-forward 並在異常退出時重啟，worker 會在 bridge 恢復後繼續輪詢。
+   ```bash
+   source scripts/gcp.env.sh
+   for lane in lane-01 lane-02; do
+     kubectl --context "$SRE_BENCH_CONTEXT" -n "sre-bench-$lane" \
+       get lease sre-bench-run-lock -o 'custom-columns=UID:.metadata.uid,HOLDER:.spec.holderIdentity,TRANSITION:.spec.leaseTransitions'
+   done
+   ```
 
-```bash
-scripts/demo-worker-kubeconfig.sh
-python3 scripts/demo-worker.py --harness "$approved_harness_checkout" \
-  --kubeconfig "$SRE_BENCH_CACHE/demo-worker.kubeconfig" \
-  --journal "$SRE_BENCH_CACHE/k656-pilot-budget.sqlite" \
-  --bridge-key "$SRE_BENCH_CACHE/demo-bridge-key" --r06-image "$r06_observer_image"
-```
+4. 先讓正式端以新協議啟動預算發布，準備控制台私有 bridge key。檔案與值不進 Git、Terraform 或事件。已有該 Secret 時保留其值。
 
-啟動前，以 worker 的 kubeconfig 跑下列授權檢查。兩條 lane 的具名 ConfigMap 讀取、product-catalog patch 和 Pod exec 須回 `yes`。讀取 Secret、變更 RoleBinding、執行觀測 namespace 的 Pod exec，以及讀取叢集 Namespace 都須回 `no`。
+   ```bash
+   (umask 077; set -o noclobber; python3 -c 'import secrets; print(secrets.token_hex(32))' > "$SRE_BENCH_CACHE/demo-bridge-key")
+   kubectl --context "$SRE_BENCH_CONTEXT" -n sre-bench-public create secret generic demo-bridge \
+     --from-file="key=$SRE_BENCH_CACHE/demo-bridge-key" --save-config=false
+   ```
 
-```bash
-worker_kubectl=(kubectl --kubeconfig "$SRE_BENCH_CACHE/demo-worker.kubeconfig" --context "$SRE_BENCH_CONTEXT")
-for lane in sre-bench-lane-01 sre-bench-lane-02; do
-  "${worker_kubectl[@]}" auth can-i get configmap/sre-bench-fault-control -n "$lane"
-  "${worker_kubectl[@]}" auth can-i patch deployment/product-catalog -n "$lane"
-  "${worker_kubectl[@]}" auth can-i create pods --subresource=exec -n "$lane"
-  "${worker_kubectl[@]}" auth can-i get secrets -n "$lane"
-  "${worker_kubectl[@]}" auth can-i patch rolebindings -n "$lane"
-done
-"${worker_kubectl[@]}" auth can-i create pods --subresource=exec -n sre-bench-observability
-"${worker_kubectl[@]}" auth can-i get namespace/sre-bench-lane-01
-```
+5. 把 worker digest、已審查的 `harness_commit`、兩個 `lane_lease_uids` 與 R06 digest 一起填在 `demo_worker_release`。維持 `publish_demo=true`，套用 `demo_catalogue_only=false`。確認同一 Pod 兩個容器 Ready。API Server 的出站 NetworkPolicy 套用到整個 Pod，只有 worker 掛載 API 憑證。各 lane 只給 worker 指定 Lease 的 `get/update`、指定 Deployment 與兩個控制 ConfigMap 的更新權、既有 R06 所需的 lane 內 Pod 日誌和 exec。確認 worker 無法建立、刪除或 patch Lease，無法更新 evidence 或 budget、讀 Secrets 或對其他 namespace 執行 Pod exec。記錄兩端 Git SHA、映像 digest、UID 及測試結果。
+6. 驗證兩條 lane 的狀態、雙觀測管線和各 600 秒健康基線。讓正式 runner 實際持有其中一條 lane 的 Lease，確認該 lane 的 demo 狀態與注入都回 `409`，另一條 lane 可獨立取得。再從控制台執行一次 R06，確認 demo 持鎖期間正式端會延後執行。還原、對帳與清理完成才驗證正式端能再取得同一把鎖，最後恢復排程。匿名控制台和操作路徑應繼續由 Access 回 302。
 
-Worker 自啟動到還原完成都持有 journal 同目錄的 `k656-demo-worker.lock`。第二個 worker 會立即結束。控制台用唯讀連線查 SQLite 租約，並讀 lane 的故障 profile。只有執行或補做還原才會拿 queue 和 runner 的鎖。排程器在兩輪之間可能尚無租約，按注入時仍由兩把鎖、DB 交易和 profile 確認 lane 是否可用。
+持有者每 15 秒續約，每次 lane 寫入前檢查持有者、UID 與 transition。續約暫時失敗時，worker 停止新的注入操作、要求還原並每 2 秒重試。期限內重新確認同一持有者後，原 run 繼續還原。自最後一次確認起滿 30 秒仍無法續約，或確認持有者、UID 或 transition 已變更時，worker 停止所有寫入、取消本機的 kubectl，並保留 journal 等待維護。Lease 的 120 秒過期提示會保留 holder。狀態輪詢只讀 Lease 與 demo journal，排程占用及待還原回 409，無法驗證回 503。已通過 Access 的公司同事可以要求正在執行的 demo run 原持有者還原。
 
-同一條 lane 的 `sre-bench-observer-evidence` 每次只能由一個取樣程序寫入。Demo worker 自取租約起到清理完成負責取樣，收集付款收據、入帳與故障訊號。允許操作 demo 的 lane 勿另開常駐的 `python -m harness.live.evidence --observer` 程序，包含故障還原及 worker 重啟補做清理期間。Harness 專用的取樣程序由 harness 隨正式 run 的占用期管理。交接時，前一個執行者的取樣程序須在釋放 lane 租約前結束。若發現仍有獨立取樣程序在寫入，先由擁有者確認並完成該程序的交接。
+正式端的預算發布器每 30 秒投影一次判定。Worker 在準備前和注入前核對 `sre-bench-demo-budget`，判定超過 90 秒、使用的費用樣本超過 900 秒、拒絕或無法驗證時停止新注入。還原及健康查詢可繼續。
 
-已通過 Access 的公司同事都可要求還原目前的 demo run。程序結束前會送出還原並等待各 run，重新啟動會補做既有 demo run 的還原。驗證或清理失敗時保留租約，等待重試。
+### 失聯或重啟後還原
 
-公開目錄的 `R06` 產品目錄 CPU cap 是目前可執行的案例。它沿用 pilot 的 `browse-peak` 條件、60m CPU 上限、`step` 注入流量、`early` 階段和 `browse-step` lifecycle 流量。其他案例與尚未驗證的 holdout 組合可瀏覽。Checkout、Payment 和 Email 寫入等候相容的合成流量 fixture。
+Pod 收到 SIGTERM 時會停止接單，通知各 lane 的原 run 還原並等待結束。Kubernetes 最多給 1500 秒。觀測或對帳超時、Lease 失聯或 grace period 用盡時，維護人員依下列程序用持久化 journal 完成還原。
 
-Kubernetes Pod stdout 記錄收到的操作、HTTP 結果、已驗證的 Access 帳號及可用的 lane、case 和 run ID。以 `kubectl logs -n sre-bench-public deployment/demo-console` 查詢。共用 journal 的 `demo_*` 事件記錄接受操作後的租約、驗證和還原結果，可用 run ID 核對。請求和上游回應內容留在稽核紀錄之外。
+1. 保留 PVC 和 Lease，停止該 lane 排程。由維護人員確認原 writer 和子程序已退出，並核對 API 請求、Kafka 管理與 lifecycle 操作都已收斂，原 run 的 journal、profile 和 lifecycle 都一致。Lease 換 UID 或原 writer 仍可能寫入時維持停排。
+2. 確認可以接手後，在 `sre-bench-public/sre-bench-demo-recovery` ConfigMap 只放獲准的對象。該 lane 的 key 為 `lane-01.json` 或 `lane-02.json`，值為包含 `run_id`、`lease_uid`、`holder` 和整數 `transition` 的 JSON，全部取自原 run 與目前 Lease。只有原先尚未寫入 lane 且搶鎖結果不明，才可用目前的空 holder（JSON `null`）核對並撤銷本機意圖。用維護帳號更新單一 key，避免覆蓋另一條 lane 的核准。
+3. Worker 核對掛載的核准、journal 與 Lease 後，以同一個 `run_id` 條件更新成 recovery holder，只做原 run 的補償、健康驗證與清理。核對新 holder 後移除該核准 key。若原 release 已成功而 SQLite 確認尚未寫入，worker 會用原 release intent 與 Lease transition 核對並補完本機結案。若清理不完整，保留占用並交回維護人員。
+
+公開目錄的 `R06` 產品目錄 CPU cap 是目前可執行的案例。它沿用 pilot 的 `browse-peak` 條件、60m CPU 上限、`step` 注入流量、`early` 階段和 `browse-step` lifecycle 流量。其他案例可瀏覽。Checkout、Payment 和 Email 寫入等候相容的合成流量 fixture。
+
+用 `kubectl logs -n sre-bench-public deployment/demo-console -c console` 查收到的操作、已驗證 Access 帳號與 HTTP 結果，`-c worker` 查 worker 故障。PVC 上的 `demo_*` journal 事件依 run ID 記錄租約、驗證和還原結果。請求和上游回應內容留在操作稽核以外。
 
 ## 操作 Demo
 
-1. 在核准窗口開啟控制台，用公司信箱的 PIN 登入。
-2. 選擇 `R06` 和 harness 交給你的 lane，點「注入」。先暖機 75 秒，再取得 600 秒連續健康基線。基線或訊號需要重等時，從點選到「注入已生效」最多約 30 分鐘。
+1. 開啟控制台，用公司信箱的 PIN 登入。
+2. 選擇 `R06` 和控制台顯示可用的 lane，點「注入」。先暖機 75 秒，再取得 600 秒連續健康基線。基線或訊號需要重等時，從點選到「注入已生效」最多約 30 分鐘。
 3. 畫面顯示「注入已生效」後，沿 Prometheus 或 SigNoz 連結查看同一個 lane 的變化。控制台顯示 harness 最新完整觀測窗的結帳成功率、結帳 p95 和 30 秒內入帳率。相同觀測窗供 Verifier 確認故障訊號與 SLO breach。確認後最多保留 180 秒。
 4. 點「還原」。還原生效後先等 30 秒穩定，再等 300 秒連續健康。訂單核對及清理通過後，畫面顯示「健康，已清理」，此時才能交還 lane。
 
@@ -117,4 +116,4 @@ Kubernetes Pod stdout 記錄收到的操作、HTTP 結果、已驗證的 Access 
 
 ## 交還及回收
 
-先停止接受新的 Demo 操作，確認各 run 已還原、恢復健康並清理。以 SIGTERM 關閉 worker 並等程序結束，再停止 port-forward。把 `full_signoz`、`publish_demo`、`expose_demo` 設為 `false`，撤回演練入口、DNS 及 lane API 的網路規則。正式 run 另外依原觀測規則撤下兩站觀測入口。核對沒有 demo lease 或故障 profile，並從 `sre-bench-public` 刪除 `demo-catalogue` 和 `demo-bridge` Secret 後交還 harness。完整回收沿用 [公開入口](public-access.md) 的 teardown。依保存要求刪除工作站的 bridge key、題庫投影及驗收材料。
+通知 harness 停排並停止新的 demo 操作，確認兩條 lane 各自已還原、健康、清理並釋放。切回 `demo_catalogue_only=true` 時維持 `demo_worker_release`，保留 journal PVC。關閉 `expose_demo_api` 與 `full_signoz`，撤回操作頁和完整 SigNoz。核對 worker 已退出，正式排程要回退舊協議時，等叢集內 worker 停寫且兩個 Lease 都空，再啟動舊排程。未完成還原的 lane 維持停排。完整回收前匯出需保留的稽核，將 `publish_demo`、`expose_demo` 設為 `false`，清除 `demo_budget_publisher` 與 `demo_worker_release`，依 [公開入口](public-access.md) 流程回收 DNS、Access 與公用 namespace 中的 Secrets、預算投影和 journal PVC，再回收核心 Terraform 的兩個 Lease。刪除工作站的 bridge key、題庫投影及到期驗收材料。

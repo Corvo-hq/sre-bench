@@ -8,7 +8,7 @@ const phases = {
     warmup: "健康暖機", baseline: "驗證 600 秒基線", qualifying: "等待故障訊號", active: "注入已生效",
     restore_requested: "已要求還原", restoring: "還原故障設定", recovering: "驗證恢復健康",
     cleaning: "清理測試資源", healthy: "健康，已清理", failed: "演練中止，已清理",
-    recovery_required: "待重試還原，lane 保留",
+    recovery_required: "待維護人員確認還原，lane 保留", unavailable: "無法確認 lane 租約",
 };
 
 function node(tag, text, className) {
@@ -18,10 +18,12 @@ function node(tag, text, className) {
     return value;
 }
 
-async function request(path, options) {
+async function request(path, options, showRunState = false) {
     const response = await fetch(path, options);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "請求失敗");
+    if (!response.ok && !(showRunState && [409, 503].includes(response.status) && phases[data.phase])) {
+        throw new Error(data.error || "請求失敗");
+    }
     return data;
 }
 
@@ -65,7 +67,7 @@ async function consolePage(config) {
         const lane = element("run-lane").value;
         const sequence = ++statusSequence;
         try {
-            const value = await request(`/api/run/state?lane=${lane}`);
+            const value = await request(`/api/run/state?lane=${lane}`, undefined, true);
             if (statusSequence === sequence) showRun(value);
         } catch (error) {
             if (statusSequence === sequence) {
@@ -128,13 +130,17 @@ async function consolePage(config) {
         }
         if (!results.length) list.append(node("p", "無符合的案例", "muted"));
     }
-    async function updateSlo() {
+    function setMetricsLink() {
         const lane = element("run-lane").value;
         if (config.links.prometheus) {
             const query = new URL("/api/v1/query", config.links.prometheus);
             query.searchParams.set("query", `histogram_quantile(0.95, sum by (le) (rate(rpc_server_call_duration_seconds_bucket{srebench_lane="${lane}",service_name="product-catalog"}[5m])))`);
             element("metrics").href = query;
         }
+    }
+    async function updateSlo() {
+        const lane = element("run-lane").value;
+        setMetricsLink();
         try {
             const snapshot = await request(`/api/slo?lane=${lane}`);
             if (element("run-lane").value !== lane) return;
@@ -158,27 +164,35 @@ async function consolePage(config) {
     }
     element("search").addEventListener("input", render);
     element("dataset").addEventListener("change", render);
-    element("run-lane").addEventListener("change", () => {
-        showRun(null);
+    if (config.catalogueOnly) {
+        buttons();
+        element("action-state").textContent = "目前僅開放案例瀏覽";
+        element("run-detail").textContent = "注入與還原等待共用演練排程接線。";
+        element("run-lane").addEventListener("change", setMetricsLink);
+        setMetricsLink();
+    } else {
+        element("run-lane").addEventListener("change", () => {
+            showRun(null);
+            updateRun();
+            updateSlo();
+        });
+        element("inject").addEventListener("click", () => command("inject"));
+        element("restore").addEventListener("click", () => command("restore"));
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) {
+                updateSlo();
+                if (!submitting) updateRun();
+            }
+        });
         updateRun();
         updateSlo();
-    });
-    element("inject").addEventListener("click", () => command("inject"));
-    element("restore").addEventListener("click", () => command("restore"));
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) {
-            updateSlo();
-            if (!submitting) updateRun();
-        }
-    });
-    updateRun();
-    updateSlo();
-    setInterval(() => {
-        if (!document.hidden && !submitting) updateRun();
-    }, 5000);
-    setInterval(() => {
-        if (!document.hidden) updateSlo();
-    }, 15000);
+        setInterval(() => {
+            if (!document.hidden && !submitting) updateRun();
+        }, 5000);
+        setInterval(() => {
+            if (!document.hidden) updateSlo();
+        }, 15000);
+    }
     try {
         cases = (await request("/api/catalogue")).cases;
         render();
