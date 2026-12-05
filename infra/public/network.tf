@@ -31,10 +31,15 @@ locals {
       }
     }
   )
-  workloads = { connector = local.connector, proxy = local.proxy }
+  all_origins = merge(local.origins_network, { for name, spec in local.demo_network : name => spec if var.expose_demo })
+  workloads   = merge({ connector = local.connector, proxy = local.proxy }, var.expose_demo ? { demo = local.demo } : {})
   destinations = {
-    connector = { for app, port in local.proxy_ports : app => { namespace = local.namespace, pods = local.proxy, port = port } }
-    proxy     = local.origins_network
+    connector = merge(
+      { for app, port in local.proxy_ports : app => { namespace = local.namespace, pods = local.proxy, port = port } },
+      var.expose_demo ? { demo = { namespace = local.namespace, pods = local.demo, port = 8090 } } : {}
+    )
+    proxy = local.origins_network
+    demo  = { for name, spec in local.demo_network : name => spec if var.expose_demo }
   }
 }
 
@@ -162,7 +167,7 @@ resource "kubernetes_network_policy_v1" "proxy_ingress" {
 }
 
 resource "kubernetes_network_policy_v1" "private_origins" {
-  for_each = var.deploy_connector ? local.origins_network : {}
+  for_each = { for name, origin in local.all_origins : name => origin if var.deploy_connector }
 
   metadata {
     name      = "public-origin-${each.key}"

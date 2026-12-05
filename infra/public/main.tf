@@ -163,6 +163,7 @@ locals {
     shop_2 = { namespace = "sre-bench-lane-02", port = 8083 }
   }
   origins = merge(
+    { for app, _ in local.demo_hosts : app => "http://${local.demo_host}:8090" },
     { for shop, config in local.shops : shop => "http://${local.proxy_host}:${config.port}" },
     {
       signoz     = "http://${local.proxy_host}:8084"
@@ -188,7 +189,7 @@ resource "cloudflare_zero_trust_access_policy" "employees" {
 }
 
 resource "cloudflare_zero_trust_access_application" "public" {
-  for_each = tomap(var.hostnames)
+  for_each = merge(tomap(var.hostnames), local.demo_hosts)
 
   account_id                  = var.account_id
   name                        = "${local.name} ${each.key}"
@@ -215,10 +216,11 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "public" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.public.id
   config = {
     ingress = concat([
-      for app, host in local.exposed_hosts : {
+      for app, host in merge(local.exposed_hosts, local.demo_hosts) : {
         hostname = host
         service  = local.origins[app]
         origin_request = {
+          http_host_header = contains(keys(local.demo_hosts), app) ? host : null
           access = {
             required  = true
             team_name = var.access_team
@@ -233,7 +235,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "public" {
 }
 
 resource "cloudflare_dns_record" "public" {
-  for_each = var.publish_dns ? local.exposed_hosts : {}
+  for_each = merge(var.publish_dns ? local.exposed_hosts : {}, var.publish_demo ? local.demo_hosts : {})
 
   zone_id = var.zone_id
   name    = each.value
@@ -247,6 +249,8 @@ resource "cloudflare_dns_record" "public" {
     cloudflare_zero_trust_tunnel_cloudflared_config.public,
     kubernetes_deployment_v1.connector,
     kubernetes_deployment_v1.proxy,
+    kubernetes_deployment_v1.demo,
+    kubernetes_service_v1.demo,
   ]
 }
 

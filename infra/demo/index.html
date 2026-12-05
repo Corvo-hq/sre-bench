@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SRE Bench Demo</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="bar"><a href="/" id="heading">SRE Bench <span>Demo</span></a><nav id="links" aria-label="服務入口"></nav></header>
+  <main>
+    <p id="notice" role="status">正在載入</p>
+    <section id="console" hidden>
+      <header class="intro"><h1>故障演練</h1><p>選擇案例和 lane，查看預期訊號與即時 SLO。</p></header>
+      <details class="directory"><summary>商店與 API 服務</summary><nav id="directory" aria-label="API 服務"></nav></details>
+      <div class="grid">
+        <section class="card" aria-labelledby="catalogue-title">
+          <div class="card-title"><h2 id="catalogue-title">案例目錄</h2><output id="case-count"></output></div>
+          <label>搜尋案例 <input id="search" type="search" placeholder="編號、機制或症狀"></label>
+          <label>資料集 <select id="dataset"><option value="">全部</option><option value="public">公開機制</option><option value="formal">Holdout</option><option value="replacement">替補</option></select></label>
+          <div id="cases" class="case-list" aria-label="案例清單"></div>
+        </section>
+        <div class="stack">
+          <section class="card" aria-labelledby="run-title">
+            <div class="card-title"><h2 id="run-title">演練操作</h2><span class="tag" id="action-state">等待 harness 接線</span></div>
+            <label>Lane <select id="run-lane"><option>lane-01</option><option>lane-02</option></select></label>
+            <div id="case-detail"><p>請從案例目錄選擇一題。</p></div>
+            <div class="actions"><button id="inject" disabled>注入</button><button id="restore" class="secondary" disabled>還原</button></div>
+          </section>
+          <section class="card" aria-labelledby="slo-title">
+            <div class="card-title"><h2 id="slo-title">即時 SLO</h2><span class="muted" id="slo-at"></span></div>
+            <div id="slo" class="metrics"></div>
+            <p class="obs-links"><a id="traces">SigNoz Traces ↗</a><a id="metrics">Prometheus ↗</a></p>
+          </section>
+          <section class="card" aria-labelledby="products-title">
+            <h2 id="products-title">AI SRE 回應</h2><ul id="products" class="products"></ul>
+          </section>
+        </div>
+      </div>
+    </section>
+    <section id="api" hidden>
+      <header class="intro"><h1 id="api-title"></h1><p id="api-operation" class="mono"></p></header>
+      <div class="grid api-grid">
+        <form id="api-form" class="card">
+          <h2>發出請求</h2>
+          <label>Lane <select id="api-lane"><option>lane-01</option><option>lane-02</option></select></label>
+          <label>JSON 參數 <textarea id="api-input" rows="11" spellcheck="false"></textarea></label>
+          <button id="send" type="submit">執行</button>
+        </form>
+        <section class="card"><div class="card-title"><h2>回應</h2><span id="api-result" role="status"></span></div><pre id="api-response">送出請求後會顯示 lane API 的回應。</pre></section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -33,7 +33,7 @@ resource "kubernetes_config_map_v1" "proxy" {
       "prometheus.html" = file("${path.module}/prometheus.html")
       "signoz.html"     = templatefile("${path.module}/signoz.html.tftpl", { org_id = var.signoz_org_id == null ? "" : var.signoz_org_id })
       "signoz.js"       = file("${path.module}/signoz.js")
-      "proxy.conf"      = templatefile("${path.module}/proxy.conf.tftpl", { prometheus = local.prometheus, signoz = local.signoz, shops = local.shops })
+      "proxy.conf"      = templatefile("${path.module}/proxy.conf.tftpl", { prometheus = local.prometheus, signoz = local.signoz, shops = local.shops, full_signoz = var.full_signoz })
     }
   )
 }

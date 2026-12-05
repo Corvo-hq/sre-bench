@@ -1,5 +1,7 @@
 # K656 公開入口
 
+Demo 窗口的完整 SigNoz UI、案例控制台及 API 操作頁見 [K656 Demo](demo.md)。以下為一般觀測入口的設定。
+
 H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Universal SSL 憑證有效且涵蓋以下名稱。
 
 | 網址 | 內容 |

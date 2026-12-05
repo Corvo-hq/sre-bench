@@ -79,6 +79,28 @@ server {
     location / { return 404; }
 }
 
+%{ if full_signoz ~}
+server {
+    listen 8084;
+    # The native UI uses its existing SigNoz accounts and sessions.
+    client_max_body_size 2m;
+    proxy_read_timeout 30s;
+    proxy_set_header Cookie "";
+    proxy_set_header Cf-Access-Jwt-Assertion "";
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options "nosniff" always;
+
+    if ($uri ~ "%") { return 404; }
+    location ~* ^/(?:api/v[0-9]+/register|signup|sign-up)(?:/|$) { return 404; }
+    location /api/ {
+        limit_req zone=public_queries burst=20 nodelay;
+        proxy_pass http://${signoz}:8080/api/;
+    }
+    location / {
+        proxy_pass http://${signoz}:8080/;
+    }
+}
+%{ else ~}
 server {
     listen 8084;
     root /srv/cases;
@@ -130,6 +152,7 @@ server {
     location / { return 404; }
 }
 
+%{ endif ~}
 %{ for key, shop in shops ~}
 server {
     listen ${shop.port};
