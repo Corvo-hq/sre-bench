@@ -22,8 +22,10 @@ from harness.grader import Gold, export_review, grade, judge
 from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST
 from harness.live import transport
 from harness.live.evidence import checkout_samples, merge_samples
+from harness.live.kafka_quota import KafkaQuotaFault
 from harness.live.pilot import fault_orders
 from harness.live.probe import SAMPLE_MINIMUM, window
+from harness.live.reset import KAFKA_CLI_TIMEOUT, create_topic, topic_offsets
 from harness.runner import Case, KillSwitch, RESET_CHECKS, Run, Runner
 from harness.schedule import runs
 from harness.service import RunService
@@ -69,6 +71,26 @@ class ShippingTransportTests(unittest.IsolatedAsyncioTestCase):
 
 
 class LaneLifecycleTests(unittest.TestCase):
+    def test_kafka_admin_does_not_inherit_the_broker_heap_or_agent(self):
+        client = Mock()
+        lane = Lane("lane-01")
+        generation = "a" * 32
+        topic = f"k656-pilot-{generation}"
+        with patch("harness.live.reset.command", return_value="") as command:
+            create_topic(client, lane, topic, partition_count=1)
+            topic_offsets(client, lane, topic)
+            self.assertIsNone(KafkaQuotaFault(client)._rate(lane, f"k656-{generation}-a"))
+
+        self.assertEqual(len(command.call_args_list), 3)
+        for call, script in zip(command.call_args_list, (
+            "kafka-topics.sh", "kafka-get-offsets.sh", "kafka-configs.sh",
+        ), strict=True):
+            self.assertEqual(call.args[:2], (client, lane))
+            self.assertEqual(call.args[2][:7], ["exec", "deploy/kafka", "--", "env", "-u", "KAFKA_OPTS",
+                                                 "KAFKA_HEAP_OPTS=-Xms32m -Xmx96m"])
+            self.assertIn(f"/opt/kafka/bin/{script}", call.args[2])
+            self.assertEqual(call.kwargs["timeout"], KAFKA_CLI_TIMEOUT)
+
     def test_stale_pilot_cannot_replace_the_current_lifecycle_request(self):
         client = KubeLifecycle(Path("/tmp/kubeconfig"), "gke_corvo-qa_pilot_sre-bench-k656", writable=True)
         lane = Lane("lane-01")
