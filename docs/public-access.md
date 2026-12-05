@@ -8,7 +8,7 @@ H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Uni
 | [bench-shop-2.corvoai.io](https://bench-shop-2.corvoai.io/) | lane-02 商店 |
 | [bench-signoz.corvoai.io](https://bench-signoz.corvoai.io/) | SigNoz 近期 trace 與 trace ID 查詢 |
 | [bench-prometheus.corvoai.io](https://bench-prometheus.corvoai.io/) | PromQL 表單與唯讀查詢 API |
-| [bench-cases.corvoai.io](https://bench-cases.corvoai.io/) | 公開機制目錄與試跑報告 |
+| [bench-cases.corvoai.io](https://bench-cases.corvoai.io/) | 試跑報告、故障機制目錄與正式候選題目 |
 
 目前觀測堆疊未部署 Grafana，因此沒有 Grafana 入口。Prometheus 允許 GET/HEAD 的 query、query_range、labels、label values、series，查詢有速率與等待時間上限。商店代理阻擋旗標設定、負載產生、遙測接收及其他管理路徑。SigNoz 查詢頁須另以受邀 Viewer 帳號登入，管理員透過私有介面管理帳號。公開代理僅提供登入、最多 50 筆近期 trace 的固定查詢、依 trace ID 查詢。代理自行產生時間範圍及查詢內容，並拒絕任意 SQL、註冊與管理 API。
 
@@ -26,11 +26,12 @@ H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Uni
    ```
 
    檔案須包含 `account_id`、`zone_id`、`access_team`、`access_idp_id`、`access_idp_mode`、`access_key_ips`、`kubeconfig`、`kube_context` 和絕對路徑 `cases_dir`。`access_idp_id` 填入所選 IdP 的 ID。`hostnames` 可覆寫上表五個名稱。Cloudflare 簽章服務 IPv4 位址變動時，重新執行 discover 並先更新 egress 政策。
-3. 產生靜態快照並檢查同名 DNS、重疊 Access app 與 TLS。腳本只從固定的公開 GitHub commit 下載兩個檔案、校對 SHA-256，並將報告轉成轉義後的 HTML。更新快照時重新審閱兩個公開來源和雜湊。正式題庫沒有任何下載、掛載或路由。
+3. 產生靜態快照並檢查同名 DNS、重疊 Access app 與 TLS。建置預設讀取 repo 中的試跑快照與機制目錄。指定本機 `suite.json` 才會加入正式候選與健康對照的展示欄位。原始題庫保留在部署工作站，站點只掛載靜態產物。試跑資料更新方式見[報告建置](report-site.md)。
 
    ```bash
    config="$SRE_BENCH_CACHE/public.tfvars.json"
-   scripts/public-cases.py "$(jq -er .cases_dir "$config")"
+   scripts/public-cases.py "$(jq -er .cases_dir "$config")" \
+     --holdout "$SRE_BENCH_CACHE/sre-bench-holdout/suite.json"
    scripts/public-cloudflare.py preflight --inputs "$config"
    terraform -chdir=infra/public init -backend-config="bucket=$state_bucket" -backend-config=prefix=k656/public
    terraform -chdir=infra/public plan -var-file="$config" -out="$SRE_BENCH_CACHE/public-core.tfplan"
@@ -87,8 +88,8 @@ H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Uni
 
 ## 驗收
 
-- 用無 cookie 的 HTTPS GET 測每個 hostname 的 `/`，以及 cases 的 JSON 和報告、Prometheus 查詢及 SigNoz API。逐一確認是 302，且 `Location` 起於核准的 Access team 登入網域。若任一 origin 可匿名開啟，立即撤回 DNS。
-- 由 `@corvoai.io` 登入，在兩個商店分別確認目錄與購物車，並在 harness 核准時段用合成資料驗證結帳。用受邀 Viewer 查看近期 lane traces 並查詢一個 trace ID。確認公開入口拒絕任意 ClickHouse SQL、SigNoz 註冊、邀請、API key 和資料保留設定。Google 模式要實測 Workspace MFA。Prometheus 執行首頁預填查詢，確認兩條 lane 各有時序資料。Cases 開啟兩份公開來源。再用非公司帳號確認拒絕，並在已登入的瀏覽器確認兩個商店的管理路徑、Prometheus 寫入和 reload、cases 的 `/holdout`、`/sre-bench-holdout`、`/catalog/` 與 `/.git/config` 都無法存取。
+- 用無 cookie 的 HTTPS GET 測每個 hostname 的 `/`，以及 cases 的 `/formal-cases.json`、`/mechanisms.json`、`/pilot-report.html`、`/report.js` 和 `/report.css`，另測 Prometheus 查詢及 SigNoz API。逐一確認是 302，且 `Location` 起於核准的 Access team 登入網域。若任一 origin 可匿名開啟，立即撤回 DNS。
+- 由 `@corvoai.io` 登入，在兩個商店分別確認目錄與購物車，並在 harness 核准時段用合成資料驗證結帳。用受邀 Viewer 查看近期 lane traces 並查詢一個 trace ID。確認公開入口拒絕任意 ClickHouse SQL、SigNoz 註冊、邀請、API key 和資料保留設定。Google 模式要實測 Workspace MFA。Prometheus 執行首頁預填查詢，確認兩條 lane 各有時序資料。Cases 驗證首頁、題目篩選與搜尋、正式候選分頁和逐輪紀錄。再用非公司帳號確認拒絕，並在已登入的瀏覽器確認兩個商店的管理路徑、Prometheus 寫入和 reload、cases 的 `/suite.json`、`/sre-bench-holdout`、`/catalog/` 與 `/.git/config` 都無法存取。
 - 記錄狀態碼和結果即可。請勿記錄登入 redirect 的完整查詢字串、cookie 或任何 token。
 
 ## Holdout 時段
