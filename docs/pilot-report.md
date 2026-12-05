@@ -11,7 +11,7 @@
 每輪使用正式流量確認 75 秒暖機後，另開 600 秒健康基線。代理需讀到空設定，Catalog 需完成 rollout，才開始確認 30 秒穩定窗，再另開 300 秒恢復窗。四項 SLO、最低樣本數及所需機制發作次數沿用原值。
 
 - R06 已清理 3/3 輪，基線通過 3 輪，完整通過 0 輪。
-- I35 已清理 1/3 輪，基線通過 2 輪，完整通過 1 輪。
+- I35 已清理 2/3 輪，基線通過 2 輪，完整通過 2 輪。
 - R10 已清理 2/3 輪，基線通過 1 輪，完整通過 1 輪。
 
 ## Infra 接線後三輪驗收
@@ -44,6 +44,7 @@
 | R10 | lane-01 | `bed2cf9535d042b081ecea1731a7e7fc` | 2026-12-04T21:20:00+00:00 | 2026-12-04T21:20:56+00:00 | 2026-12-04T21:21:45+00:00 | 2026-12-04T21:22:53+00:00 | 未通過 | 2026-12-04T21:32:05+00:00 |
 | R10 | lane-01 | 重跑 1 · `7ec181cc01a54ff5930861b0f90eb339` | 2026-12-04T23:21:00+00:00 | 2026-12-04T23:21:54+00:00 | 2026-12-04T23:22:00+00:00 | 2026-12-04T23:23:06+00:00 | 2026-12-04T23:29:45+00:00 | 2026-12-04T23:30:51+00:00 |
 | R10 | lane-01 | 重跑 2 · `de0e1639dde24c9b85221256f44c1151` | — | — | — | — | — | 2026-12-04T23:59:44+00:00 |
+| R10 | lane-01 | 重跑 3 · `eaa60cc8182d4998bcef851772425939` | — | — | — | — | — | — |
 | N11 | — | 未執行 | — | — | — | — | — | — |
 | N12 | — | 未執行 | — | — | — | — | — | — |
 | D16 | lane-02 | `2bf7ce9bac324fe69f96756e34e3d1b8` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:15+00:00 | 2026-12-04T20:39:30+00:00 | 2026-12-04T20:40:32+00:00 | 未通過 | 2026-12-04T20:49:40+00:00 |
@@ -62,7 +63,8 @@
 | I35 | lane-02 | `fa5cb6430ea0469c9bbbbe13305d4f37` | 未通過 | — | — | — | — | 2026-12-04T22:02:39+00:00 |
 | I35 | lane-02 | `11018e0347724351807d4810fdabe49c` | 未通過 | — | — | — | — | 2026-12-04T22:24:22+00:00 |
 | I35 | lane-02 | 重跑 1 · `37bcfb570fb64e88ba52f1c477fc384f` | 2026-12-04T23:23:00+00:00 | 2026-12-04T23:23:53+00:00 | 2026-12-04T23:24:30+00:00 | 2026-12-04T23:26:06+00:00 | 2026-12-04T23:38:45+00:00 | 2026-12-04T23:39:59+00:00 |
-| I35 | lane-02 | 重跑 2 · `9693379715ec49539eba983817fc5c51` | 2026-12-05T00:20:30+00:00 | 2026-12-05T00:21:22+00:00 | 2026-12-05T00:22:00+00:00 | 2026-12-05T00:23:37+00:00 | — | — |
+| I35 | lane-02 | 重跑 2 · `9693379715ec49539eba983817fc5c51` | 2026-12-05T00:20:30+00:00 | 2026-12-05T00:21:22+00:00 | 2026-12-05T00:22:00+00:00 | 2026-12-05T00:23:37+00:00 | 2026-12-05T00:30:45+00:00 | 2026-12-05T00:31:57+00:00 |
+| I35 | lane-02 | 重跑 3 · `5d51f5b4da8242438356c4480bdb4819` | — | — | — | — | — | — |
 
 ## 驗證摘要
 
@@ -79,12 +81,14 @@
 - R10 `bed2cf9535d042b081ecea1731a7e7fc`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。7 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 16.1 至 29.5 ms。`recovery` 失敗，原因為 `Independent verifier did not confirm the required window`。還原後收集到 33 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 2 個、`shipping` 4 個。還原後的 `checkout` breach 窗 p95 最高為 1058 ms。還原後的 `shipping` breach 窗 p95 最高為 35.3 ms。
 - R10 `7ec181cc01a54ff5930861b0f90eb339`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-peak`。暖機觀測通過於 2026-12-04T23:10:00+00:00。還原穩定觀測通過於 2026-12-04T23:23:45+00:00。從還原設定到確認工作負載已套用約 3 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原後收集到 20 個完整觀測窗。4 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 20.2 至 37.8 ms。核對 180 筆 Checkout 訂單，0 筆缺失或重複。
 - R10 `de0e1639dde24c9b85221256f44c1151`。條件 `peak`、強度 `4`。`reset` 失敗，原因為 `Kafka offset read timed out after 30 seconds`。
+- R10 `eaa60cc8182d4998bcef851772425939`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-peak`。暖機觀測通過於 2026-12-05T00:29:45+00:00。
 - D17 `1a49fe61246047c093e19dafd7e1558d`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。6 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 12.2 至 666.7 ms。核對 239 筆 Checkout 訂單，0 筆缺失或重複。
 - I35 `e5798a653ff642869b9b31509c81f44a`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 51 個完整觀測窗。基線的 SLO breach 分布為 `checkout` 1 個、`payment` 1 個、`shipping` 49 個。基線的 SLO 量測缺口 分布為 `payment` 1 個。基線的 `checkout` breach 窗 p95 最高為 1081.8 ms。基線的 `shipping` breach 窗 p95 最高為 1134.8 ms。
 - I35 `fa5cb6430ea0469c9bbbbe13305d4f37`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 50 個完整觀測窗。基線的 SLO breach 分布為 `shipping` 1 個。基線的 `shipping` breach 窗 p95 最高為 272.6 ms。
 - I35 `11018e0347724351807d4810fdabe49c`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 77 個完整觀測窗。基線的 SLO breach 分布為 `checkout` 2 個、`payment` 1 個、`shipping` 5 個。基線的 SLO 量測缺口 分布為 `payment` 1 個。基線的 `checkout` breach 窗 p95 最高為 1092.3 ms。基線的 `shipping` breach 窗 p95 最高為 432.4 ms。
 - I35 `37bcfb570fb64e88ba52f1c477fc384f`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `quote-expiry`。暖機觀測通過於 2026-12-04T23:10:00+00:00。還原穩定觀測通過於 2026-12-04T23:28:00+00:00。從還原設定到確認工作負載已套用約 71 秒。暖機期間收集到 9 個完整觀測窗。暖機期間的 SLO breach 分布為 `shipping` 1 個。暖機期間的 `shipping` breach 窗 p95 最高為 465.9 ms。基線起算至驗收時間收集到 48 個完整觀測窗。基線起算至驗收時間的 SLO breach 分布為 `shipping` 1 個。基線起算至驗收時間的 `shipping` breach 窗 p95 最高為 261.5 ms。還原設定寫入後、生效前仍有 2 個窗帶機制訊號。還原後收集到 39 個完整觀測窗。還原後的 SLO breach 分布為 `shipping` 2 個。還原後的 `shipping` breach 窗 p95 最高為 271.4 ms。8 個完整注入窗中，4 個含機制訊號，3 個出現 `shipping` breach，3 個同時出現兩者。注入期間 `shipping` p95 介於 53.2 至 488 ms。核對 450 筆 Checkout 訂單，0 筆缺失或重複。
-- I35 `9693379715ec49539eba983817fc5c51`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `quote-expiry`。暖機觀測通過於 2026-12-05T00:09:30+00:00。還原穩定觀測通過於 2026-12-05T00:24:45+00:00。從還原設定到確認工作負載已套用約 32 秒。
+- I35 `9693379715ec49539eba983817fc5c51`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `quote-expiry`。暖機觀測通過於 2026-12-05T00:09:30+00:00。還原穩定觀測通過於 2026-12-05T00:24:45+00:00。從還原設定到確認工作負載已套用約 32 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原設定寫入後、生效前仍有 1 個窗帶機制訊號。還原後收集到 20 個完整觀測窗。8 個完整注入窗中，3 個含機制訊號，3 個出現 `shipping` breach，3 個同時出現兩者。注入期間 `shipping` p95 介於 88.2 至 477.5 ms。核對 360 筆 Checkout 訂單，0 筆缺失或重複。
+- I35 `5d51f5b4da8242438356c4480bdb4819`。條件 `region-a`、強度 `40`。
 - T21 `d7f4aaa1fe8542d1967faf90a5642184`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。4 個完整注入窗中，4 個含機制訊號，2 個出現 `ledger` breach，2 個同時出現兩者。核對 180 筆 Checkout 訂單，1 筆缺失或重複。`recovery` 失敗，原因為 `Fault-period Checkout orders did not all reach Accounting`。還原後收集到 37 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 2 個。還原後的 SLO 量測缺口 分布為 `payment` 1 個。還原後的 `checkout` breach 窗 p95 最高為 1098.8 ms。
 - T21 `0175928c69164b6f9367b8126065bc1e`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 77 個完整觀測窗。基線的 SLO breach 分布為 `checkout` 3 個、`payment` 1 個。基線的 SLO 量測缺口 分布為 `ledger` 1 個、`payment` 1 個。基線的 `checkout` breach 窗 p95 最高為 1149.2 ms。
 - T21 `8553005ae6a24330a691f53859ded589`。條件 `dataset-a`、強度 `60`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。4 個完整注入窗中，4 個含機制訊號，2 個出現 `ledger` breach，2 個同時出現兩者。核對 180 筆 Checkout 訂單，0 筆缺失或重複。
