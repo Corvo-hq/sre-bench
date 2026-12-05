@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 remove_default_network() {
+    # Audit timestamp for the original corvo-qa activation. A new activation supplies its own timestamp.
     local enabled_at=${1:-2026-12-04T19:47:30.418553Z}
     local current rules name names
     local checker="$(dirname "${BASH_SOURCE[0]}")/default-network-check.py"

@@ -19,3 +19,5 @@
 兩個 `HTTPRoute` 共用 `10.187.0.4` 的 `INTERNAL_MANAGED` forwarding rule。四個專用 namespace 的 Service 均未使用 LoadBalancer 或 NodePort。
 
 2026-12-05 審查修正後，在兩個 lane 重跑雙後端探針。Prometheus／SigNoz metric、Loki／SigNoz log、Tempo／SigNoz trace、跨 lane 隔離、規則檢查與 Alertmanager webhook 均通過。一般 lane Pod 到本 lane DB 的 TCP 5432 也已收緊。新版額外用帶 Collector 標籤的 Pod 和真實觀測、lifecycle 身分核對權限，步驟見 [K656 pilot 接線](pilot-infra.md)。
+
+下次部署 SigNoz 時，`scripts/deploy.sh observability` 會先建立或沿用帶 K656 標籤的 `sre-bench-clickhouse-auth` Secret。Chart 以 `sre_bench_signoz` 連線，ClickHouse operator 和 SigNoz 元件各自引用 Secret 的雜湊與密碼欄位。既有試跑的切換安排在維護時段，升級後執行 `scripts/verify-observability.sh` 驗證雙後端讀寫。

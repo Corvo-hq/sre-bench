@@ -72,6 +72,10 @@ credentials=${dsn#postgresql://}
 export PGPASSWORD=${credentials#*:}
 PGPASSWORD=${PGPASSWORD%%@*}
 export PGUSER=sre_bench_observer PGHOST=astronomy-db PGDATABASE=astronomy_db PGCONNECT_TIMEOUT=5
+[ "$(psql -XAtq -v ON_ERROR_STOP=1 -c 'SELECT sre_bench_health.pg_hba_ready()')" = t ] || {
+    printf 'Unexpected K656 pg_hba rules.\n' >&2
+    exit 1
+}
 psql -Xq -v ON_ERROR_STOP=1 -c 'SELECT order_id, k656_recorded_at FROM accounting."order" LIMIT 1' >/dev/null
 psql -Xq -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM accounting.shipping WHERE order_id IS NULL' >/dev/null
 psql -Xq -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
@@ -93,10 +97,15 @@ BEGIN
 END
 $probe$;
 SQL
-if PGUSER=postgres psql -Xq -c 'SELECT 1' >/dev/null 2>&1; then
+if rejection=$(LC_ALL=C PGSSLMODE=disable PGUSER=postgres psql -Xq -c 'SELECT 1' 2>&1); then
+    printf 'Unexpected successful remote PostgreSQL administrator login.\n' >&2
     exit 1
 fi
-printf 'Observer SQL read allowed and write and PostgreSQL administrator login denied.\n'
+if ! printf '%s\n' "$rejection" | grep -Fq 'pg_hba.conf rejects connection'; then
+    printf 'Remote PostgreSQL administrator login did not fail at the pg_hba rule.\n' >&2
+    exit 1
+fi
+printf 'Observer SQL read allowed; writes denied and pg_hba rejected remote PostgreSQL administrator login.\n'
 """
 COLLECTOR_PROBE = r"""
 import os, socket

@@ -2,6 +2,10 @@ global:
   storageClass: sre-bench-pd
   clusterName: sre-bench-k656
 clickhouse:
+  user: sre_bench_signoz
+  existingSecret: sre-bench-clickhouse-auth
+  existingSecretPasswordKey: password
+  existingSecretPasswordSha256Key: password_sha256_hex
   resources:
     requests:
       cpu: 350m

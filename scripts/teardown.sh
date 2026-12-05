@@ -160,8 +160,16 @@ done
 existing=$(lookup compute networks describe "$network")
 if [[ -n $existing ]]; then
     marked <<<"$existing"
+    rules=$(gc compute firewall-rules list --filter="network:$network" --format='json(name,network)')
+    leftovers=$(jq -r --arg project "$project" --arg network "$network" --arg cluster "$cluster" '
+        .[] | select((.network // "") | endswith("/projects/\($project)/global/networks/\($network)"))
+        | .name | select(startswith("gke-\($cluster)-") or
+            (startswith("gkegw1-") and contains("-\($network)-")))
+    ' <<<"$rules")
+    while IFS= read -r name; do
+        [[ -z $name ]] || gc compute firewall-rules delete "$name" --format=none
+    done <<<"$leftovers"
     gc compute networks delete "$network"
 fi
 
-printf 'Manually delete the K656 budget and its K656 Pub/Sub topic and subscription after billing verification.\n'
-printf 'Retained the versioned state bucket and Secret Manager CA backup for recovery.\n'
+printf 'Retained the K656 budget, Pub/Sub, versioned state and CA backup. See docs/decisions.md for the closeout deadline.\n'

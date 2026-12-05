@@ -19,6 +19,37 @@ chart() {
     printf '%s\n' "$archive"
 }
 
+ensure_clickhouse_secret() {
+    local namespace=sre-bench-observability name=sre-bench-clickhouse-auth existing labelled
+    existing=$(kube -n "$namespace" get secret "$name" --ignore-not-found -o name)
+    if [[ -n $existing ]]; then
+        labelled=$(kube -n "$namespace" get secrets -l "$labels" --field-selector "metadata.name=$name" -o name)
+        if [[ $labelled != "$existing" ]]; then
+            printf 'Cannot verify K656 ownership of Secret %s/%s.\n' "$namespace" "$name" >&2
+            return 1
+        fi
+        return
+    fi
+    python3 - "$namespace" "$name" <<'PY' | kube create -f -
+import hashlib
+import json
+import secrets
+import sys
+
+password = secrets.token_hex(32)
+print(json.dumps({
+    "apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+    "metadata": {
+        "namespace": sys.argv[1], "name": sys.argv[2],
+        "labels": {"sre-bench": "true", "sre-bench-card": "k656"},
+    },
+    "stringData": {
+        "password": password, "password_sha256_hex": hashlib.sha256(password.encode()).hexdigest(),
+    },
+}))
+PY
+}
+
 case "${1:-}" in
     lanes)
         archive=$(chart opentelemetry-demo 0.42.8 c2036741c35424e26bace06471c342f82e4ebcae7a1d2afebb72bd9b427c0aa6 \
@@ -31,10 +62,11 @@ case "${1:-}" in
             rendered=$(mktemp "$cache/lane.XXXXXX")
             trap 'rm -f "$rendered"' EXIT
             python3 infra/render.py lane --chart "$archive" --lane "$lane" >"$rendered"
-            python3 -c 'import sys,yaml; yaml.safe_dump_all((x for x in yaml.safe_load_all(sys.stdin) if x and x["kind"] == "Namespace"), sys.stdout)' <"$rendered" | kube apply -f -
+            python3 infra/render.py partition --group namespace <"$rendered" | kube apply -f -
             bash scripts/lane-credentials.sh "$namespace" ensure
-            kube apply -f "$rendered"
+            python3 infra/render.py partition --group infrastructure <"$rendered" | kube apply -f -
             bash scripts/lane-credentials.sh "$namespace" install
+            python3 infra/render.py partition --group db-clients <"$rendered" | kube apply -f -
             bash scripts/lifecycle-rbac.sh "$namespace"
             for application in accounting product-catalog; do
                 kube -n "$namespace" rollout status "deployment/$application" --timeout=5m
@@ -53,6 +85,7 @@ case "${1:-}" in
             -o jsonpath='{.items[?(@.addressType=="IPv4")].endpoints[*].addresses[*]}')
         export SRE_BENCH_API_IPS="$SRE_BENCH_API_IPS $endpoints"
         python3 infra/render.py observability | kube apply --server-side -f -
+        ensure_clickhouse_secret
         helm upgrade --install signoz "$archive" --kube-context "$context" --namespace sre-bench-observability \
             --values infra/observability/signoz.yaml --post-renderer ./infra/signoz_post_render.py --timeout 15m
         ;;

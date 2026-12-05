@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -189,6 +190,12 @@ def lane_documents(lane, chart):
         filename: (ROOT / "lane" / filename).read_text()
         for filename in ("mock.py", "payment-hook.cjs")
     })
+    db_config = {
+        filename: (ROOT / "lane" / filename).read_text()
+        for filename in ("pg_hba.conf", "db-install.sh", "db-health.sql")
+    }
+    db_config["observer.sql"] = (ROOT / "terraform" / "observer.sql").read_text()
+    yield config_map("sre-bench-db-config", ns, db_config)
     yield from_frontend_route(lane, ns)
     yield resource(
         "networking.gke.io/v1", "HealthCheckPolicy", "frontend-proxy", ns,
@@ -204,6 +211,9 @@ def lane_documents(lane, chart):
     for doc in from_helm(chart, "demo", ns, ROOT / "lane" / "values.yaml"):
         doc["metadata"]["namespace"] = ns
         name = doc["metadata"]["name"]
+        if doc["kind"] == "ConfigMap" and name == "postgresql-init":
+            # The official entrypoint processes init files in name order, after upstream init.sql.
+            doc["data"]["zz-sre-bench.sh"] = "/bin/sh /sre-bench-db/db-install.sh\n"
         if doc["kind"] == "Service" and name == "kafka":
             # The single KRaft controller must resolve itself before the broker is ready.
             doc["spec"]["publishNotReadyAddresses"] = True
@@ -221,6 +231,24 @@ def lane_documents(lane, chart):
                                "kafka": ("orders-kafka", "/var/lib/kafka/data")}[name]
                 spec["volumes"] = (spec.get("volumes") or []) + [volume_claim("persistent-data", claim)]
                 container["volumeMounts"] = (container.get("volumeMounts") or []) + [mount("persistent-data", path)]
+                if name == "astronomy-db":
+                    template["metadata"].setdefault("annotations", {})["sre-bench/db-config-sha256"] = (
+                        hashlib.sha256(json.dumps(db_config, sort_keys=True).encode()).hexdigest())
+                    spec["volumes"] += [config_volume("db-config", "sre-bench-db-config"), {
+                        "name": "observer-dsn", "secret": {
+                            "secretName": "sre-bench-observer-db", "optional": True,
+                            "items": [{"key": "dsn", "path": "dsn"}],
+                        },
+                    }]
+                    container["volumeMounts"] += [
+                        mount("db-config", "/sre-bench-db", readOnly=True),
+                        mount("observer-dsn", "/sre-bench-observer-db", readOnly=True),
+                    ]
+                    container["command"] += ["-c", "hba_file=/sre-bench-db/pg_hba.conf"]
+                    container["readinessProbe"] = {
+                        "exec": {"command": ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "astronomy_db"]},
+                        "periodSeconds": 5,
+                    }
                 if name == "kafka":
                     spec.setdefault("securityContext", {})["fsGroup"] = 1000
                     container["resources"]["requests"]["memory"] = "600Mi"
@@ -274,10 +302,27 @@ def edge_documents():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("scope", choices=["edge", "lane", "observability"])
+    parser.add_argument("scope", choices=["edge", "lane", "observability", "partition"])
     parser.add_argument("--chart", type=Path)
     parser.add_argument("--lane", choices=LANES)
+    parser.add_argument("--group", choices=["namespace", "infrastructure", "db-clients"])
     args = parser.parse_args()
+    if args.scope == "partition":
+        if not args.group:
+            parser.error("partition requires --group")
+        docs = []
+        for doc in yaml.safe_load_all(sys.stdin):
+            if not doc:
+                continue
+            group = "infrastructure"
+            if doc["kind"] == "Namespace":
+                group = "namespace"
+            elif doc["kind"] == "Deployment" and doc["metadata"]["name"] in ("accounting", "product-catalog"):
+                group = "db-clients"
+            if group == args.group:
+                docs.append(doc)
+        yaml.safe_dump_all(docs, sys.stdout, sort_keys=False)
+        return
     if args.scope == "edge":
         docs = edge_documents()
     elif args.scope == "lane" and args.chart and args.lane:
