@@ -561,7 +561,8 @@
         "intensity": [
           150,
           300,
-          500
+          500,
+          700
         ],
         "intensity_unit": "milliseconds",
         "traffic": [
