@@ -245,11 +245,14 @@ def markdown(events, cloud_budget=None):
                     facts.extend(finding.rstrip("。") for finding in diagnosis["findings"])
             if failure := stages.get("failed"):
                 reason = failure["reason"]
-                if failure["failed_stage"] == "reset" and "kafka-get-offsets.sh" in reason and "timed out" in reason:
-                    reason = "Kafka offset read timed out after 30 seconds"
+                if failure["failed_stage"] == "reset" and "timed out" in reason:
+                    if "kafka-get-offsets.sh" in reason:
+                        reason = "Kafka offset read timed out"
+                    if "kafka-topics.sh" in reason and "--create" in reason:
+                        reason = "Kafka topic creation timed out"
                 if (fault == "K30" and failure["failed_stage"] == "inject"
                         and all(term in reason for term in ("kafka-configs.sh", "--describe", "timed out"))):
-                    reason = "Kafka producer quota read timed out after 30 seconds"
+                    reason = "Kafka producer quota read timed out"
                 facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{reason}`")
                 bounds = {
                     "warmup": ("warmup_started", "暖機"),
