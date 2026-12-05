@@ -59,7 +59,18 @@ H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Uni
      port-forward --address=127.0.0.1 service/signoz 18080:8080
    ```
 
-   管理員從已有授權的工作站將 Secret 的密碼直接匯入公司核准的密碼管理器，再登入本機私有介面。若需交接，由既有管理員使用核准的密碼管理器分享。從私有介面邀請個別 `@corvoai.io` Viewer，使用者完成邀請後可登入查詢頁。密碼輪替時同步更新私有 SigNoz 帳號和 Secret，然後執行 `public-signoz.py check` 驗證。
+   部署後，管理員在有 GKE 讀取授權的私有工作站執行下列指令。Linux Wayland 使用 `wl-copy`，macOS 把最後一行換成 `pbcopy`。關閉剪貼簿歷史與同步，貼到公司核准的密碼管理器後清除剪貼簿。
+
+   ```bash
+   source scripts/gcp.env.sh
+   set -o pipefail
+   kubectl --context "$SRE_BENCH_CONTEXT" -n sre-bench-observability \
+     get secret sre-bench-signoz-admin -o jsonpath='{.data.password}' |
+     base64 -d |
+     wl-copy --paste-once
+   ```
+
+   管理員在 `http://127.0.0.1:18080` 登入。若需交接，由既有管理員使用核准的密碼管理器分享。從私有介面邀請個別 `@corvoai.io` Viewer，使用者完成邀請後可登入查詢頁。密碼輪替時同步更新私有 SigNoz 帳號和 Secret，然後執行 `public-signoz.py check` 驗證。
 6. 重新檢查 DNS、TLS 與所有 Access app，只以 Terraform state 裡的 ID 和對應網址辨識本站的 app。若先發布兩個商店與 cases 共三個網址，使用 `expose_observability=false`。發布觀測入口則用 `true`。
 
    ```bash
