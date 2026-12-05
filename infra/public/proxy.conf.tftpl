@@ -11,6 +11,28 @@ proxy_set_header Cookie "";
 log_format route '$request_method $uri $status';
 access_log /dev/stdout route;
 
+# Limit aggregate query traffic per proxy replica. The key is the listener
+# port, so changing client IPs or opening more connections cannot bypass it.
+limit_req_zone $server_port zone=public_queries:1m rate=4r/s;
+limit_req_zone $server_port zone=signoz_sessions:1m rate=1r/s;
+limit_req_status 429;
+
+upstream signoz_read {
+    server ${signoz}:8080;
+}
+
+upstream prometheus_read {
+    server ${prometheus}:9090;
+}
+
+# Bound the time range of the fixed trace query even if called outside the UI.
+map $msec $trace_start {
+    "~^(?<trace_bucket>[0-9]{7})[0-9]{3}[.][0-9]{3}$" "$${trace_bucket}000000";
+}
+map $msec $trace_end {
+    "~^(?<trace_seconds>[0-9]{10})[.](?<trace_ms>[0-9]{3})$" "$trace_seconds$trace_ms";
+}
+
 server {
     listen 8080;
     root /srv/cases;
@@ -33,6 +55,8 @@ server {
 server {
     listen 8081;
     root /srv/cases;
+    limit_req zone=public_queries burst=6 nodelay;
+    proxy_read_timeout 15s;
 
     if ($request_method !~ ^(GET|HEAD)$) { return 405; }
     location = / {
@@ -49,6 +73,60 @@ server {
     }
     location = /api/v1/series {
         proxy_pass http://${prometheus}:9090/api/v1/series;
+    }
+    location ~ "^/api/v1/label/[a-zA-Z_][a-zA-Z0-9_]{0,127}/values$" {
+        proxy_pass http://prometheus_read$uri$is_args$args;
+    }
+    location / { return 404; }
+}
+
+server {
+    listen 8084;
+    root /srv/cases;
+    client_max_body_size 4k;
+    proxy_pass_request_headers off;
+    proxy_set_header Authorization $http_authorization;
+    proxy_hide_header Set-Cookie;
+    proxy_ignore_headers X-Accel-Redirect;
+    proxy_hide_header Cache-Control;
+    proxy_read_timeout 15s;
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" always;
+
+    location = / {
+        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+        try_files /signoz.html =404;
+    }
+    location = /signoz.js {
+        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+        try_files $uri =404;
+    }
+    location = /api/session {
+        if ($request_method != POST) { return 405; }
+        limit_req zone=signoz_sessions burst=3 nodelay;
+        set $args "";
+        proxy_set_header Content-Type application/json;
+        proxy_pass http://signoz_read/api/v2/sessions/email_password;
+    }
+    location = /api/traces/recent {
+        if ($request_method != GET) { return 405; }
+        limit_req zone=public_queries burst=6 nodelay;
+        set $args "";
+        proxy_method POST;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Content-Type application/json;
+        proxy_set_body '{"schemaVersion":"v1","start":$trace_start,"end":$trace_end,"requestType":"raw","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","selectFields":[{"name":"trace_id"},{"name":"service.name"},{"name":"name"}],"order":[{"key":{"name":"timestamp"},"direction":"desc"}],"limit":50}}]}}';
+        proxy_pass http://signoz_read/api/v5/query_range;
+    }
+    location ~ "^/api/traces/(?<trace_id>[0-9a-f]{32})$" {
+        if ($request_method != GET) { return 405; }
+        limit_req zone=public_queries burst=6 nodelay;
+        set $args "";
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Authorization $http_authorization;
+        proxy_pass http://signoz_read/api/v1/traces/$trace_id;
     }
     location / { return 404; }
 }

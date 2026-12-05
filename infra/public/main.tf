@@ -49,6 +49,16 @@ variable "access_idp_mode" {
   }
 }
 
+variable "email_pin_approved" {
+  type        = bool
+  default     = false
+  description = "The owner approved email PIN and verified shared or externally forwarded addresses are excluded."
+  validation {
+    condition     = var.access_idp_mode != "email_pin" || var.email_pin_approved
+    error_message = "Confirm approved company mailbox controls before using email PIN."
+  }
+}
+
 variable "access_team" {
   type        = string
   description = "The team label in <team>.cloudflareaccess.com."
@@ -75,9 +85,9 @@ variable "hostnames" {
   }
   validation {
     condition = length(toset(values(var.hostnames))) == 5 && alltrue([
-      for name in values(var.hostnames) : can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){1,2}corvoai\\.io$", name))
+      for name in values(var.hostnames) : can(regex("^bench-[a-z0-9]([a-z0-9-]{0,55}[a-z0-9])?\\.corvoai\\.io$", name))
     ])
-    error_message = "Supply five distinct, exact corvoai.io hostnames with one or two subdomain labels."
+    error_message = "Supply five distinct bench-* hostnames directly under corvoai.io."
   }
 }
 
@@ -92,6 +102,26 @@ variable "publish_dns" {
   validation {
     condition     = !var.publish_dns || var.deploy_connector
     error_message = "Deploy the connector before publishing DNS."
+  }
+}
+
+variable "expose_observability" {
+  type        = bool
+  default     = false
+  description = "Enable the SigNoz and Prometheus tunnel routes and permit their DNS records."
+  validation {
+    condition     = !var.expose_observability || (var.deploy_connector && var.signoz_org_id != null)
+    error_message = "Deploy the connector and supply the verified SigNoz organization ID before enabling observability."
+  }
+}
+
+variable "signoz_org_id" {
+  type        = string
+  default     = null
+  description = "Non-secret organization ID reported by scripts/public-signoz.py."
+  validation {
+    condition     = var.signoz_org_id == null || can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", var.signoz_org_id))
+    error_message = "The SigNoz organization ID must be a UUID."
   }
 }
 
@@ -126,6 +156,7 @@ locals {
   connector     = merge(local.labels, { "sre-bench-app" = "public-connector" })
   proxy         = merge(local.labels, { "sre-bench-app" = "public-proxy" })
   proxy_host    = "public-proxy.${local.namespace}.svc.cluster.local"
+  signoz        = "signoz.${local.observability}.svc.cluster.local"
   prometheus    = "prometheus.${local.observability}.svc.cluster.local"
   shops = {
     shop_1 = { namespace = "sre-bench-lane-01", port = 8082 }
@@ -134,19 +165,25 @@ locals {
   origins = merge(
     { for shop, config in local.shops : shop => "http://${local.proxy_host}:${config.port}" },
     {
-      signoz     = "http://signoz.${local.observability}.svc.cluster.local:8080"
+      signoz     = "http://${local.proxy_host}:8084"
       prometheus = "http://${local.proxy_host}:8081"
       cases      = "http://${local.proxy_host}:8080"
     }
   )
+  exposed_hosts = {
+    for app, host in var.hostnames : app => host if var.expose_observability || !contains(["signoz", "prometheus"], app)
+  }
 }
 
 resource "cloudflare_zero_trust_access_policy" "employees" {
-  account_id       = var.account_id
-  name             = "${local.name} corvoai.io"
-  decision         = "allow"
-  include          = [{ email_domain = { domain = "corvoai.io" } }]
-  require          = [{ login_method = { id = var.access_idp_id } }]
+  account_id = var.account_id
+  name       = "${local.name} corvoai.io"
+  decision   = "allow"
+  include    = [{ email_domain = { domain = "corvoai.io" } }]
+  require = concat(
+    [{ login_method = { id = var.access_idp_id } }],
+    var.access_idp_mode == "google" ? [{ auth_method = { auth_method = "mfa" } }] : [],
+  )
   session_duration = "24h"
 }
 
@@ -178,7 +215,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "public" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.public.id
   config = {
     ingress = concat([
-      for app, host in var.hostnames : {
+      for app, host in local.exposed_hosts : {
         hostname = host
         service  = local.origins[app]
         origin_request = {
@@ -191,10 +228,12 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "public" {
       }
     ], [{ service = "http_status:404" }])
   }
+
+  depends_on = [terraform_data.signoz_admin]
 }
 
 resource "cloudflare_dns_record" "public" {
-  for_each = var.publish_dns ? tomap(var.hostnames) : tomap({})
+  for_each = var.publish_dns ? local.exposed_hosts : {}
 
   zone_id = var.zone_id
   name    = each.value
@@ -209,6 +248,26 @@ resource "cloudflare_dns_record" "public" {
     kubernetes_deployment_v1.connector,
     kubernetes_deployment_v1.proxy,
   ]
+}
+
+resource "terraform_data" "signoz_admin" {
+  count            = var.expose_observability ? 1 : 0
+  triggers_replace = [var.signoz_org_id, var.kube_context, var.kubeconfig]
+
+  provisioner "local-exec" {
+    command = "python3 \"$CHECK_SCRIPT\" check --org-id \"$SIGNOZ_ORG_ID\" --kubeconfig \"$KUBECONFIG\" --context \"$KUBE_CONTEXT\""
+    quiet   = true
+    environment = {
+      CHECK_SCRIPT  = abspath("${path.module}/../../scripts/public-signoz.py")
+      SIGNOZ_ORG_ID = var.signoz_org_id
+      KUBECONFIG    = var.kubeconfig
+      KUBE_CONTEXT  = var.kube_context
+    }
+  }
+}
+
+output "access_app_ids" {
+  value = { for key, app in cloudflare_zero_trust_access_application.public : key => app.id }
 }
 
 output "tunnel_id" {

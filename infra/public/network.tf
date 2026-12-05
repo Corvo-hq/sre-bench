@@ -21,7 +21,7 @@ locals {
           "app.kubernetes.io/name"      = "signoz"
         }
         port   = 8080
-        caller = local.connector
+        caller = local.proxy
       }
       prometheus = {
         namespace = local.observability
@@ -33,11 +33,8 @@ locals {
   )
   workloads = { connector = local.connector, proxy = local.proxy }
   destinations = {
-    connector = merge(
-      { signoz = local.origins_network.signoz },
-      { for app, port in local.proxy_ports : app => { namespace = local.namespace, pods = local.proxy, port = port } },
-    )
-    proxy = { for name, origin in local.origins_network : name => origin if name != "signoz" }
+    connector = { for app, port in local.proxy_ports : app => { namespace = local.namespace, pods = local.proxy, port = port } }
+    proxy     = local.origins_network
   }
 }
 

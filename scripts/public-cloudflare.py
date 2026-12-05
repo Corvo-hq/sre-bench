@@ -8,10 +8,9 @@ import os
 import re
 import socket
 import subprocess
-import sys
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 ACCOUNT_ZONE = "corvoai.io"
@@ -80,16 +79,24 @@ def discover():
     }, indent=2))
 
 
-def verify(inputs, operation):
+def app_domains(app):
+    domains = [app.get("domain"), *(app.get("self_hosted_domains") or []),
+               *(dest.get("uri") for dest in (app.get("destinations") or []))]
+    return {urlsplit(domain if "://" in domain else "//" + domain)
+            for domain in filter(None, domains)}
+
+
+def verify(inputs, operation, owned_apps, observability_only):
     account, zone = ids(inputs)
-    hosts = tuple(inputs.get("hostnames", PUBLIC_HOSTS).values())
-    for host in hosts:
-        if not host.endswith(f".{ACCOUNT_ZONE}") or not re.fullmatch(r"[a-z0-9.-]+", host):
-            raise ValueError("Expected an exact corvoai.io subdomain")
-        # On first publication require a new DNS name. Existing state can be
-        # updated with Terraform without this initial-publication check.
-        if any(list_resources(f"zones/{zone}/dns_records", {"name.exact": host})):
-            raise ValueError(f"DNS already has a record at {host}")
+    hosts = inputs.get("hostnames", PUBLIC_HOSTS)
+    pattern = r"bench-[a-z0-9](?:[a-z0-9-]{0,55}[a-z0-9])?\.corvoai\.io"
+    if (hosts.keys() != PUBLIC_HOSTS.keys() or len(set(hosts.values())) != 5
+            or any(not re.fullmatch(pattern, host) for host in hosts.values())):
+        raise ValueError("Expected five distinct bench-* hostnames directly under corvoai.io")
+    dns_keys = ("signoz", "prometheus") if observability_only else hosts.keys()
+    for key in dns_keys:
+        if any(list_resources(f"zones/{zone}/dns_records", {"name.exact": hosts[key]})):
+            raise ValueError(f"DNS already has a record at {hosts[key]}")
 
     active_names = {
         name
@@ -97,29 +104,33 @@ def verify(inputs, operation):
         if pack["status"] == "active"
         for name in pack["hosts"]
     }
-    for host in hosts:
-        _, _, suffix = host.partition(".")
-        if host not in active_names and f"*.{suffix}" not in active_names:
+    for host in hosts.values():
+        if host not in active_names and f"*.{ACCOUNT_ZONE}" not in active_names:
             raise ValueError(f"No active edge certificate covers {host}")
 
-    if operation == "preflight":
-        mode = inputs.get("access_idp_mode", "google")
-        allowed = {"google": {"google", "google-apps"}, "email_pin": {"onetimepin"}}[mode]
-        providers = list_resources(f"accounts/{account}/access/identity_providers")
-        if not any(row["id"] == inputs["access_idp_id"] and row["type"] in allowed for row in providers):
-            raise ValueError("The selected Access identity provider is missing or does not match the selected mode")
-        team_domain = cloudflare(f"accounts/{account}/access/organizations")["result"]["auth_domain"]
-        if team_domain != f"{inputs['access_team']}.cloudflareaccess.com":
-            raise ValueError("The Access team does not match the selected account")
-        applications = list_resources(f"accounts/{account}/access/apps")
-        for app in applications:
-            domains = [app.get("domain"), *(app.get("self_hosted_domains") or []),
-                       *(dest.get("uri") for dest in (app.get("destinations") or []))]
-            for domain in filter(None, domains):
-                pattern = domain.removeprefix("https://").removeprefix("http://").split("/")[0].lower()
-                if any(fnmatch.fnmatchcase(host, pattern) for host in hosts):
-                    raise ValueError(f"Existing Access application overlaps a requested hostname ({pattern})")
-    print("Cloudflare preflight passed" if operation == "preflight" else "Requested Cloudflare DNS names are unused")
+    mode = inputs.get("access_idp_mode", "google")
+    allowed = {"google": "google-apps", "email_pin": "onetimepin"}[mode]
+    if mode == "email_pin" and inputs.get("email_pin_approved") is not True:
+        raise ValueError("Email PIN requires approval of the company mailbox controls")
+    providers = list_resources(f"accounts/{account}/access/identity_providers")
+    if not any(row["id"] == inputs["access_idp_id"] and row["type"] == allowed for row in providers):
+        raise ValueError("The selected Access identity provider is missing or does not match the selected mode")
+    team_domain = cloudflare(f"accounts/{account}/access/organizations")["result"]["auth_domain"]
+    if team_domain != f"{inputs['access_team']}.cloudflareaccess.com":
+        raise ValueError("The Access team does not match the selected account")
+    for app in list_resources(f"accounts/{account}/access/apps"):
+        domains = app_domains(app)
+        for key, host in hosts.items():
+            owned = (
+                app.get("id") == owned_apps.get(key)
+                and app.get("name") == f"{TUNNEL_NAME} {key}"
+                and domains
+                and all(domain.netloc.lower() == host and domain.path in ("", "/")
+                        and not domain.query and not domain.fragment for domain in domains)
+            )
+            if not owned and any(fnmatch.fnmatchcase(host, domain.hostname or "") for domain in domains):
+                raise ValueError(f"Existing Access application overlaps {host}")
+    print("Cloudflare preflight passed" if operation == "preflight" else "Requested publication checks passed")
 
 
 def install_token(inputs, tunnel_id):
@@ -162,7 +173,11 @@ def main():
     parser.add_argument("operation", choices=["discover", "preflight", "check-dns", "install-token"])
     parser.add_argument("--inputs", type=Path, help="Non-secret public Terraform configuration in JSON")
     parser.add_argument("--tunnel-id")
+    parser.add_argument("--owned-apps", type=Path, help="JSON from terraform output -json access_app_ids")
+    parser.add_argument("--observability-only", action="store_true", help="Recheck only observability DNS names")
     args = parser.parse_args()
+    if args.observability_only and args.operation != "check-dns":
+        parser.error("--observability-only requires check-dns")
     if not os.environ.get("CLOUDFLARE_API_TOKEN"):
         parser.exit(1, "Set CLOUDFLARE_API_TOKEN from the private token file\n")
     try:
@@ -175,14 +190,14 @@ def main():
             if args.operation == "install-token":
                 install_token(inputs, args.tunnel_id or "")
             else:
-                verify(inputs, args.operation)
+                owned_apps = json.loads(args.owned_apps.read_text()) if args.owned_apps else {}
+                verify(inputs, args.operation, owned_apps, args.observability_only)
     except HTTPError as error:
         parser.exit(1, f"Cloudflare request failed with HTTP {error.code}\n")
     except (subprocess.SubprocessError, OSError, KeyError, json.JSONDecodeError):
         parser.exit(1, "Cloudflare inputs, permissions, connection or Kubernetes context could not be verified\n")
     except ValueError as error:
-        print(str(error), file=sys.stderr)
-        raise SystemExit(1)
+        parser.exit(1, str(error) + "\n")
 
 
 if __name__ == "__main__":

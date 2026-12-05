@@ -54,6 +54,19 @@ state_info=$(lookup storage buckets describe "gs://$state_bucket")
 state=
 if [[ -n $state_info ]]; then
     owned <<<"$state_info"
+    public_prefix="gs://$state_bucket/k656/public"
+    public_lock=$(lookup storage objects describe "$public_prefix/default.tflock" --raw)
+    if [[ -n $public_lock ]]; then
+        printf 'The K656 public Terraform state is locked. Finish that operation before teardown.\n' >&2
+        exit 1
+    fi
+    public_state="$public_prefix/default.tfstate"
+    public_state_info=$(lookup storage objects describe "$public_state" --raw)
+    if [[ -n $public_state_info ]] &&
+        ! gc storage cat "$public_state" | jq -e '.version == 4 and .resources == []' >/dev/null; then
+        printf 'Recover the K656 public entrance first. See docs/public-access.md (回收).\n' >&2
+        exit 1
+    fi
     state=$(lookup storage objects describe "gs://$state_bucket/pilot/default.tfstate" --raw)
     if [[ -n $state ]]; then
         scripts/terraform.sh init -reconfigure
@@ -65,6 +78,11 @@ if [[ -n $cluster_info ]]; then
     owned <<<"$cluster_info"
     umask 077
     gc container clusters get-credentials "$cluster" --zone="$zone" --dns-endpoint
+    public_namespace=$(kubectl --context="$SRE_BENCH_CONTEXT" get namespace sre-bench-public --ignore-not-found -o name)
+    if [[ -n $public_namespace ]]; then
+        printf 'The K656 public namespace still exists. Reconcile public Terraform before teardown.\n' >&2
+        exit 1
+    fi
     gateway_crd=$(kubectl --context="$SRE_BENCH_CONTEXT" get crd gateways.gateway.networking.k8s.io --ignore-not-found -o name)
     if [[ -n $gateway_crd ]]; then
         if [[ $state != *kubernetes_manifest.gateway* ]]; then

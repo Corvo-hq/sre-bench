@@ -3,11 +3,18 @@ resource "kubernetes_namespace_v1" "public" {
     name   = local.namespace
     labels = merge(local.labels, { "pod-security.kubernetes.io/enforce" = "restricted" })
   }
+
+  lifecycle {
+    precondition {
+      condition     = terraform.workspace == "default"
+      error_message = "Use the default workspace of the dedicated k656/public backend."
+    }
+  }
 }
 
 locals {
   node_selector = { "cloud.google.com/gke-nodepool" = "sre-bench-obs" }
-  proxy_ports   = { cases = 8080, prometheus = 8081, shop-1 = 8082, shop-2 = 8083 }
+  proxy_ports   = { cases = 8080, prometheus = 8081, shop-1 = 8082, shop-2 = 8083, signoz = 8084 }
   site_files    = ["index.html", "mechanisms.json", "pilot-report.html"]
 }
 
@@ -24,7 +31,9 @@ resource "kubernetes_config_map_v1" "proxy" {
     { for f in local.site_files : f => file("${var.cases_dir}/${f}") },
     {
       "prometheus.html" = file("${path.module}/prometheus.html")
-      "proxy.conf"      = templatefile("${path.module}/proxy.conf.tftpl", { prometheus = local.prometheus, shops = local.shops })
+      "signoz.html"     = templatefile("${path.module}/signoz.html.tftpl", { org_id = var.signoz_org_id == null ? "" : var.signoz_org_id })
+      "signoz.js"       = file("${path.module}/signoz.js")
+      "proxy.conf"      = templatefile("${path.module}/proxy.conf.tftpl", { prometheus = local.prometheus, signoz = local.signoz, shops = local.shops })
     }
   )
 }
