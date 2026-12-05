@@ -74,3 +74,9 @@
 - H304 須確認受管理的 Google Workspace 和 MFA，或核准公司信箱驗證碼並確認共用與外部轉寄信箱均不會取得 Access。Cloudflare 的 Tunnel 和 Access 編輯權限涵蓋帳戶，用短效期和工作站出口 IP 限制，每次操作後撤銷並補記時間。
 - 審查現場觀測池 CPU request 3649m／3920m，加上代理和 connector 150m 後預估 3799m（96.9%），餘 121m。發布後補記實測依據及兩個 Pod 的排程狀態。
 - Holdout 開始前移除 SigNoz 與 Prometheus 的 DNS 和 tunnel 路由。兩條 lane 完成清理後再驗收重開。完整回收需先停公開 DNS 和 connector，再銷毀公開入口 Terraform。
+
+### Demo 與正式排程共用 Lane Lease
+
+- 每條 lane 預建具名 `Lease/sre-bench-run-lock`。正式端與 demo worker pin 同一份 harness `lease-v1` helper，兩端以 UID、holder、transition 與條件更新互斥。由原持有者完成還原、健康檢查與清理才釋放。過期保留 holder，維護確認原程序退出與未完成請求收斂後，才能用同一 run 接手還原。
+- 正式排程沿用本機 SQLite、排程鎖及預算。Kubernetes 管理 demo worker，該 worker 只讀正式排程發布的預算判定，並以 5 GiB 獨占 PVC 保存自己的復原紀錄。觀測池增加 50m CPU 和 96Mi 記憶體 request，沿用既有節點。每 lane 的獨立 harness observer 繼續是 evidence ConfigMap 的唯一 writer。
+- 遷移在同一個停排窗口切換兩端。案例瀏覽可先常駐，個別 API 操作頁和完整 SigNoz 依窗口開啟。雙 lane 的 600 秒基線、兩端競爭以及 R06 還原驗證通過後再恢復排程。[切換與復原程序](demo.md#切換到共用-lane-lease)

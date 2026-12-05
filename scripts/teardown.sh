@@ -83,6 +83,19 @@ if [[ -n $cluster_info ]]; then
         printf 'The K656 public namespace still exists. Reconcile public Terraform before teardown.\n' >&2
         exit 1
     fi
+    for lane in lane-01 lane-02; do
+        lease=$(kubectl --context="$SRE_BENCH_CONTEXT" -n "sre-bench-$lane" \
+            get lease sre-bench-run-lock --ignore-not-found -o json)
+        if [[ -n $lease ]]; then
+            jq '{labels: .metadata.labels}' <<<"$lease" | owned
+            if ! jq -e --arg lane "$lane" '
+                .metadata.labels["sre-bench-lane"] == $lane and ((.spec.holderIdentity // "") == "")
+            ' <<<"$lease" >/dev/null; then
+                printf 'The K656 run lock for %s is occupied or has unexpected ownership. Finish recovery before teardown.\n' "$lane" >&2
+                exit 1
+            fi
+        fi
+    done
     gateway_crd=$(kubectl --context="$SRE_BENCH_CONTEXT" get crd gateways.gateway.networking.k8s.io --ignore-not-found -o name)
     if [[ -n $gateway_crd ]]; then
         if [[ $state != *kubernetes_manifest.gateway* ]]; then

@@ -24,6 +24,16 @@ variable "demo_catalogue_only" {
   description = "Publish just the case console, with lane operations disabled while the benchmark coordinator is unavailable."
 }
 
+variable "expose_demo_api" {
+  type        = bool
+  default     = false
+  description = "Publish the individual API tools only during a harness-approved quiet window."
+  validation {
+    condition     = !var.expose_demo_api || (var.expose_demo && !var.demo_catalogue_only)
+    error_message = "The API tools require the active demo and a harness-approved quiet window."
+  }
+}
+
 variable "full_signoz" {
   type        = bool
   default     = false
@@ -50,7 +60,7 @@ locals {
   demo_services = jsondecode(file("${path.module}/../demo/services.json"))
   demo_hosts = var.expose_demo ? {
     for app in concat(["demo"], keys(local.demo_services)) : app => "bench-${app}.corvoai.io"
-    if !var.demo_catalogue_only || app == "demo"
+    if app == "demo" || var.expose_demo_api
   } : {}
   demo_host = "demo-console.${local.namespace}.svc.cluster.local"
   demo_link_hosts = merge(
@@ -70,7 +80,7 @@ locals {
           pods      = name == "quote" ? { "sre-bench-app" = name } : { "opentelemetry.io/name" = name }
           port      = spec.port
           caller    = local.demo
-        } if var.publish_demo && !var.demo_catalogue_only && !try(spec.requiresLease, false)
+        } if var.publish_demo && var.expose_demo_api && !try(spec.requiresLease, false)
       ]
     ]) : target.key => target },
     { for target in flatten([
@@ -81,7 +91,7 @@ locals {
           pods      = { app = app }
           port      = local.demo_services[name].port
           caller    = local.demo
-        } if var.publish_demo && !var.demo_catalogue_only
+        } if var.publish_demo && var.expose_demo_api
       ]
     ]) : target.key => target }
   )
@@ -109,8 +119,10 @@ resource "kubernetes_deployment_v1" "demo" {
         labels = local.demo
       }
       spec {
-        automount_service_account_token = false
-        node_selector                   = local.node_selector
+        automount_service_account_token  = false
+        service_account_name             = local.demo_worker_enabled ? kubernetes_service_account_v1.demo_worker[0].metadata[0].name : null
+        termination_grace_period_seconds = local.demo_worker_enabled ? 1500 : 30
+        node_selector                    = local.node_selector
         toleration {
           key    = "sre-bench-role"
           value  = "observability"
@@ -119,6 +131,7 @@ resource "kubernetes_deployment_v1" "demo" {
         security_context {
           run_as_non_root = true
           run_as_user     = 65532
+          fs_group        = local.demo_worker_enabled ? 65532 : null
           seccomp_profile {
             type = "RuntimeDefault"
           }
@@ -178,6 +191,65 @@ resource "kubernetes_deployment_v1" "demo" {
             }
           }
         }
+        dynamic "container" {
+          for_each = local.demo_worker_enabled ? [var.demo_worker_release] : []
+          content {
+            name  = "worker"
+            image = container.value.image
+            args = [
+              "--journal", "/journal/demo-recovery.sqlite",
+              "--kubeconfig", "/worker-config/kubeconfig",
+              "--bridge-key", "/bridge/key",
+              "--expect-harness-commit", container.value.harness_commit,
+              "--lane-lease-uids", jsonencode(container.value.lane_lease_uids),
+              "--r06-image", container.value.r06_image,
+            ]
+            security_context {
+              allow_privilege_escalation = false
+              read_only_root_filesystem  = true
+              run_as_non_root            = true
+              capabilities {
+                drop = ["ALL"]
+              }
+            }
+            resources {
+              requests = { cpu = "50m", memory = "96Mi" }
+              limits   = { cpu = "500m", memory = "256Mi" }
+            }
+            env {
+              name  = "HOME"
+              value = "/tmp"
+            }
+            volume_mount {
+              name       = "bridge"
+              mount_path = "/bridge"
+              read_only  = true
+            }
+            volume_mount {
+              name       = "worker-auth"
+              mount_path = "/worker-auth"
+              read_only  = true
+            }
+            volume_mount {
+              name       = "worker-config"
+              mount_path = "/worker-config"
+              read_only  = true
+            }
+            volume_mount {
+              name       = "journal"
+              mount_path = "/journal"
+            }
+            volume_mount {
+              name       = "recovery"
+              mount_path = "/recovery"
+              read_only  = true
+            }
+            volume_mount {
+              name       = "worker-tmp"
+              mount_path = "/tmp"
+            }
+          }
+        }
         volume {
           name = "cases"
           secret {
@@ -186,19 +258,85 @@ resource "kubernetes_deployment_v1" "demo" {
           }
         }
         dynamic "volume" {
-          for_each = var.demo_catalogue_only ? [] : [1]
+          for_each = local.demo_worker_enabled ? [1] : []
           content {
             name = "bridge"
             secret {
               secret_name = "demo-bridge"
-              optional    = true
+            }
+          }
+        }
+        dynamic "volume" {
+          for_each = local.demo_worker_enabled ? [1] : []
+          content {
+            name = "worker-auth"
+            projected {
+              sources {
+                service_account_token {
+                  path               = "token"
+                  expiration_seconds = 3600
+                }
+              }
+              sources {
+                config_map {
+                  name = "kube-root-ca.crt"
+                  items {
+                    key  = "ca.crt"
+                    path = "ca.crt"
+                  }
+                }
+              }
+            }
+          }
+        }
+        dynamic "volume" {
+          for_each = local.demo_worker_enabled ? [1] : []
+          content {
+            name = "worker-config"
+            config_map {
+              name = kubernetes_config_map_v1.demo_kubeconfig[0].metadata[0].name
+            }
+          }
+        }
+        dynamic "volume" {
+          for_each = local.demo_worker_enabled ? [1] : []
+          content {
+            name = "journal"
+            persistent_volume_claim {
+              claim_name = kubernetes_persistent_volume_claim_v1.demo_journal[0].metadata[0].name
+            }
+          }
+        }
+        dynamic "volume" {
+          for_each = local.demo_worker_enabled ? [1] : []
+          content {
+            name = "recovery"
+            config_map {
+              name = kubernetes_config_map_v1.demo_recovery[0].metadata[0].name
+            }
+          }
+        }
+        dynamic "volume" {
+          for_each = local.demo_worker_enabled ? [1] : []
+          content {
+            name = "worker-tmp"
+            empty_dir {
+              medium     = "Memory"
+              size_limit = "32Mi"
             }
           }
         }
       }
     }
   }
-  depends_on = [kubernetes_network_policy_v1.demo_ingress, kubernetes_network_policy_v1.outbound, kubernetes_network_policy_v1.private_origins]
+  depends_on = [
+    kubernetes_network_policy_v1.demo_ingress,
+    kubernetes_network_policy_v1.outbound,
+    kubernetes_network_policy_v1.private_origins,
+    kubernetes_network_policy_v1.demo_api,
+    kubernetes_role_binding_v1.demo_budget_reader,
+    kubernetes_role_binding_v1.demo_worker,
+  ]
 }
 
 resource "kubernetes_service_v1" "demo" {

@@ -8,7 +8,7 @@ const phases = {
     warmup: "健康暖機", baseline: "驗證 600 秒基線", qualifying: "等待故障訊號", active: "注入已生效",
     restore_requested: "已要求還原", restoring: "還原故障設定", recovering: "驗證恢復健康",
     cleaning: "清理測試資源", healthy: "健康，已清理", failed: "演練中止，已清理",
-    recovery_required: "待重試還原，lane 保留",
+    recovery_required: "待維護人員確認還原，lane 保留", unavailable: "無法確認 lane 租約",
 };
 
 function node(tag, text, className) {
@@ -18,10 +18,12 @@ function node(tag, text, className) {
     return value;
 }
 
-async function request(path, options) {
+async function request(path, options, showRunState = false) {
     const response = await fetch(path, options);
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "請求失敗");
+    if (!response.ok && !(showRunState && [409, 503].includes(response.status) && phases[data.phase])) {
+        throw new Error(data.error || "請求失敗");
+    }
     return data;
 }
 
@@ -65,7 +67,7 @@ async function consolePage(config) {
         const lane = element("run-lane").value;
         const sequence = ++statusSequence;
         try {
-            const value = await request(`/api/run/state?lane=${lane}`);
+            const value = await request(`/api/run/state?lane=${lane}`, undefined, true);
             if (statusSequence === sequence) showRun(value);
         } catch (error) {
             if (statusSequence === sequence) {
