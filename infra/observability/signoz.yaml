@@ -6,6 +6,24 @@ clickhouse:
   existingSecret: sre-bench-clickhouse-auth
   existingSecretPasswordKey: password
   existingSecretPasswordSha256Key: password_sha256_hex
+  nodeSelector:
+    kubernetes.io/arch: amd64
+  udf:
+    enabled: false
+  extraInitContainers:
+    - name: signoz-clickhouse-udf-init
+      image: asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/signoz-histogram-udf@sha256:d321688e77afcc7dbea6911726004def7e5f4dee9b7a14226a07147b95e614b5
+      command: ["/bin/cp", "/udf/histogramQuantile", "/var/lib/clickhouse/user_scripts/histogramQuantile"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+      volumeMounts:
+        - name: shared-binary-volume
+          mountPath: /var/lib/clickhouse/user_scripts
   resources:
     requests:
       cpu: 350m

@@ -60,3 +60,9 @@ PY
 1. 升級前記下 `clickhouseinstallation/signoz-clickhouse` 的 `.status.taskID`。升級或輪替後確認 `.status.status` 是 `Completed`，且 `.status.taskID` 與先前不同。檢查新 operator Pod 在該次調和期間的日誌，確認沒有 `Authentication failed` 或 `Code: 516`。
 2. 從 `chi-signoz-clickhouse-common-usersd` 的 `chop-generated-users.xml` 解析待切換帳號的 `password_sha256_hex`，只回報比對結果。首次切換時，`clickhouse_operator` 須離開原廠預設雜湊；後續輪替時，待輪替帳號的雜湊須與輪替前不同。以新 exporter Pod 的 ClickHouse 指標確認 operator 帳號可實際查詢。
 3. 執行 `scripts/verify-observability.sh`。兩個 lane 各送出帶唯一識別碼的新指標、日誌和 trace。確認兩條觀測管線都查回該筆資料、跨 lane 查詢回空，且總結果為 `passed: true`。再用以 `secretKeyRef` 載入 `sre-bench-clickhouse-auth` 的探針，以 `sre_bench_signoz` 查詢剛寫入的 trace，核對應用帳號可以讀取。只記錄查詢是否成功及探針識別碼。
+
+### ClickHouse 直方圖函式
+
+ClickHouse 重建時，init container 會把 `histogramQuantile` 複製到共用的 `user_scripts` 目錄。K656 的觀測網路不允許 Pod 連外，函式由 K656 Artifact Registry 的固定 digest 提供。映像使用 SigNoz chart 1.0.1 指定的 Linux amd64 版本。
+
+重建映像時，從 [SigNoz 的 histogram-quantile v0.0.1 release](https://github.com/SigNoz/signoz/releases/tag/histogram-quantile%2Fv0.0.1) 下載 `histogram-quantile_linux_amd64.tar.gz`，與 `infra/observability/histogram-udf.Dockerfile` 一起送到 [K656 專用 Cloud Build](pilot-infra.md#建置映像)。Dockerfile 會檢查上游封存檔的 SHA-256。使用 `--platform=linux/amd64` 建置 `signoz-histogram-udf`，把成功建置回傳的 digest 寫入 `infra/observability/signoz.yaml`。
