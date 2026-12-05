@@ -9,7 +9,6 @@ import subprocess
 from harness.lanes import LIFECYCLE_REQUEST, LIFECYCLE_STATUS
 from injector.control import CONTROL, OBSERVATIONS, KubeConfigMaps, Lane
 
-from . import controller
 from .api import LEGACY_EVIDENCE, OBSERVER_EVIDENCE
 
 SOURCE = Path(__file__).parent
@@ -37,23 +36,35 @@ def manifest(lane, api_networks, *, observer=False):
     digest = sha256(json.dumps(code, sort_keys=True).encode()).hexdigest()
     output = [obj("v1", "ConfigMap", CODE, data=code)]
     evidence = OBSERVER_EVIDENCE if observer else LEGACY_EVIDENCE
-    for name, script, reads, writes, deployments in (
-        ("sre-bench-lifecycle", "controller.py", [CONTROL, LIFECYCLE_REQUEST],
-         [LIFECYCLE_STATUS], list(controller.WORKLOADS)),
-        ("sre-bench-publisher", "probe.py", [LIFECYCLE_STATUS, evidence], [OBSERVATIONS], []),
+    for name, script, reads, writes in (
+        ("sre-bench-lifecycle", "controller.py", [CONTROL, LIFECYCLE_REQUEST], [LIFECYCLE_STATUS]),
+        ("sre-bench-publisher", "probe.py", [LIFECYCLE_STATUS, evidence], [OBSERVATIONS]),
     ):
         selector = {"app": name}
         env = [{"name": "LANE", "value": lane.name}]
+        mounts = [{"name": "code", "mountPath": "/app", "readOnly": True}]
+        volumes = [{"name": "code", "configMap": {"name": CODE}}]
         if script == "probe.py":
             env.append({"name": "EVIDENCE_CONFIGMAP", "value": evidence})
+        else:
+            mounts.extend([
+                {"name": "workload-status-ca", "mountPath": "/workload-status/ca", "readOnly": True},
+                {"name": "workload-status-identity", "mountPath": "/workload-status/identity", "readOnly": True},
+            ])
+            volumes.extend([
+                {"name": "workload-status-ca", "configMap": {"name": "sre-bench-gateway-ca",
+                                                            "items": [{"key": "ca.pem", "path": "ca.pem"}]}},
+                {"name": "workload-status-identity", "projected": {"sources": [{"serviceAccountToken": {
+                    "audience": "sre-bench-observer", "expirationSeconds": 3600, "path": "token",
+                }}]}},
+            ])
         output.extend([
             obj("v1", "ServiceAccount", name),
             obj("rbac.authorization.k8s.io/v1", "Role", name, rules=[
                 {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get"], "resourceNames": reads},
                 {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "update"],
                  "resourceNames": writes},
-            ] + ([{"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["get"],
-                   "resourceNames": deployments}] if deployments else [])),
+            ]),
             obj("rbac.authorization.k8s.io/v1", "RoleBinding", name, subjects=[
                 {"kind": "ServiceAccount", "name": name, "namespace": lane.namespace},
             ], roleRef={"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name}),
@@ -71,11 +82,11 @@ def manifest(lane, api_networks, *, observer=False):
                             "env": env,
                             "securityContext": {"readOnlyRootFilesystem": True, "allowPrivilegeEscalation": False,
                                                 "capabilities": {"drop": ["ALL"]}},
-                            "volumeMounts": [{"name": "code", "mountPath": "/app", "readOnly": True}],
+                            "volumeMounts": mounts,
                             "resources": {"requests": {"cpu": "20m", "memory": "32Mi"},
                                           "limits": {"cpu": "250m", "memory": "128Mi"}},
                         }],
-                        "volumes": [{"name": "code", "configMap": {"name": CODE}}],
+                        "volumes": volumes,
                     },
                 },
             }),

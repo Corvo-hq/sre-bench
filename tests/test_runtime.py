@@ -19,13 +19,14 @@ from harness.broker import BareGitDrafts, Broker, Patch, ResourcePolicy, SANDBOX
 from harness.evidence import EvidenceTools, Snapshot
 from harness.gateway import Budget, BudgetLimit, Gateway, HAIKU, SONNET, Reply, Usage
 from harness.grader import Gold, export_review, grade, judge
-from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST
-from harness.live import transport
+from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST, LIFECYCLE_STATUS
+from harness.live import controller, transport, variant_rollout
+from harness.live.deploy import IMAGE, manifest
 from harness.live.evidence import checkout_samples, merge_samples
 from harness.live.kafka_quota import KafkaQuotaFault
 from harness.live.pilot import fault_orders
 from harness.live.probe import SAMPLE_MINIMUM, window
-from harness.live.reset import KAFKA_CLI_TIMEOUT, create_topic, topic_offsets
+from harness.live.reset import KAFKA_CLI_TIMEOUT, create_topic, require_generation, topic_offsets
 from harness.runner import Case, KillSwitch, RESET_CHECKS, Run, Runner
 from harness.schedule import runs
 from harness.service import RunService
@@ -71,6 +72,50 @@ class ShippingTransportTests(unittest.IsolatedAsyncioTestCase):
 
 
 class LaneLifecycleTests(unittest.TestCase):
+    def test_lifecycle_projects_a_dedicated_token_without_deployment_role(self):
+        resources = manifest(Lane("lane-01"), [])
+        lifecycle = {resource["kind"]: resource for resource in resources
+                     if resource["metadata"]["name"] == "sre-bench-lifecycle"}
+        self.assertEqual({rule["apiGroups"][0] for rule in lifecycle["Role"]["rules"]}, {""})
+        pod = lifecycle["Deployment"]["spec"]["template"]["spec"]
+        volumes = {volume["name"]: volume for volume in pod["volumes"]}
+        projected = volumes["workload-status-identity"]["projected"]["sources"][0]["serviceAccountToken"]
+        self.assertEqual(projected["audience"], "sre-bench-observer")
+        self.assertEqual(volumes["workload-status-ca"]["configMap"]["name"], "sre-bench-gateway-ca")
+        self.assertNotIn("astronomy-db", controller.SERVICES)
+
+    def test_reset_generation_rejects_a_workload_reverted_to_the_base_topic(self):
+        lane = Lane("lane-01")
+        topic = f"k656-pilot-{'a' * 32}"
+        with patch("harness.live.reset.topic_env", side_effect=[("1", 0, topic), ("2", 0, "orders")]):
+            with self.assertRaisesRegex(RuntimeError, "checkout no longer uses"):
+                require_generation(Mock(), lane, topic)
+
+    def test_rollback_removes_owned_profile_left_by_manual_base_image_restore(self):
+        lane = Lane("lane-01")
+        workload = "shipping"
+        volume = {"name": variant_rollout.VOLUME, "configMap": {"name": controller.CONTROL,
+                  "defaultMode": 420, "items": [{"key": "profile.json", "path": "profile.json"}]}}
+        mount = {"name": variant_rollout.VOLUME, "mountPath": "/sre-bench", "readOnly": True}
+        base_state = "|".join((lane.namespace, "true", "k656", lane.name, "1234", "1",
+                               f"{workload} {variant_rollout.READER}", variant_rollout.BASE_IMAGES[workload],
+                               json.dumps([volume]), json.dumps([mount]), IMAGE))
+        client = Mock()
+        client.read.return_value = (None, None)
+        with (patch.object(variant_rollout, "command", return_value=base_state) as command,
+              patch.object(variant_rollout, "wait_ready") as wait_ready):
+            with self.assertRaises(PermissionError):
+                variant_rollout.state(client, lane, workload)
+            variant_rollout.rollout(client, lane, workload)
+        args = command.call_args.args[2]
+        operations = json.loads(args[args.index("--patch") + 1])
+        self.assertEqual(operations[0], {"op": "test", "path": "/metadata/resourceVersion", "value": "1234"})
+        self.assertEqual([operation["path"] for operation in operations if operation["op"] == "remove"], [
+            "/spec/template/spec/containers/1", "/spec/template/spec/volumes",
+            "/spec/template/spec/containers/0/volumeMounts",
+        ])
+        wait_ready.assert_called_once_with(client, lane, workload)
+
     def test_kafka_admin_does_not_inherit_the_broker_heap_or_agent(self):
         client = Mock()
         lane = Lane("lane-01")
@@ -100,6 +145,24 @@ class LaneLifecycleTests(unittest.TestCase):
         self.assertIsNone(client.request(lane, "cleanup", "stale:cleanup", deadline, owner="stale"))
         client._get.assert_called_once_with(lane, LIFECYCLE_REQUEST)
         client._call.assert_not_called()
+
+    def test_lifecycle_retry_ignores_the_expired_attempt_status(self):
+        client = KubeLifecycle(Path("/tmp/kubeconfig"), "gke_corvo-qa_pilot_sre-bench-k656", writable=True)
+        lane = Lane("lane-01")
+        now = datetime.now(timezone.utc).timestamp()
+        key = "pilot:cleanup"
+        request = {"key": key, "op": "cleanup", "deadline": now - 30}
+        expired = {"key": key, "state": "failed", "deadline": request["deadline"], "reason": "deadline"}
+        complete = {"key": key, "state": "complete", "op": "cleanup", "generation": None}
+        client._get = Mock(side_effect=[{"data": {"request.json": json.dumps(request)}},
+                                       {"data": {"status.json": json.dumps(expired)}},
+                                       {"data": {"status.json": json.dumps(complete)}}])
+        client._call = Mock()
+        with patch("harness.lanes.time.sleep"):
+            self.assertEqual(client.request(lane, "cleanup", key, now + 30, owner="pilot"), complete)
+        self.assertEqual([call.args[1] for call in client._get.call_args_list],
+                         [LIFECYCLE_REQUEST, LIFECYCLE_STATUS, LIFECYCLE_STATUS])
+        client._call.assert_called_once()
 
     def test_payment_window_distinguishes_absent_evidence_from_empty_receipts(self):
         rows = [{"trace": f"trace-{index}", "order": f"order-{index}", "latency": 0.1, "started": 10}

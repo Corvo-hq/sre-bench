@@ -43,21 +43,26 @@ def matches(image, workload):
     return re.fullmatch(re.escape(f"{REPOSITORY}/{VARIANTS[workload]}@sha256:") + r"[0-9a-f]{64}", image) is not None
 
 
-def state(client, lane, workload):
+def state(client, lane, workload, *, restoring=False):
     path = ('jsonpath={.metadata.namespace}{"|"}{.metadata.labels.sre-bench}{"|"}'
             '{.metadata.labels.sre-bench-card}{"|"}{.metadata.labels.sre-bench-lane}{"|"}'
             '{.metadata.resourceVersion}{"|"}{.spec.replicas}{"|"}{.spec.template.spec.containers[*].name}{"|"}'
             '{.spec.template.spec.containers[0].image}{"|"}{.spec.template.spec.volumes}{"|"}'
-            '{.spec.template.spec.containers[0].volumeMounts}')
-    namespace, owned, card, lane_name, version, replicas, names, image, volumes, mounts = command(
+            '{.spec.template.spec.containers[0].volumeMounts}{"|"}'
+            '{.spec.template.spec.containers[?(@.name=="sre-bench-profile-reader")].image}')
+    namespace, owned, card, lane_name, version, replicas, names, image, volumes, mounts, reader_image = command(
         client, lane, ["get", "deployment", workload, "-o", path]
     ).split("|")
-    expected = [workload, READER] if matches(image, workload) else [workload]
+    has_reader = names.split() == [workload, READER] and reader_image == IMAGE
+    parsed_volumes = json.loads(volumes) if volumes else None
+    partial_restore = (restoring and image == BASE_IMAGES[workload] and has_reader
+                       and any(item["name"] == VOLUME for item in parsed_volumes or []))
+    expected = [workload, READER] if matches(image, workload) or partial_restore else [workload]
     if (namespace, owned, card, lane_name, replicas, names.split()) != (
         lane.namespace, "true", "k656", lane.name, "1", expected
-    ):
+    ) or (len(expected) == 2 and not has_reader):
         raise PermissionError("Unexpected lane deployment or container")
-    return version, image, json.loads(volumes) if volumes else None, json.loads(mounts) if mounts else None
+    return version, image, parsed_volumes, json.loads(mounts) if mounts else None
 
 
 def rollout(client, lane, workload, image=None):
@@ -66,11 +71,11 @@ def rollout(client, lane, workload, image=None):
     base = BASE_IMAGES[workload]
     if image and not matches(image, workload):
         raise ValueError("Use a built digest from the owned variant repository")
-    version, current, volumes, mounts = state(client, lane, workload)
+    version, current, volumes, mounts = state(client, lane, workload, restoring=image is None)
     if current != base and not matches(current, workload):
         raise RuntimeError("Unexpected current image")
     desired = image or base
-    if current == desired:
+    if current == desired and (image or not any(item["name"] == VOLUME for item in volumes or [])):
         return
     if current != base and desired != base:
         raise RuntimeError("Restore the base image before staging another variant")

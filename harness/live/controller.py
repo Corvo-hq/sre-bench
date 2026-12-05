@@ -1,39 +1,59 @@
 """Publish idempotent lifecycle requests for the synthetic workload generation."""
+from http.client import HTTPException, HTTPSConnection
+import json
+from pathlib import Path
 import re
 import socket
+import ssl
 import time
-from urllib.error import URLError
 from urllib.request import urlopen
 from uuid import uuid4
 
 if __package__:
-    from .api import CONTROL, REQUEST, STATUS, read, resource, update
+    from .api import CONTROL, NAMESPACE, REQUEST, STATUS, read, resource, update
 else:
-    from api import CONTROL, REQUEST, STATUS, read, resource, update
+    from api import CONTROL, NAMESPACE, REQUEST, STATUS, read, resource, update
 
 WORKLOADS = ("frontend-proxy", "checkout", "product-catalog", "shipping", "quote", "payment",
              "payment-mock", "accounting", "astronomy-db", "kafka", "valkey-cart")
-SERVICES = {"astronomy-db": 5432, "kafka": 9092, "valkey-cart": 6379, "frontend-proxy": 8080,
+SERVICES = {"kafka": 9092, "valkey-cart": 6379, "frontend-proxy": 8080,
             "quote": 8080, "payment-mock": 8080}
+STATUS_HOST = "sre-bench-cpu.sre-bench-observability.svc"
+STATUS_CA = Path("/workload-status/ca/ca.pem")
+STATUS_TOKEN = Path("/workload-status/identity/token")
 REQUEST_ID = re.compile(r"[a-zA-Z0-9:_-]{1,160}")
 GENERATION = re.compile(r"[0-9a-f]{32}")
 
 
 def verify():
     checks = {}
-    for workload in WORKLOADS:
-        obj = resource(workload, deployment=True)
-        status = obj.get("status", {})
-        desired = obj["spec"].get("replicas", 1)
-        if not desired or status.get("observedGeneration") != obj["metadata"]["generation"] or (
-            status.get("readyReplicas") != desired or status.get("updatedReplicas") != desired
-        ):
-            raise RuntimeError(f"Unready workload: {workload}")
-        checks[workload] = {container["name"]: container["image"]
-                            for container in obj["spec"]["template"]["spec"]["containers"]}
+    connection = HTTPSConnection(STATUS_HOST, 8443, timeout=3, context=ssl.create_default_context(cafile=STATUS_CA))
+    try:
+        for workload in WORKLOADS:
+            connection.request("GET", f"/v1/workloads/{workload}",
+                               headers={"Authorization": "Bearer " + STATUS_TOKEN.read_text().strip()})
+            response = connection.getresponse()
+            if response.status != 200:
+                raise RuntimeError(f"Workload status unavailable: {workload} ({response.status})")
+            obj = json.load(response)
+            metadata, spec, status = obj["metadata"], obj["spec"], obj["status"]
+            if (metadata["namespace"], metadata["name"]) != (NAMESPACE, workload):
+                raise RuntimeError(f"Unexpected workload identity: {workload}")
+            desired = spec["replicas"]
+            if not desired or status.get("observedGeneration") != metadata["generation"] or (
+                status.get("readyReplicas") != desired or status.get("updatedReplicas") != desired
+            ):
+                raise RuntimeError(f"Unready workload: {workload}")
+            checks[workload] = {container["name"]: container["image"]
+                                for container in spec["template"]["spec"]["containers"]}
+    finally:
+        connection.close()
     for service, port in SERVICES.items():
-        with socket.create_connection((service, port), timeout=2):
-            pass
+        try:
+            with socket.create_connection((service, port), timeout=2):
+                pass
+        except OSError as error:
+            raise RuntimeError(f"Unreachable lane Service: {service}:{port}") from error
     return checks
 
 
@@ -58,8 +78,9 @@ def reconcile():
     if previous.get("key") == key and previous.get("state") == "complete":
         return
     if time.time() >= expires:
-        if previous.get("key") != key or previous.get("state") != "failed":
-            update(status_obj, "status.json", {"key": key, "state": "failed", "reason": "deadline"})
+        if previous.get("key") != key or previous.get("deadline") != expires or previous.get("state") != "failed":
+            update(status_obj, "status.json",
+                   {"key": key, "state": "failed", "reason": "deadline", "deadline": expires})
         return
     if read(resource(CONTROL), "profile.json") is not None:
         raise RuntimeError("A fault profile still owns the lane")
@@ -87,8 +108,8 @@ def main():
     while True:
         try:
             reconcile()
-        except (OSError, RuntimeError, URLError, ValueError, KeyError) as error:
-            print(f"Waiting for lifecycle prerequisites: {type(error).__name__}", flush=True)
+        except (OSError, RuntimeError, HTTPException, ValueError, KeyError) as error:
+            print(f"Waiting for lifecycle prerequisites: {error}", flush=True)
         time.sleep(3)
 
 
