@@ -22,7 +22,7 @@ from harness.grader import Gold, export_review, grade, judge
 from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST, LIFECYCLE_STATUS, LaneServices
 from harness.live import controller, observer, transport, variant_rollout
 from harness.live.deploy import IMAGE, manifest
-from harness.live.evidence import checkout_samples, merge_samples
+from harness.live.evidence import catalog_throttled_windows, checkout_samples, merge_samples
 from harness.live.kafka_quota import KafkaQuotaFault
 from harness.live.pilot import fault_orders
 from harness.live.probe import SAMPLE_MINIMUM, window
@@ -35,6 +35,26 @@ from harness.webhook import ingest
 from injector.catalog_cpu import CatalogCPU, CatalogCPUFault
 from injector.control import CARD_LABEL, ImageAttestation, Injector, LANE_LABEL, MANAGED_LABEL, Lane, MemoryControl
 from injector.verifier import SLOS, Verifier
+
+
+class CatalogCPUObservationTests(unittest.TestCase):
+    def test_same_window_increase_from_one_capped_catalog_process(self):
+        self.assertEqual(catalog_throttled_windows([
+            "CATALOG_CGROUP_CPU pod-a/1 30200 6000 4",
+            "CATALOG_CGROUP_CPU pod-a/1 32200 6000 4",
+            "CATALOG_CGROUP_CPU pod-a/1 34200 6000 23",
+        ]), {30})
+
+    def test_rejects_cross_window_cross_process_and_uncapped_deltas(self):
+        self.assertEqual(catalog_throttled_windows([
+            "CATALOG_CGROUP_CPU pod-a/1 44000 6000 4",
+            "CATALOG_CGROUP_CPU pod-a/1 46000 6000 24",
+            "CATALOG_CGROUP_CPU pod-a/2 48000 6000 25",
+            "CATALOG_CGROUP_CPU pod-a/2 50000 15000 28",
+            "CATALOG_CGROUP_CPU pod-a/2 52000 0 44",
+            "CATALOG_CGROUP_CPU pod-a/2 54000 0 66",
+            "CATALOG_CGROUP_CPU pod-a/2 56000 15000 bad-data",
+        ]), set())
 
 
 class ShippingTransportTests(unittest.IsolatedAsyncioTestCase):

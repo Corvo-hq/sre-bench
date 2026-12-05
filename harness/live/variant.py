@@ -10,12 +10,14 @@ ROOT = Path(__file__).with_name("variants")
 REPOSITORY = "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656"
 VARIANTS = {"checkout": "checkout-deadline", "shipping": "shipping-quote-retry",
             "product-catalog": "catalog-compression", "payment-hop": "payment-hop",
-            "accounting": "accounting-pool", "cart": "cart-version"}
+            "accounting": "accounting-pool", "cart": "cart-version",
+            "catalog-cpu-observer": "catalog-cpu-observer"}
 
 
 def prepare(source, destination, workload):
     destination.mkdir(parents=True, exist_ok=False)
-    paths = ["src/checkout"] if workload == "payment-hop" else [f"src/{workload}"]
+    source_workload = "product-catalog" if workload == "catalog-cpu-observer" else workload
+    paths = ["src/checkout"] if workload == "payment-hop" else [f"src/{source_workload}"]
     if workload in {"shipping", "accounting", "cart"}:
         paths.append("pb")
     git = ["git", "-C", str(source)]
@@ -32,9 +34,11 @@ def prepare(source, destination, workload):
                  destination / "src/shipping/src/shipping_service/profile.rs")
     if workload == "product-catalog":
         copyfile(ROOT / "k656_compression.go", destination / "src/product-catalog/k656_compression.go")
+    if workload == "catalog-cpu-observer":
+        copyfile(ROOT / "k656_catalog_cpu.go", destination / "src/product-catalog/k656_catalog_cpu.go")
     if workload == "accounting":
         copyfile(ROOT / "K656AccountingPool.cs", destination / "src/accounting/K656AccountingPool.cs")
-    dockerfile = f"src/{workload}/Dockerfile"
+    dockerfile = f"src/{source_workload}/Dockerfile"
     if workload == "cart":
         dockerfile = "src/cart/src/Dockerfile"
         copyfile(ROOT / "K656VersionStore.cs", destination / "src/cart/src/cartstore/K656VersionStore.cs")
