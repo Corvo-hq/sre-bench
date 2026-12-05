@@ -19,6 +19,7 @@ from uuid import uuid4
 
 LANES = ("lane-01", "lane-02")
 CONTEXT = "gke_corvo-qa_asia-east1-b_sre-bench-k656"
+WORKER_IDENTITY = "system:serviceaccount:sre-bench-public:sre-bench-demo-worker"
 BRIDGE = "http://127.0.0.1:18091"
 HTTP = build_opener(ProxyHandler({}))
 CASE = "R06"
@@ -42,13 +43,44 @@ class Busy(RuntimeError):
     pass
 
 
+def require_worker_identity(kubeconfig):
+    result = subprocess.run(
+        ["kubectl", "--kubeconfig", str(kubeconfig), "--context", CONTEXT,
+         "--request-timeout=15s", "auth", "whoami", "-o", "json"],
+        capture_output=True, check=True, text=True, timeout=20,
+    )
+    if json.loads(result.stdout)["status"]["userInfo"]["username"] != WORKER_IDENTITY:
+        raise PermissionError("Wrong Kubernetes identity for the demo worker")
+
+
+def catalog_cpu_client(kubeconfig, control):
+    from injector.catalog_cpu import CatalogCPUClient
+    from injector.control import CARD_LABEL, CONTROL, LANE_LABEL, MANAGED_LABEL, Lane
+
+    class LaneCatalogCPUClient(CatalogCPUClient):
+        def _run(self, *args):
+            if len(args) == 5 and args[:2] == ("get", "namespace"):
+                # The upstream client's ownership check uses a cluster-scoped GET.
+                # The provisioned ConfigMap carries the same ownership labels and
+                # KubeConfigMaps verifies its name and namespace before returning it.
+                for name in LANES:
+                    lane = Lane(name)
+                    if args[2] == lane.namespace:
+                        labels = control._get(lane, CONTROL)["metadata"]["labels"]
+                        return "|".join(labels[key] for key in (MANAGED_LABEL, CARD_LABEL, LANE_LABEL))
+                raise PermissionError("Unexpected demo lane")
+            return super()._run(*args)
+
+    return LaneCatalogCPUClient(kubeconfig, CONTEXT)
+
+
 class Coordinator:
     def __init__(self, args):
         from catalog.loader import load_catalog
         from harness.gateway import Budget
         from harness.lanes import KubeLifecycle
         from harness.storage import Journal
-        from injector.catalog_cpu import CatalogCPUClient, CatalogCPUFault
+        from injector.catalog_cpu import CatalogCPUFault
         from injector.control import Injector, KubeConfigMaps
         from harness.live.variant_rollout import matches
 
@@ -60,7 +92,7 @@ class Coordinator:
         self.budget = Budget(self.journal)
         self.control = KubeConfigMaps(args.kubeconfig, CONTEXT, writable=True)
         self.lifecycle = KubeLifecycle(args.kubeconfig, CONTEXT, writable=True)
-        driver = CatalogCPUFault(CatalogCPUClient(args.kubeconfig, CONTEXT), self.journal)
+        driver = CatalogCPUFault(catalog_cpu_client(args.kubeconfig, self.control), self.journal)
         self.catalog = load_catalog()
         self.injector = Injector(self.control, self.catalog, {"catalog-cpu-cap": driver})
         self.jobs = {}
@@ -476,9 +508,22 @@ def main():
             or not (args.harness / "harness/live/pilot.py").is_file()):
         parser.error("Use the existing K656 journal, an absolute kubeconfig and the approved harness checkout")
     args.journal = args.journal.resolve()
-    key = args.bridge_key.read_text().strip()
-    if not re.fullmatch(r"[a-f0-9]{64}", key):
-        parser.error("The bridge key must come from the demo-bridge Secret")
+    with (args.journal.parent / "k656-demo-worker.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error("A demo worker already owns the K656 journal on this host")
+        try:
+            require_worker_identity(args.kubeconfig)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            parser.error("Authenticate with the dedicated sre-bench-demo-worker kubeconfig")
+        key = args.bridge_key.read_text().strip()
+        if not re.fullmatch(r"[a-f0-9]{64}", key):
+            parser.error("The bridge key must come from the demo-bridge Secret")
+        run_worker(args, key)
+
+
+def run_worker(args, key):
     sys.path.insert(0, str(args.harness.resolve()))
     coordinator = Coordinator(args)
     stop = Event()

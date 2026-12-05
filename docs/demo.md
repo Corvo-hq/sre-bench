@@ -67,15 +67,40 @@ kubectl --context "$SRE_BENCH_CONTEXT" -n sre-bench-public port-forward \
   --address 127.0.0.1 deployment/demo-console 18091:8091
 ```
 
-在同一主機的另一個程序啟動唯一的 worker。`approved_harness_checkout` 指向審查過、含 K656 現場功能的 harness checkout。`r06_observer_image` 取自已通過現場 R06 試跑的 observer 映像 digest。使用 `scripts/gcp.env.sh` 選出的 K656 專用 kubeconfig，預設為 `~/.cache/corvo-srebench/kubeconfig`。目前由受信任的操作者身分執行，專用 RoleBinding 須覆蓋 harness 的 Deployment、Pod exec、日誌及 ConfigMap 操作後才可改用受限身分。確認主機與 Pod 時鐘同步。重新部署 Pod 後重啟 port-forward，worker 會自動恢復輪詢。
+套用 `expose_demo=true` 時，Terraform 建立 `sre-bench-public/sre-bench-demo-worker` ServiceAccount，並在 `sre-bench-lane-01`、`sre-bench-lane-02` 各建立一組 Role 和 RoleBinding。Worker 可讀取具名的 R06 Deployment，僅能 patch `accounting`、`checkout` 和 `product-catalog`，且只能更新具名的 fault-control、lifecycle request 和 observer evidence ConfigMap。R06 以既有 fault-control ConfigMap 的標籤驗證 lane 歸屬。Kafka、資料庫、Valkey 和獨立 observer 的現行 harness 流程需要在兩條 lane 內讀 Pod 日誌和執行 `exec`。RBAC 無法依 Pod label 限制這兩個 subresource，因此權限涵蓋這兩條 lane 內動態命名的 Pod。Worker 對 Secrets API、其他 namespace 資源及叢集資源無額外權限。
+
+操作者保留原本的 K656 kubeconfig 供 port-forward 和簽發短效 TokenRequest 使用。在 coordinator 主機的私有目錄執行下列指令產生 worker 專用 kubeconfig。腳本驗證實際 Kubernetes 身分後才原子替換檔案，檔案權限為 `0600`。常駐部署每 10 分鐘以原操作者身分重跑第一行，監控失敗並在憑證到期前恢復簽發。Worker 每次呼叫 Kubernetes 重新讀取該檔。撤下 demo 前先停止並完成清理，再停續發、刪除本機 kubeconfig，最後關閉 `expose_demo` 以回收 ServiceAccount 和兩組綁定。
+
+在同一主機的另一個程序啟動唯一的 worker。`approved_harness_checkout` 指向審查過、含 K656 現場功能的 harness checkout。`r06_observer_image` 取自已通過現場 R06 試跑的 observer 映像 digest。Worker 啟動時核對 ServiceAccount 身分。確認主機與 Pod 時鐘同步。常駐部署由程序管理器監督 worker 和 port-forward 並在異常退出時重啟，worker 會在 bridge 恢復後繼續輪詢。
 
 ```bash
-python3 scripts/demo-worker.py --harness "$approved_harness_checkout" --kubeconfig "$KUBECONFIG" \
+scripts/demo-worker-kubeconfig.sh
+python3 scripts/demo-worker.py --harness "$approved_harness_checkout" \
+  --kubeconfig "$SRE_BENCH_CACHE/demo-worker.kubeconfig" \
   --journal "$SRE_BENCH_CACHE/k656-pilot-budget.sqlite" \
   --bridge-key "$SRE_BENCH_CACHE/demo-bridge-key" --r06-image "$r06_observer_image"
 ```
 
-控制台用唯讀連線查 SQLite 租約，並讀 lane 的故障 profile。只有執行或補做還原才會拿 queue 和 runner 的鎖。排程器在兩輪之間可能尚無租約，按注入時仍由兩把鎖、DB 交易和 profile 確認 lane 是否可用。Worker 在持有租約期間執行 harness 的獨立觀測取樣，收集付款收據、入帳與故障訊號。交接窗口時確認前一個執行者已停止同一條 lane 的取樣。已通過 Access 的公司同事都可要求還原目前的 demo run。程序結束前會送出還原並等待各 run，重新啟動會補做既有 demo run 的還原。驗證或清理失敗時保留租約，等待重試。
+啟動前，以 worker 的 kubeconfig 跑下列授權檢查。兩條 lane 的具名 ConfigMap 讀取、product-catalog patch 和 Pod exec 須回 `yes`。讀取 Secret、變更 RoleBinding、執行觀測 namespace 的 Pod exec，以及讀取叢集 Namespace 都須回 `no`。
+
+```bash
+worker_kubectl=(kubectl --kubeconfig "$SRE_BENCH_CACHE/demo-worker.kubeconfig" --context "$SRE_BENCH_CONTEXT")
+for lane in sre-bench-lane-01 sre-bench-lane-02; do
+  "${worker_kubectl[@]}" auth can-i get configmap/sre-bench-fault-control -n "$lane"
+  "${worker_kubectl[@]}" auth can-i patch deployment/product-catalog -n "$lane"
+  "${worker_kubectl[@]}" auth can-i create pods --subresource=exec -n "$lane"
+  "${worker_kubectl[@]}" auth can-i get secrets -n "$lane"
+  "${worker_kubectl[@]}" auth can-i patch rolebindings -n "$lane"
+done
+"${worker_kubectl[@]}" auth can-i create pods --subresource=exec -n sre-bench-observability
+"${worker_kubectl[@]}" auth can-i get namespace/sre-bench-lane-01
+```
+
+Worker 自啟動到還原完成都持有 journal 同目錄的 `k656-demo-worker.lock`。第二個 worker 會立即結束。控制台用唯讀連線查 SQLite 租約，並讀 lane 的故障 profile。只有執行或補做還原才會拿 queue 和 runner 的鎖。排程器在兩輪之間可能尚無租約，按注入時仍由兩把鎖、DB 交易和 profile 確認 lane 是否可用。
+
+同一條 lane 的 `sre-bench-observer-evidence` 每次只能由一個取樣程序寫入。Demo worker 自取租約起到清理完成負責取樣，收集付款收據、入帳與故障訊號。允許操作 demo 的 lane 勿另開常駐的 `python -m harness.live.evidence --observer` 程序，包含故障還原及 worker 重啟補做清理期間。Harness 專用的取樣程序由 harness 隨正式 run 的占用期管理。交接時，前一個執行者的取樣程序須在釋放 lane 租約前結束。若發現仍有獨立取樣程序在寫入，先由擁有者確認並完成該程序的交接。
+
+已通過 Access 的公司同事都可要求還原目前的 demo run。程序結束前會送出還原並等待各 run，重新啟動會補做既有 demo run 的還原。驗證或清理失敗時保留租約，等待重試。
 
 公開目錄的 `R06` 產品目錄 CPU cap 是目前可執行的案例。它沿用 pilot 的 `browse-peak` 條件、60m CPU 上限、`step` 注入流量、`early` 階段和 `browse-step` lifecycle 流量。其他案例與尚未驗證的 holdout 組合可瀏覽。Checkout、Payment 和 Email 寫入等候相容的合成流量 fixture。
 
