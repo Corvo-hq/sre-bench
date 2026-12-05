@@ -63,6 +63,7 @@
 - 2026-12-05 查價，台灣區 `e2-standard-2` 按需 USD 0.07759188／小時，含 30 GiB 標準開機磁碟約新增 USD 1.91／日。完成遷移後 pilot 估 USD 24.66–27.84／日，14 天上緣約 USD 390。既有叢集遷移時維持舊兩台節點至 lane 和共用服務搬遷完成，重疊期間約再加 USD 0.45／小時。維持 14 天計畫、USD 350 停排門檻及提早停排的決定。[Compute Engine 台灣區定價](https://cloud.google.com/products/compute/pricing/general-purpose) · [Persistent Disk 定價](https://cloud.google.com/compute/disks-image-pricing)
 - 叢集維持 REGULAR release channel，每日台北時間 02:00–06:00 維護。用實際試跑和正式跑時程建立 `sre-bench-k656-pilot` 與 `sre-bench-k656-official` 維護排除，範圍為 `no_minor_or_node_upgrades`。自動修復仍啟用。單台節點替換時該 lane 可能暫停，GKE 新節點會繼承設定並接回工作負載。遇到節點替換或共享服務中斷，停止受影響 lane、判定重疊結果無效，通過新的健康基線才恢復排程。遷移與恢復步驟見 [Lane 節點隔離](contracts.md#lane-節點隔離)。
 - Teardown 維持維護政策至 Gateway 與 Terraform 資源清理完成，刪除 K656 叢集時一併移除專用節點池、admission policies、維護時段和兩個具名排除。
+- H311 申請全區 CPU 額度由 12 核增至 22 核，Google 仍核給 12 核。備案讓共用系統服務與觀測堆疊使用同一個四核池，兩條 lane 仍各有專用四核池。這會讓 DNS 與觀測共享 CPU 和節點故障域。按現有三台四核節點的估價，試跑每天 USD 22.75–25.93，省去原方案的系統池 USD 1.91／日，14 天上緣約 USD 363。維持 14 天計畫與 USD 350 停排門檻。實際容量檢查、中斷和回退條件見 [12 核替代遷移](contracts.md#全區-cpu-配額維持-12-核時的替代遷移)。
 
 ## K656 結案保留期限
 
