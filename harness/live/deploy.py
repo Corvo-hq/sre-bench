@@ -90,10 +90,10 @@ def manifest(lane, api_networks, *, observer=False):
     return output
 
 
-def command(client, lane, args, obj=None):
+def command(client, lane, args, obj=None, *, timeout=30):
     result = subprocess.run([*client.command, "--namespace", lane.namespace, *args],
                             input=json.dumps(obj) if obj is not None else None,
-                            capture_output=True, text=True, timeout=30)
+                            capture_output=True, text=True, timeout=timeout)
     if result.returncode:
         raise RuntimeError("K656 deployment command failed for " + " ".join(args[:3]) + ": " + result.stderr.strip())
     return result.stdout

@@ -12,22 +12,36 @@ GENERATION = re.compile(r"[0-9a-f]{32}")
 TOPIC = re.compile(r"k656-pilot-(?:k30-)?[0-9a-f]{32}")
 TOPICS_CLI = "/opt/kafka/bin/kafka-topics.sh"
 KAFKA_TOPIC = "KAFKA_TOPIC"
+KAFKA_CLI_TIMEOUT = 60
 WORKLOADS = ("accounting", "checkout")
 
 
 def kafka(client, lane, *args):
     return command(client, lane, ["exec", "deploy/kafka", "--", TOPICS_CLI,
-                                  "--bootstrap-server", "kafka:9092", *args])
+                                  "--bootstrap-server", "kafka:9092", *args], timeout=KAFKA_CLI_TIMEOUT)
+
+
+def create_topic(client, lane, topic, partition_count):
+    args = ("--create", "--if-not-exists", "--topic", topic, "--partitions", str(partition_count),
+            "--replication-factor", "1", "--config", "retention.ms=7200000")
+    # An exec can time out after the broker has created this generation's topic.
+    try:
+        kafka(client, lane, *args)
+    except subprocess.TimeoutExpired:
+        try:
+            kafka(client, lane, *args)
+        except subprocess.TimeoutExpired as error:
+            raise TimeoutError("Kafka topic creation timed out after two attempts") from error
 
 
 def topic_offsets(client, lane, topic):
     args = ["exec", "deploy/kafka", "--", "/opt/kafka/bin/kafka-get-offsets.sh",
             "--bootstrap-server", "kafka:9092", "--topic", topic, "--time", "latest"]
     try:
-        return command(client, lane, args)
+        return command(client, lane, args, timeout=KAFKA_CLI_TIMEOUT)
     except subprocess.TimeoutExpired:
         try:
-            return command(client, lane, args)
+            return command(client, lane, args, timeout=KAFKA_CLI_TIMEOUT)
         except subprocess.TimeoutExpired as error:
             raise TimeoutError("Kafka offset read timed out after two attempts") from error
 
@@ -89,8 +103,7 @@ def prepare(client, lane, run_id, workspaces, before_rollout, *, quota_fixture=F
         raise RuntimeError("The synthetic SQL or Valkey generation already exists")
     if read_receipts(client, lane, generation=run_id):
         raise RuntimeError("The synthetic payment generation already exists")
-    kafka(client, lane, "--create", "--if-not-exists", "--topic", topic,
-          "--partitions", str(partition_count), "--replication-factor", "1", "--config", "retention.ms=7200000")
+    create_topic(client, lane, topic, partition_count)
     offsets = topic_offsets(client, lane, topic)
     if set(offsets.splitlines()) != {f"{topic}:{partition}:0" for partition in range(partition_count)}:
         raise RuntimeError("The generation Kafka partition is not empty")
