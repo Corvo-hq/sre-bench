@@ -2,8 +2,10 @@
 
 import argparse
 import base64
+from contextlib import closing
 import hashlib
 import http.client
+from ipaddress import ip_network
 import json
 import os
 from pathlib import Path
@@ -12,15 +14,15 @@ import secrets
 import select
 import ssl
 import subprocess
-import tempfile
 import time
 
 import yaml
 
-from resources import API_SECRET, CA, DB_SECRET, HOST, NAME, NAMESPACE, OBS, documents
-from resources import POLICY, TLS_SECRET, config_map, pin_documents
+from resources import (API_SECRET, CA, CA_SECRET, DB_SECRET, HOST, NAME, NAMESPACE, OBS,
+                       RUNNER_NAMESPACE, TLS_SECRET, config_map, documents, namespaces, pin_documents)
 from render import LABELS
 from server import READER, SETTINGS, TABLES
+from tls import VERIFY_MINIMUM, create_ca, issue, signed_by
 
 
 class CheckError(RuntimeError):
@@ -52,34 +54,59 @@ def get(kind, name, namespace=None, *, sensitive=False):
     return obj
 
 
-def create_secret(name, data, kind="Opaque"):
+def write_secret(name, data, *, namespace=NAMESPACE, kind="Opaque", previous=None):
     obj = {
         "apiVersion": "v1", "kind": "Secret", "type": kind,
-        "metadata": {"name": name, "namespace": NAMESPACE, "labels": LABELS},
+        "metadata": {"name": name, "namespace": namespace, "labels": LABELS},
         "data": {key: base64.b64encode(value).decode() for key, value in data.items()},
     }
-    kube("create", "-f", "-", payload=json.dumps(obj).encode(), sensitive=True)
-    return obj
+    if previous:
+        obj["metadata"]["resourceVersion"] = previous["metadata"]["resourceVersion"]
+    action = "replace" if previous else "create"
+    return json.loads(kube(action, "-f", "-", "-o", "json", payload=json.dumps(obj).encode(), sensitive=True))
 
 
 def secret_bytes(secret, key):
     return base64.b64decode(secret["data"][key], validate=True)
 
 
-def tls_secret():
-    existing = get("secret", TLS_SECRET, NAMESPACE, sensitive=True)
-    if existing:
-        return existing
-    with tempfile.TemporaryDirectory(prefix="k656-product-tls-") as directory:
-        cert, key = (Path(directory) / name for name in ("cert", "key"))
-        command(["openssl", "req", "-new", "-x509", "-newkey", "ec",
-                 "-pkeyopt", "ec_paramgen_curve:prime256v1", "-noenc", "-days", "90",
-                 "-subj", f"/CN={HOST}", "-addext", f"subjectAltName=DNS:{HOST},DNS:localhost",
-                 "-addext", "keyUsage=critical,digitalSignature",
-                 "-addext", "extendedKeyUsage=serverAuth", "-out", str(cert), "-keyout", str(key)],
-                sensitive=True)
-        return create_secret(TLS_SECRET, {"tls.crt": cert.read_bytes(), "tls.key": key.read_bytes()},
-                             "kubernetes.io/tls")
+def issuer():
+    ca = get("secret", CA_SECRET, NAMESPACE, sensitive=True)
+    if not ca:
+        cert, key = create_ca()
+        ca = write_secret(CA_SECRET, {"ca.crt": cert, "ca.key": key})
+    return ca
+
+
+def publish_trust(bundle):
+    apply([config_map(CA, namespace, {"ca.crt": bundle.decode("ascii")})
+           for namespace in (NAMESPACE, RUNNER_NAMESPACE)])
+
+
+def prepare_tls():
+    apply(namespaces())
+    ca = secret_bytes(issuer(), "ca.crt")
+    leaf = get("secret", TLS_SECRET, NAMESPACE, sensitive=True)
+    if leaf and not signed_by(secret_bytes(leaf, "tls.crt"), ca):
+        current_trust = get("configmap", CA, NAMESPACE)
+        existing = (current_trust["data"]["ca.crt"].encode("ascii") if current_trust
+                    else secret_bytes(leaf, "tls.crt"))
+        ca = existing if ca in existing else existing + ca
+    publish_trust(ca)
+    print("Reader trust is staged in both namespaces")
+
+
+def api_endpoints():
+    service = json.loads(kube("-n", "default", "get", "service", "kubernetes", "-o", "json"))["spec"]
+    slices = json.loads(kube("-n", "default", "get", "endpointslices",
+                             "-l", "kubernetes.io/service-name=kubernetes", "-o", "json"))["items"]
+    endpoints = {(str(ip_network(ip)), port["port"]) for ip in service["clusterIPs"]
+                 for port in service["ports"] if port["name"] == "https"}
+    endpoints.update((str(ip_network(ip)), port["port"]) for item in slices for ep in item["endpoints"]
+                     for ip in ep["addresses"] for port in item["ports"] if port.get("port"))
+    if not endpoints:
+        raise CheckError("Could not find the Kubernetes HTTPS API endpoints for TLS renewal")
+    return sorted(endpoints)
 
 
 def clickhouse_admin(sql, *, sensitive=False):
@@ -94,6 +121,7 @@ def clickhouse_admin(sql, *, sensitive=False):
 
 
 def apply(resources):
+    resources = tuple(resources)
     for item in resources:
         metadata = item["metadata"]
         get(item["kind"], metadata["name"], metadata.get("namespace"))
@@ -126,26 +154,43 @@ def verify_grants(*, provisioning=False):
 
 
 def install():
-    rendered = list(pin_documents(documents()))
-    apply(rendered[:1])
+    endpoints = api_endpoints()
+    apply(namespaces())
+    leaf = get("secret", TLS_SECRET, NAMESPACE, sensitive=True)
+    ca = issuer()
+    cert = secret_bytes(ca, "ca.crt")
+    legacy_leaf = leaf and not signed_by(secret_bytes(leaf, "tls.crt"), cert)
+    if legacy_leaf:
+        trust = get("configmap", CA, NAMESPACE)
+        if not trust or cert.decode("ascii") not in trust["data"]["ca.crt"]:
+            raise CheckError("Run prepare-tls and refresh runner trust before upgrading the existing TLS leaf")
+    else:
+        publish_trust(cert)
+    if not leaf or legacy_leaf:
+        keys = issue(cert, secret_bytes(ca, "ca.key"), HOST)
+        write_secret(TLS_SECRET, keys, kind="kubernetes.io/tls", previous=leaf)
+
     db = get("secret", DB_SECRET, NAMESPACE, sensitive=True)
     api = get("secret", API_SECRET, NAMESPACE, sensitive=True)
     count = clickhouse_admin(f"SELECT count() FROM system.users WHERE name = '{READER}'").strip()
     if count not in (b"0", b"1") or (count == b"1" and db is None):
         raise CheckError("ClickHouse reader already exists without the K656 password Secret")
     if db is None:
-        db = create_secret(DB_SECRET, {"password": secrets.token_hex(32).encode()})
+        db = write_secret(DB_SECRET, {"password": secrets.token_hex(32).encode()})
     if api is None:
-        api = create_secret(API_SECRET, {"api-key": secrets.token_hex(32).encode()})
-    cert = secret_bytes(tls_secret(), "tls.crt").decode()
+        api = write_secret(API_SECRET, {"api-key": secrets.token_hex(32).encode()})
     password = secret_bytes(db, "password")
-    if not re.fullmatch(rb"[0-9a-f]{64}", password) or not re.fullmatch(rb"[0-9a-f]{64}", secret_bytes(api, "api-key")):
+    api_key = secret_bytes(api, "api-key")
+    if not re.fullmatch(rb"[0-9a-f]{64}", password) or not re.fullmatch(rb"[0-9a-f]{64}", api_key):
         raise CheckError("A K656 query credential has the wrong format")
+    mirror = get("secret", API_SECRET, RUNNER_NAMESPACE, sensitive=True)
+    if not mirror or secret_bytes(mirror, "api-key") != api_key:
+        write_secret(API_SECRET, {"api-key": api_key}, namespace=RUNNER_NAMESPACE, previous=mirror)
 
     if count == b"0":
         clickhouse_admin(reader_definition(password), sensitive=True)
     verify_grants(provisioning=True)
-    apply([*rendered[1:], config_map(CA, NAMESPACE, {"ca.crt": cert})])
+    apply(pin_documents(documents(endpoints)))
     kube("-n", NAMESPACE, "rollout", "status", f"deployment/{NAME}", "--timeout=75s")
     # Prove this workload can authenticate before reapplying grants to a preexisting account.
     kube("-n", NAMESPACE, "exec", f"deploy/{NAME}", "--", "python", "-B", "-c",
@@ -153,17 +198,24 @@ def install():
          sensitive=True)
     for table in TABLES:
         clickhouse_admin(f"GRANT SELECT ON {table} TO {READER}")
-    verify_grants()
+    if get("networkpolicy", "product-runner", NAMESPACE):
+        kube("-n", NAMESPACE, "delete", "networkpolicy", "product-runner")
+    publish_trust(cert)
     verify()
 
 
 def verify():
     verify_grants()
-    kube("-n", NAMESPACE, "exec", f"deploy/{NAME}", "--", "python", "-B", "-c",
-         "import sys; sys.path.insert(0, '/app'); import server; server.verify_database()")
+    denials = kube("-n", NAMESPACE, "exec", f"deploy/{NAME}", "--", "python", "-B", "-c",
+                   "import sys; sys.path.insert(0, '/app'); import server; "
+                   "server.verify_database(); server.verify_denials()")
+    print(denials.decode().strip())
     api = get("secret", API_SECRET, NAMESPACE, sensitive=True)
-    if api is None:
-        raise CheckError("The product API Secret is missing")
+    mirror = get("secret", API_SECRET, RUNNER_NAMESPACE, sensitive=True)
+    if not api or not mirror or secret_bytes(api, "api-key") != secret_bytes(mirror, "api-key"):
+        raise CheckError("The two product API Secret references must hold the same key")
+    if get("secret", DB_SECRET, RUNNER_NAMESPACE, sensitive=True):
+        raise CheckError("The ClickHouse password must be kept out of the runner namespace")
     key = secret_bytes(api, "api-key").decode("ascii")
     cert = get("configmap", CA, NAMESPACE)
     tls = ssl.create_default_context(cadata=cert["data"]["ca.crt"])
@@ -191,6 +243,12 @@ def verify():
                     return response_data
                 finally:
                     conn.close()
+
+            with closing(http.client.HTTPSConnection("localhost", port, timeout=12, context=tls)) as peer:
+                peer.connect()
+                expiry = ssl.cert_time_to_seconds(peer.sock.getpeercert()["notAfter"])
+                if expiry - time.time() < VERIFY_MINIMUM:
+                    raise CheckError("Reader TLS certificate expires in less than 14 days")
 
             now = int(time.time() * 1000)
             scope = {"lane": "lane-01", "start_ms": now - 900_000, "end_ms": now, "limit": 3}
@@ -222,10 +280,11 @@ def verify():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("install", "verify"))
+    actions = {"prepare-tls": prepare_tls, "install": install, "verify": verify}
+    parser.add_argument("action", choices=actions)
     args = parser.parse_args()
     try:
-        {"install": install, "verify": verify}[args.action]()
+        actions[args.action]()
     except CheckError as exc:
         raise SystemExit(str(exc)) from None
     except Exception as exc:
