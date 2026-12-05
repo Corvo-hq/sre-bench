@@ -17,13 +17,11 @@ OBSERVER_EVIDENCE = "sre-bench-observer-evidence"
 LEDGER = os.environ.get("EVIDENCE_CONFIGMAP", LEGACY_EVIDENCE)
 
 
-def resource(name, *, deployment=False, obj=None):
+def resource(name, *, obj=None):
     if (SA / "namespace").read_text() != NAMESPACE:
         raise RuntimeError("Service account namespace does not match the lane")
-    base = ("apis/apps/v1" if deployment else "api/v1") + f"/namespaces/{NAMESPACE}"
-    kind = "deployments" if deployment else "configmaps"
     request = urllib.request.Request(
-        f"https://kubernetes.default.svc/{base}/{kind}/{name}",
+        f"https://kubernetes.default.svc/api/v1/namespaces/{NAMESPACE}/configmaps/{name}",
         data=json.dumps(obj).encode() if obj is not None else None,
         headers={"Authorization": "Bearer " + (SA / "token").read_text(),
                  "Content-Type": "application/json"},

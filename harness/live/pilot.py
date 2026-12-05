@@ -26,7 +26,7 @@ from .kafka_quota import KafkaQuotaFault
 from .observer import query as observe
 from .postgres_lock import PostgresLockFault, require_fixture
 from .probe import BUCKET
-from .reset import prepare, restore as restore_topic
+from .reset import prepare, require_generation, restore as restore_topic
 from .variant_rollout import READER, matches, profile_cleared, rollout, state
 
 SUPPORTED = {"C01", "C04", "R06", "D16", "R10", "N11", "N12", "D17", "T21", "T22",
@@ -156,12 +156,26 @@ def pilot(args):
         checkout_log.follow()
         return verifier.qualify(lane, mechanism, started, time.time())
 
+    def check_workload_generation():
+        require_generation(controls, lane, topic)
+        if variant_images() != images:
+            raise RuntimeError("A workload digest changed during the pilot")
+
     def check_health(since, seconds, timeout):
+        next_state_check = 0
+
         def observation():
+            nonlocal next_state_check
+            if time.monotonic() >= next_state_check:
+                check_workload_generation()
+                next_state_check = time.monotonic() + 30
             if checkout_log is not None:
                 checkout_log.follow()
             return verifier.healthy_since(lane, since, time.time(), seconds, mechanism)
-        return until(observation, timeout)
+
+        confirmed = until(observation, timeout)
+        check_workload_generation()
+        return confirmed
 
     try:
         if controls.read(lane)[1] is not None:
@@ -216,8 +230,7 @@ def pilot(args):
         record("baseline", start=started, confirmed_at=healthy, variant_images=images)
         stage = "inject"
         budget.preflight()
-        if variant_images() != images:
-            raise RuntimeError("A workload digest changed after baseline smoke")
+        check_workload_generation()
         started = time.time()
         stages[stage] = started
         attestation = ImageAttestation(next(iter(images.values())), built=True, healthy_smoke=True) if images else None

@@ -86,6 +86,12 @@ def set_topic(client, lane, workload, before, after):
     command(client, lane, ["patch", "deployment", workload, "--type=json", "-p", json.dumps(patch), "-o", "name"])
 
 
+def require_generation(client, lane, topic):
+    for workload in WORKLOADS:
+        if topic_env(client, lane, workload)[2] != topic:
+            raise RuntimeError(f"{workload} no longer uses the active pilot Kafka topic")
+
+
 def prepare(client, lane, run_id, workspaces, before_rollout, *, quota_fixture=False):
     if GENERATION.fullmatch(run_id) is None or client.read(lane)[1] is not None:
         raise RuntimeError("A fresh K656 generation requires an idle lane")
