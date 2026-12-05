@@ -18,6 +18,7 @@ else:
 BUCKET = 15
 SAMPLE_MINIMUM = 12
 RETENTION = 240
+CHECKOUT_BURSTS = {"checkout-burst": 6, "checkout-retry-burst": 3}
 PRODUCTS = ("0PUK6V6EV0", "1YMWWN1N4O", "OLJCESPC7Z")
 CARD = {"creditCardNumber": "4432801561520454", "creditCardCvv": 123,
         "creditCardExpirationYear": 2099, "creditCardExpirationMonth": 1}
@@ -216,8 +217,8 @@ def main():
                 product = PRODUCTS[product_index]
                 if order := submit(checkout, sample_generation, product):
                     orders.append(order)
-                if traffic == "checkout-burst":
-                    orders.extend(result for _ in range(5)
+                if burst := CHECKOUT_BURSTS.get(traffic):
+                    orders.extend(result for _ in range(1, burst)
                                   if (result := submit(checkout, sample_generation, PRODUCTS[0])))
                 if traffic == "shipping-peak" and int(now * 2) % 2 == 0:
                     quotes.extend(result for _ in range(6) if (result := submit(shipping)))

@@ -179,7 +179,7 @@ def pilot(args):
         catalog_traffic = {"browse-peak": "browse-step" if args.step_traffic else "browse-peak",
                            "checkout-peak": "checkout-step"}.get(args.condition, "steady")
         traffic = {"R06": catalog_traffic, "R10": "shipping-peak", "I35": "quote-expiry", "V28": "shipping-date",
-                   "N11": "checkout-step", "K30": "checkout-step", "K31": "checkout-burst",
+                   "N11": "checkout-step", "K30": "checkout-step", "K31": "checkout-retry-burst",
                    "C04": "checkout-step" if args.condition == "peak" else "steady",
                    "I34": "browse-peak" if args.condition == "browse-peak" else "checkout-step",
                    "C01": "browse-peak" if args.condition == "peak" else "steady"}.get(args.fault, "steady")
