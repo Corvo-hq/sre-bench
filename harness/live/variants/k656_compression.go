@@ -14,9 +14,13 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
 )
 
+const k656CatalogWorkers = 2
+
 var k656Compressing atomic.Int32
+var k656CatalogSlots = make(chan struct{}, k656CatalogWorkers)
 
 func k656CompressionCycle(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
@@ -53,10 +57,16 @@ func k656CompressionCycle(ctx context.Context) {
 
 func k656Compress(ctx context.Context, deadline time.Time) {
 	var workers sync.WaitGroup
-	for index := range 2 {
+	for index := range k656CatalogWorkers {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
+			select {
+			case <-ctx.Done():
+				return
+			case k656CatalogSlots <- struct{}{}:
+			}
+			defer func() { <-k656CatalogSlots }()
 			k656Compressing.Add(1)
 			defer k656Compressing.Add(-1)
 			input := make([]byte, 128*1024)
@@ -81,13 +91,19 @@ func k656Compress(ctx context.Context, deadline time.Time) {
 
 func k656CatalogLatency(ctx context.Context, request any, info *grpc.UnaryServerInfo,
 	handler grpc.UnaryHandler) (any, error) {
-	traceID := trace.SpanContextFromContext(ctx).TraceID().String()
-	if k656Compressing.Load() == 0 || (traceID[:8] != "6546560a" && traceID[:8] != "6546560b") {
-		return handler(ctx, request)
-	}
 	started := time.Now()
+	competing := k656Compressing.Load() > 0
+	select {
+	case <-ctx.Done():
+		return nil, status.FromContextError(ctx.Err()).Err()
+	case k656CatalogSlots <- struct{}{}:
+	}
+	defer func() { <-k656CatalogSlots }()
+
 	result, err := handler(ctx, request)
-	if elapsed := time.Since(started); elapsed >= 25*time.Millisecond {
+	traceID := trace.SpanContextFromContext(ctx).TraceID().String()
+	if competing && (traceID[:8] == "6546560a" || traceID[:8] == "6546560b") &&
+		time.Since(started) >= 25*time.Millisecond {
 		fmt.Fprintf(os.Stderr, "CATALOG_COMPRESSION_WAIT %s %d\n", traceID, time.Now().Unix())
 	}
 	return result, err
