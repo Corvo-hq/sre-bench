@@ -33,6 +33,7 @@ LIFECYCLE_TRAFFIC = "browse-step"
 FAULT_TRAFFIC = "step"
 CPU_INTENSITY = 60
 FAULT_PHASE = "early"
+RENEW_RETRY_INTERVAL = 2
 
 
 def relay(port, path, body, key):
@@ -77,6 +78,8 @@ class RunFence:
         self.duration = duration
         self.lost = Event()
         self.stop = Event()
+        self.confirmed = Event()
+        self.permit_until = 0
         self.restoring = handle.recovery
         self.monitor = Thread(target=self.maintain)
 
@@ -84,26 +87,71 @@ class RunFence:
         started = time.monotonic()
         self.handle.renew()
         # Shorten the handle's window to account for its initial GET and process startup.
+        deadline = started + self.duration - 1
         pending = self.path.with_suffix(".next")
-        pending.write_text(str(started + self.duration - 1))
+        pending.write_text(str(deadline))
         pending.replace(self.path)
+        self.permit_until = deadline
+        self.confirmed.set()
+
+    def lose(self):
+        self.lost.set()
+        self.restore.set()
+        self.path.unlink(missing_ok=True)
+
+    def stop_if_unowned(self):
+        # The pinned helper latches _stopped on a changed identity or renewal deadline.
+        # Ordinary API failures leave that latch clear and may be retried.
+        if getattr(self.handle, "_stopped", True):
+            self.lose()
+            return True
+        return False
 
     def maintain(self):
-        while not self.stop.wait(self.interval):
-            try:
-                self.refresh()
-            except Exception:
-                self.lost.set()
-                self.path.unlink(missing_ok=True)
-                self.restore.set()
-                return
-
-    def command(self, argv):
         from harness.live.lane_lease import LeaseUnavailable
 
-        if self.lost.is_set() or (self.restore.is_set() and not self.restoring):
-            raise LeaseUnavailable("Demo writes stopped")
-        self.handle.assert_owned(restoring=self.restoring)
+        delay = 0
+        while not self.stop.wait(delay):
+            try:
+                self.refresh()
+            except LeaseUnavailable:
+                self.confirmed.clear()
+                self.restore.set()
+                if self.stop_if_unowned():
+                    return
+                delay = RENEW_RETRY_INTERVAL
+            except Exception:
+                self.lose()
+                return
+            else:
+                delay = self.interval
+
+    def permitted(self):
+        return (not self.lost.is_set() and not self.stop.is_set()
+                and self.confirmed.is_set() and time.monotonic() < self.permit_until
+                and (self.restoring or not self.restore.is_set()))
+
+    def verify_write(self):
+        from harness.live.lane_lease import LeaseUnavailable
+
+        while not self.lost.is_set() and not self.stop.is_set():
+            if not self.restoring and self.restore.is_set():
+                break
+            if self.permitted():
+                try:
+                    self.handle.assert_owned(restoring=self.restoring)
+                except LeaseUnavailable:
+                    self.restore.set()
+                    if self.stop_if_unowned() or not self.restoring:
+                        raise
+                else:
+                    if self.permitted():
+                        return
+            self.lost.wait(RENEW_RETRY_INTERVAL)
+        raise LeaseUnavailable("Demo writes stopped")
+
+    def command(self, argv):
+        self.verify_write()
         return [sys.executable, "-B", str(Path(__file__).resolve()), "--fenced-kubectl", str(self.path), *argv]
 
     def close(self):
@@ -250,6 +298,8 @@ class Coordinator:
         return row
 
     def status(self, lane, actor):
+        from harness.live.lane_lease import IDENTITY
+
         lease = self.leases[lane].get_status()
         if lease.state == "unavailable":
             return {"phase": "unavailable", "supported": [], "error": "無法確認 lane 租約"}
@@ -257,8 +307,9 @@ class Coordinator:
         if claim:
             run, state = claim
             job = self.jobs.get(lane)
-            if (job and job[0] == run and job[2].is_alive() and lease.state == "busy"
-                    and lease.holder_identity.split(".")[1] == run):
+            holder = IDENTITY.fullmatch(lease.holder_identity or "")
+            if (job and job[0] == run and job[2].is_alive() and lease.state == "busy" and holder
+                    and holder[1] in {"demo", "recovery"} and holder[2] == run):
                 return {"phase": state, "run_id": run, "case_id": CASE, "supported": []}
             return {"phase": "recovery_required", "supported": [], "error": "待維護人員確認還原"}
         if lease.state != "idle":
@@ -445,7 +496,6 @@ class Coordinator:
             state = "failed"
             clean_allowed = handle.recovery
             try:
-                fence.refresh()
                 fence.monitor.start()
                 if handle.recovery and archive.is_file():
                     log = CheckoutLog(self.reader, lane, self.journal.path.parent)
@@ -479,6 +529,7 @@ class Coordinator:
                         os.fsync(log.output.fileno())
                         log.close()
                         log = None
+                    fence.verify_write()
                     self.journal.append(run, "demo_release_intent", state=state)
                     fence.close()
                     handle.release()

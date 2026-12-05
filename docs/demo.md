@@ -86,12 +86,16 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
      --from-file="key=$SRE_BENCH_CACHE/demo-bridge-key" --save-config=false
    ```
 
-5. 把 worker digest、已審查的 `harness_commit`、兩個 `lane_lease_uids` 與 R06 digest 一起填在 `demo_worker_release`。維持 `publish_demo=true`，套用 `demo_catalogue_only=false`。確認同一 Pod 兩個容器 Ready。各 lane 只給 worker 指定 Lease 的 `get/update`、指定 Deployment 與兩個控制 ConfigMap 的更新權、既有 R06 所需的 lane 內 Pod 日誌和 exec。確認 worker 無法建立、刪除或 patch Lease，無法更新 evidence 或 budget、讀 Secrets 或對其他 namespace 執行 Pod exec。記錄兩端 Git SHA、映像 digest、UID 及測試結果。
-6. 驗證兩個 lane 的狀態、雙觀測管線和各 600 秒健康基線。同一 lane 讓一邊取得 Lease，另一邊應回 `409`，另一條 lane 可獨立取得。用控制台跑一次 R06，還原、對帳與清理完成才驗證正式端能再取得同一把鎖。最後恢復排程。匿名控制台和操作路徑應繼續由 Access 回 302。
+5. 把 worker digest、已審查的 `harness_commit`、兩個 `lane_lease_uids` 與 R06 digest 一起填在 `demo_worker_release`。維持 `publish_demo=true`，套用 `demo_catalogue_only=false`。確認同一 Pod 兩個容器 Ready。API Server 的出站 NetworkPolicy 套用到整個 Pod，只有 worker 掛載 API 憑證。各 lane 只給 worker 指定 Lease 的 `get/update`、指定 Deployment 與兩個控制 ConfigMap 的更新權、既有 R06 所需的 lane 內 Pod 日誌和 exec。確認 worker 無法建立、刪除或 patch Lease，無法更新 evidence 或 budget、讀 Secrets 或對其他 namespace 執行 Pod exec。記錄兩端 Git SHA、映像 digest、UID 及測試結果。
+6. 驗證兩條 lane 的狀態、雙觀測管線和各 600 秒健康基線。讓正式 runner 實際持有其中一條 lane 的 Lease，確認該 lane 的 demo 狀態與注入都回 `409`，另一條 lane 可獨立取得。再從控制台執行一次 R06，確認 demo 持鎖期間正式端會延後執行。還原、對帳與清理完成才驗證正式端能再取得同一把鎖，最後恢復排程。匿名控制台和操作路徑應繼續由 Access 回 302。
 
-每 15 秒由持有者續約，每次 lane 寫入前檢查持有者、UID 與 transition。續約失聯時 worker 停止發出新寫入、取消本機的 kubectl 並保留 journal。120 秒只是過期提示，holder 保持占用。狀態輪詢只讀 Lease 與 demo journal，排程占用及待還原回 409，無法驗證回 503。已通過 Access 的公司同事可以要求正在執行的 demo run 原持有者還原。正式端的預算發布器每 30 秒投影一次判定。Worker 在準備前和注入前核對 `sre-bench-demo-budget`，判定超過 90 秒、使用的費用樣本超過 900 秒、拒絕或無法驗證時停止新注入。還原及健康查詢可繼續。
+持有者每 15 秒續約，每次 lane 寫入前檢查持有者、UID 與 transition。續約暫時失敗時，worker 停止新的注入操作、要求還原並每 2 秒重試。期限內重新確認同一持有者後，原 run 繼續還原。自最後一次確認起滿 30 秒仍無法續約，或確認持有者、UID 或 transition 已變更時，worker 停止所有寫入、取消本機的 kubectl，並保留 journal 等待維護。Lease 的 120 秒過期提示會保留 holder。狀態輪詢只讀 Lease 與 demo journal，排程占用及待還原回 409，無法驗證回 503。已通過 Access 的公司同事可以要求正在執行的 demo run 原持有者還原。
+
+正式端的預算發布器每 30 秒投影一次判定。Worker 在準備前和注入前核對 `sre-bench-demo-budget`，判定超過 90 秒、使用的費用樣本超過 900 秒、拒絕或無法驗證時停止新注入。還原及健康查詢可繼續。
 
 ### 失聯或重啟後還原
+
+Pod 收到 SIGTERM 時會停止接單，通知各 lane 的原 run 還原並等待結束。Kubernetes 最多給 1500 秒。觀測或對帳超時、Lease 失聯或 grace period 用盡時，維護人員依下列程序用持久化 journal 完成還原。
 
 1. 保留 PVC 和 Lease，停止該 lane 排程。由維護人員確認原 writer 和子程序已退出，並核對 API 請求、Kafka 管理與 lifecycle 操作都已收斂，原 run 的 journal、profile 和 lifecycle 都一致。Lease 換 UID 或原 writer 仍可能寫入時維持停排。
 2. 確認可以接手後，在 `sre-bench-public/sre-bench-demo-recovery` ConfigMap 只放獲准的對象。該 lane 的 key 為 `lane-01.json` 或 `lane-02.json`，值為包含 `run_id`、`lease_uid`、`holder` 和整數 `transition` 的 JSON，全部取自原 run 與目前 Lease。只有原先尚未寫入 lane 且搶鎖結果不明，才可用目前的空 holder（JSON `null`）核對並撤銷本機意圖。用維護帳號更新單一 key，避免覆蓋另一條 lane 的核准。

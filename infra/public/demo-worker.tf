@@ -158,6 +158,7 @@ resource "kubernetes_network_policy_v1" "demo_api" {
     labels    = local.labels
   }
   spec {
+    # NetworkPolicy applies to the shared Pod. Only its worker mounts API credentials.
     pod_selector {
       match_labels = local.demo
     }

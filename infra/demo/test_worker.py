@@ -1,16 +1,21 @@
 """Run with the reviewed harness archive on PYTHONPATH."""
+from copy import deepcopy
 import importlib.util
+import json
 from pathlib import Path
+import signal
 from subprocess import Popen, TimeoutExpired
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from harness.live.lane_lease import LeaseBusy, LeaseStatus, LeaseUnavailable
+from harness.live.lane_lease import LaneLease, LeaseBusy, LeaseStatus, LeaseUnavailable
+from injector.control import Lane
 
 
 WORKER = Path(__file__).resolve().parents[2] / "scripts" / "demo-worker.py"
@@ -37,6 +42,69 @@ class BudgetTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(demo.BudgetUnavailable):
                 demo.check_budget(fresh | changes, now)
         demo.check_budget(fresh | {"evaluated_at_utc": stamp(-5)}, now)
+
+
+class FenceTests(unittest.TestCase):
+    def check_terminal_failure(self, *, change_lease=None, expected_stop):
+        clock = SimpleNamespace(now=0)
+        lane = Lane("lane-01")
+        obj = {
+            "apiVersion": "coordination.k8s.io/v1", "kind": "Lease",
+            "metadata": {
+                "name": "sre-bench-run-lock", "namespace": lane.namespace, "uid": str(uuid4()), "resourceVersion": "1",
+                "labels": {"sre-bench": "true", "sre-bench-card": "k656", "sre-bench-lane": lane.name},
+            },
+            "spec": {},
+        }
+
+        def request(_path, update):
+            nonlocal obj
+            if clock.now >= 15 and change_lease is None:
+                raise LeaseUnavailable("Apiserver unavailable")
+            if update is not None:
+                obj = update
+            return deepcopy(obj)
+
+        lease = LaneLease(lane, obj["metadata"]["uid"], request, utc=lambda: 1796486400 + clock.now,
+                          monotonic=lambda: clock.now)
+        handle = lease.acquire("demo", uuid4().hex, uuid4().hex)
+        permit = Path(self.enterContext(TemporaryDirectory()), "permit")
+        fence = demo.RunFence(handle, Event(), permit, 15, 30)
+        retries = []
+
+        def wait(seconds):
+            clock.now += seconds
+            if clock.now >= 15:
+                self.assertEqual(float(permit.read_text()), 29)
+                retries.append(clock.now)
+                if clock.now == 15 and change_lease:
+                    change_lease(obj)
+            self.assertLessEqual(clock.now, expected_stop)
+            return False
+
+        with patch.object(demo, "time", SimpleNamespace(monotonic=lambda: clock.now)), patch.object(
+                fence.stop, "wait", side_effect=wait):
+            fence.maintain()
+            self.assertTrue(fence.lost.is_set())
+            self.assertTrue(fence.restore.is_set())
+            self.assertFalse(permit.exists())
+            self.assertEqual(clock.now, expected_stop)
+            fence.restoring = True
+            with self.assertRaises(LeaseUnavailable):
+                fence.command(["kubectl"])
+        self.assertEqual(retries, list(range(15, expected_stop + 1, 2)))
+
+    def test_fence_stops_when_renewal_cutoff_is_reached(self):
+        self.check_terminal_failure(expected_stop=31)
+
+    def test_fence_revokes_immediately_when_lease_is_replaced(self):
+        self.check_terminal_failure(change_lease=lambda obj: obj["metadata"].update(uid=str(uuid4())), expected_stop=15)
+
+    def test_fence_revokes_immediately_when_holder_changes(self):
+        def change_holder(obj):
+            obj["spec"].update(holderIdentity=f"formal.{uuid4().hex}.{uuid4().hex}", leaseTransitions=2)
+
+        self.check_terminal_failure(change_lease=change_holder, expected_stop=15)
 
 
 class FakeLease:
@@ -132,6 +200,72 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(len(seen), 3)
         self.assertEqual(self.worker.reader.command[0], "kubectl")
 
+    def test_one_failed_renewal_still_allows_cleanup_and_release(self):
+        lane = "lane-01"
+        lease = self.leases[lane]
+        restore, active = Event(), Event()
+        with patch.object(self.worker, "start_job"):
+            run = self.worker.start(lane, ACTOR, time.time() + 10)["run_id"]
+        handle = Mock(recovery=False, _stopped=False, assert_owned=Mock())
+        attempts = 0
+
+        def renew():
+            nonlocal attempts
+            attempts += 1
+            if attempts == 2:
+                if not active.wait(3):
+                    raise AssertionError("Injection did not begin")
+                raise LeaseUnavailable("One timed-out renewal")
+
+        def inject(*_):
+            self.assertFalse(restore.is_set())
+            active.set()
+            self.assertTrue(restore.wait(3))
+            return False
+
+        def clean(*_):
+            self.assertTrue(restore.is_set())
+            command = self.worker.control.command
+            self.assertEqual(command[3], "--fenced-kubectl")
+            handle.assert_owned.assert_called_with(restoring=True)
+            self.assertGreaterEqual(attempts, 3)
+
+        handle.renew.side_effect = renew
+        handle.release.side_effect = lambda: setattr(lease, "claimed", LeaseStatus("idle", transition=1))
+        with (patch("harness.live.lane_lease.RENEW_INTERVAL", 0.05),
+              patch.object(demo, "RENEW_RETRY_INTERVAL", 0.01),
+              patch("harness.live.evidence.CheckoutLog.follow"),
+              patch.object(self.worker, "require_idle"),
+              patch.object(self.worker, "verifier"),
+              patch.object(self.worker, "inject", side_effect=inject),
+              patch.object(self.worker, "clean", side_effect=clean) as cleanup):
+            self.worker.exercise(Lane(lane), run, ACTOR, handle, restore)
+        self.assertTrue(active.is_set())
+        cleanup.assert_called_once()
+        handle.release.assert_called_once()
+        self.assertIsNone(self.worker.active(lane))
+        self.assertEqual(self.worker.journal.events(run)[-1]["kind"], "demo_lease_released")
+
+    def test_budget_preflight_checks_projection_identity(self):
+        stamp = demo.datetime.now(demo.timezone.utc).isoformat().replace("+00:00", "Z")
+        obj = {"metadata": {"name": "sre-bench-demo-budget", "namespace": "sre-bench-public",
+                            "labels": {"sre-bench": "true", "sre-bench-card": "k656"}},
+               "data": {"schema": "k656-demo-budget-v1", "allowed": "true",
+                        "evaluated_at_utc": stamp, "cloud_sampled_at_utc": stamp}}
+        with patch.object(demo.subprocess, "run") as run:
+            run.return_value.stdout = json.dumps(obj)
+            demo.Coordinator.budget_preflight(self.worker)
+            for path, value in ((("name",), "other-budget"), (("namespace",), "default"),
+                                (("labels", "sre-bench"), "false"), (("labels", "sre-bench-card"), "other-card")):
+                mismatched = deepcopy(obj)
+                target = mismatched["metadata"]
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                run.return_value.stdout = json.dumps(mismatched)
+                with self.subTest(path=path), self.assertRaises(demo.BudgetUnavailable):
+                    demo.Coordinator.budget_preflight(self.worker)
+
     def test_revoked_permit_cancels_kubectl_subprocess(self):
         with TemporaryDirectory() as tmp:
             permit = Path(tmp, "permit")
@@ -151,6 +285,30 @@ class WorkerTests(unittest.TestCase):
                 except (AssertionError, TimeoutExpired):
                     child.kill()
                     raise
+
+    def test_sigterm_requests_restoration_on_both_lanes_before_join(self):
+        handlers = {}
+        restores = [Event(), Event()]
+
+        def join():
+            self.assertTrue(all(restore.is_set() for restore in restores))
+
+        jobs = {lane: (uuid4().hex, restore, Mock(join=Mock(side_effect=join)))
+                for lane, restore in zip(demo.LANES, restores)}
+        self.worker.jobs = jobs
+
+        def poll(*_):
+            handlers[signal.SIGTERM]()
+            return None
+
+        with (patch.object(sys, "path", sys.path[:]),
+              patch.object(signal, "signal", side_effect=handlers.__setitem__),
+              patch.object(demo, "Coordinator", return_value=self.worker),
+              patch.object(self.worker, "reconcile"),
+              patch.object(demo, "relay", side_effect=poll)):
+            demo.run_worker(SimpleNamespace(harness=WORKER.parent), "test")
+        for _, _, thread in jobs.values():
+            thread.join.assert_called_once()
 
 
 if __name__ == "__main__":
