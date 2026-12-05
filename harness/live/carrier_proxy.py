@@ -21,6 +21,7 @@ CACHE_LOCK = Lock()
 ORIGIN_SLOT = Lock()
 ORIGIN_SERVICE_SECONDS = 0.035
 MAX_ORIGIN_WAIT = 0.8
+RETRYABLE_ERROR_SECONDS = 0.65
 
 
 class CarrierServer(ThreadingHTTPServer):
@@ -138,8 +139,8 @@ class Carrier(BaseHTTPRequestHandler):
                 and settings.get("condition") == REGIONS[match[1]]
                 and settings.get("intensity") in (10, 20, 35)
                 and int(trace_id[-8:], 16) % 100 < settings["intensity"]):
-            # Model a slow carrier failure before Shipping spends a slot on its retry.
-            time.sleep(0.45)
+            # Keep the checkout slot occupied across successive traffic bursts during the retry.
+            time.sleep(RETRYABLE_ERROR_SECONDS)
             record_event("QUOTE_RETRY_ERROR", trace=trace_id)
             self.respond(503, b"temporarily unavailable")
             return
