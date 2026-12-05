@@ -11,6 +11,7 @@ from injector.verifier import SLOS
 
 BASELINE_RETESTS = ("R06", "I35", "R10")
 INFRA_RETESTS = ("C01", "C04", "N11", "N12", "T22", "V24", "V28", "K30", "K31", "I34")
+POST_MAINTENANCE_RETESTS = ("R06", "K30", "K31")
 REQUIRED_STAGES = {"baseline", "inject", "qualified", "restore", "recovery", "cleanup", "pilot_lease_released"}
 
 
@@ -80,15 +81,16 @@ def passed(stages):
             and bool(stages.get("pilot_observations", {}).get("windows")))
 
 
-def repeat_summary(results, mechanisms):
+def repeat_summary(results, mechanisms, campaign=None):
     for fault in mechanisms:
         closed = set()
         baselines = set()
         injected = set()
         confirmed = set()
         for _, _, stages in results.get(fault, []):
-            repeat = stages["pilot_lease_acquired"].get("repeat")
-            if not repeat:
+            lease = stages["pilot_lease_acquired"]
+            repeat = lease.get("repeat")
+            if not repeat or lease.get("campaign") != campaign:
                 continue
             if "baseline" in stages:
                 baselines.add(repeat)
@@ -132,6 +134,14 @@ def markdown(events, cloud_budget=None):
     yield "## Infra 接線後三輪驗收"
     yield ""
     yield from repeat_summary(results, INFRA_RETESTS)
+    if any(stages["pilot_lease_acquired"].get("campaign") == "post-maintenance"
+           for fault in POST_MAINTENANCE_RETESTS for _, _, stages in results.get(fault, [])):
+        yield ""
+        yield "## 維護後補跑"
+        yield ""
+        yield "每個機制補跑三輪。逐輪檢查新部署的 `pg_hba` 規則，驗收沿用上述基線、同窗故障與 SLO、恢復及清理條件。"
+        yield ""
+        yield from repeat_summary(results, POST_MAINTENANCE_RETESTS, "post-maintenance")
     complete = sum(any(passed(stages) for _, _, stages in attempts) for attempts in results.values())
     total = sum(definition["pilot"] for definition in catalog.values())
     yield ""
@@ -146,12 +156,16 @@ def markdown(events, cloud_budget=None):
             yield f"| {fault} | — | 未執行 | — | — | — | — | — | — |"
         attempts_by_round = defaultdict(int)
         for run, lane, stages in results.get(fault, []):
-            repeat = stages["pilot_lease_acquired"].get("repeat")
+            lease = stages["pilot_lease_acquired"]
+            repeat = lease.get("repeat")
+            campaign = lease.get("campaign")
             label = f"`{run}`"
             if repeat:
-                attempts_by_round[repeat] += 1
-                attempt = attempts_by_round[repeat]
-                round_label = f"重跑 {repeat} · 補跑 {attempt - 1}" if attempt > 1 else f"重跑 {repeat}"
+                attempts_by_round[campaign, repeat] += 1
+                attempt = attempts_by_round[campaign, repeat]
+                round_label = f"{'維護後' if campaign == 'post-maintenance' else '重跑'} {repeat}"
+                if attempt > 1:
+                    round_label += f" · 補跑 {attempt - 1}"
                 label = f"{round_label} · {label}"
             cells = [fault, lane, label]
             for name in ("baseline", "inject", "qualified", "restore", "recovery", "cleanup"):
