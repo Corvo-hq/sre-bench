@@ -130,14 +130,19 @@ def ledger(client, lane, rows, *, observer=False):
         return {}
     filters = ", ".join(f"'{uid}'" for uid in ids)
     sql = f"""
-        SELECT COALESCE(json_object_agg(order_id, stats), '{{}}') FROM (
-            SELECT o.order_id, json_build_object(
-                'recorded', extract(epoch FROM o.k656_recorded_at),
-                'shipping', (SELECT count(*) FROM accounting.shipping s WHERE s.order_id=o.order_id),
-                'items', (SELECT count(*) FROM accounting.orderitem i WHERE i.order_id=o.order_id)
-            ) AS stats
-            FROM accounting."order" o WHERE o.order_id IN ({filters})
-        ) AS orders;
+        WITH requested AS (SELECT unnest(ARRAY[{filters}]::text[]) AS order_id),
+        shipping_counts AS (
+            SELECT s.order_id, count(*) AS total
+            FROM accounting.shipping s JOIN requested r ON s.order_id = r.order_id
+            GROUP BY s.order_id
+        )
+        SELECT COALESCE(json_object_agg(o.order_id, json_build_object(
+            'recorded', extract(epoch FROM o.k656_recorded_at),
+            'shipping', COALESCE(s.total, 0),
+            'items', (SELECT count(*) FROM accounting.orderitem i WHERE i.order_id = o.order_id)
+        )), '{{}}')
+        FROM requested r JOIN accounting."order" o ON o.order_id = r.order_id
+        LEFT JOIN shipping_counts s ON s.order_id = o.order_id;
     """
     if observer:
         return query(client, lane, "sql", sql)
