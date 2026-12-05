@@ -15,6 +15,9 @@ LANES = ("lane-01", "lane-02")
 EDGE = "sre-bench-edge"
 OBS = "sre-bench-observability"
 LABELS = {"sre-bench": "true", "sre-bench-card": "k656"}
+GKE_POOL_LABEL = "cloud.google.com/gke-nodepool"
+LANE_POOL = "default-pool"
+OBSERVABILITY_POOL = "sre-bench-obs"
 MOCK_IMAGE = "python:3.13.9-alpine"
 LOCUST_IMAGE = "ghcr.io/open-telemetry/demo:3.1.0-load-generator"
 
@@ -102,6 +105,19 @@ def workload_spec(document):
         return document
 
 
+def place_on_observability_pool(spec):
+    spec.setdefault("tolerations", []).append({
+        "key": "sre-bench-role", "operator": "Equal", "value": "observability", "effect": "NoSchedule",
+    })
+    affinity = spec.setdefault("affinity", {}).setdefault("nodeAffinity", {})
+    required = affinity.setdefault("requiredDuringSchedulingIgnoredDuringExecution", {})
+    # Required terms are ORed, so every existing term must require the observation pool.
+    for term in required.setdefault("nodeSelectorTerms", [{}]):
+        term.setdefault("matchExpressions", []).append({
+            "key": GKE_POOL_LABEL, "operator": "In", "values": [OBSERVABILITY_POOL],
+        })
+
+
 def pin_documents(documents):
     images = json.loads((ROOT / "images.json").read_text())
     documents = list(documents)
@@ -118,6 +134,10 @@ def pin_documents(documents):
         if template is not None:
             template.setdefault("metadata", {}).setdefault("labels", {}).update(LABELS)
             spec = template["spec"]
+            if ns and ns.removeprefix("sre-bench-") in LANES:
+                spec.setdefault("nodeSelector", {})[GKE_POOL_LABEL] = LANE_POOL
+            if ns == OBS:
+                place_on_observability_pool(spec)
             names = [vol["configMap"]["name"] for vol in (spec.get("volumes") or []) if "configMap" in vol]
             mounted = {name: configs[ns, name] for name in names if (ns, name) in configs}
             if mounted:

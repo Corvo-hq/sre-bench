@@ -47,6 +47,8 @@
 
 ## S03 觀測收集與告警
 
+- 2026-12-05，O1 複審量到 lane 節點 CPU 99–100%，同節點 ClickHouse 約用 2.3 核，原 request 350m 且未設上限。保留 `default-pool` 給兩條 lane，新增同區、同可用區的一台 `n2-standard-4` 專用池 `sre-bench-obs`，以 `sre-bench-role=observability:NoSchedule` 與必要的 node affinity 分流。中央 Collector、SigNoz、ClickHouse、Keeper、Prometheus、Loki、Tempo、告警與 CPU 觀測服務使用觀測池。lane 應用、lane Collector 與基線 Jobs 固定使用 lane 池。ClickHouse 申請 2 CPU、限制 2.5 CPU，依實測用量留突增空間，並為同節點的觀測元件及系統保留 CPU。隔離後的健康基線作為後續延遲比較的起點。
+- 新池沿用現有控制平面、同區資料卷與網路。2026-12-05 查價，台灣區 `n2-standard-4` 按需 USD 0.224904／小時，另加 30 GiB 標準開機磁碟，合計約增加 USD 5.45／日。兩台 lane 節點加一台觀測節點的 pilot 日估從 USD 17.30–20.48 升至 USD 22.75–25.93。14 天上緣約 USD 363，高於現行 USD 350 預算提醒額，沿用原通知與停排門檻。[Compute Engine 定價](https://cloud.google.com/products/compute/pricing/general-purpose) · [Persistent Disk 定價](https://cloud.google.com/compute/disks-image-pricing)
 - Lane Collector 只對應本 lane 的中央 OTLP 接收器。同一筆資料在中央經 lane 標記與去識別後送往兩套後端，健康探針保留完整樣本。查詢埠限觀測 namespace，出站限 namespace 內、叢集 DNS、指定 Pod 連 API 的 TCP 443，以及 CPU 服務連專用節點網段 TCP 10250。
 - SigNoz 使用固定 Helm chart 1.0.1，保留 chart 的 ClickHouse migrator。Collector 採固定設定，部署時由 post-renderer 移除 OpAMP 參數，避免初始管理設定讓 OTLP 接收器停在空管線。SigNoz stats reporter 和 PostHog 均關閉。 [SigNoz Collector 靜態模式](https://github.com/SigNoz/signoz-otel-collector#standalone-mode)
 - Prometheus 警報使用五分鐘統計窗、最低有效樣本數及兩分鐘持續時間。Alertmanager 將事件送進內部記錄接收器，保留收到時間及原始 webhook 欄位供驗證。

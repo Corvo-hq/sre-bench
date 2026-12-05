@@ -26,9 +26,10 @@ clickhouse:
           mountPath: /var/lib/clickhouse/user_scripts
   resources:
     requests:
-      cpu: 350m
+      cpu: "2"
       memory: 1Gi
     limits:
+      cpu: 2500m
       memory: 4Gi
   persistence:
     size: 20Gi

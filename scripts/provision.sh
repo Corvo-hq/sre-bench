@@ -92,8 +92,31 @@ create_cluster() {
     kubectl --context="gke_${project}_${zone}_${cluster}" wait nodes --all --for=condition=Ready --timeout=10m
 }
 
+create_observability_pool() {
+    local existing pool=sre-bench-obs
+    existing=$(gc container clusters describe "$cluster" --zone="$zone" --format=json)
+    owned <<<"$existing"
+    existing=$(lookup container node-pools describe "$pool" --cluster="$cluster" --zone="$zone")
+    if [[ -z $existing ]]; then
+        gc container node-pools create "$pool" --cluster="$cluster" --zone="$zone" \
+            --machine-type=n2-standard-4 --num-nodes=1 --disk-type=pd-standard --disk-size=30 \
+            --enable-private-nodes --workload-metadata=GKE_METADATA --service-account="$node_account" \
+            --enable-autorepair --enable-autoupgrade --labels="$labels" --node-labels="$labels" \
+            --node-taints=sre-bench-role=observability:NoSchedule
+        existing=$(gc container node-pools describe "$pool" --cluster="$cluster" --zone="$zone" --format=json)
+    fi
+    jq -e --arg account "$node_account" '
+        .config | (.resourceLabels["sre-bench"] == "true" and .resourceLabels["sre-bench-card"] == "k656") and
+        .serviceAccount == $account and .machineType == "n2-standard-4" and
+        any(.taints[]?; .key == "sre-bench-role" and .value == "observability" and .effect == "NO_SCHEDULE")
+    ' <<<"$existing" >/dev/null
+    kubectl --context="$SRE_BENCH_CONTEXT" wait nodes -l "cloud.google.com/gke-nodepool=$pool" \
+        --for=condition=Ready --timeout=10m
+}
+
 case "${1:-}" in
     prepare) prepare ;;
     cluster) create_cluster ;;
-    *) printf 'Usage: %s prepare|cluster\n' "$0" >&2; exit 2 ;;
+    observability-pool) create_observability_pool ;;
+    *) printf 'Usage: %s prepare|cluster|observability-pool\n' "$0" >&2; exit 2 ;;
 esac
