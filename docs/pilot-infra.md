@@ -86,4 +86,4 @@ scripts/terraform.sh apply "$cache/k656.tfplan"
 
 CA 私鑰與憑證備份於 corvo-qa 的 Secret Manager `sre-bench-k656-ca`。在新工作環境先執行 `scripts/ca.sh restore`，需要該 Secret 的版本存取權。`tls.sh` 發現現行叢集已有 CA 但本機缺少 `ca.pem` 時會停止。HTTPS 和狀態查詢葉憑證有效期為 90 天。輪替時保留 CA，使用 `scripts/terraform.sh plan -replace=terraform_data.tls` 建立計畫，套用後重啟 `sre-bench-observability/sre-bench-cpu` Deployment，再驗證兩個 lane。資料庫憑證及葉憑證由 Kubernetes Secret 提供，Terraform state 不儲存這些值。
 
-回收前執行 `scripts/terraform.sh plan -destroy` 並檢視來源暫存物件，確認試跑結束後執行 `scripts/teardown.sh --confirm-k656`。回收保留 Cloud Build API、版本化 state bucket 與 CA 備份。先核對最後帳單，再手動移除 K656 預算、topic 和 subscription。
+回收前執行 `scripts/terraform.sh plan -destroy` 並檢視來源暫存物件，確認試跑結束後執行 `scripts/teardown.sh --confirm-k656`。回收保留 Cloud Build API、版本化 state bucket、CA 備份、預算及 Pub/Sub。最後一筆費用核對完成後 30 天內清理 K656 保留資源，順序見 [結案保留期限](decisions.md#k656-結案保留期限)。

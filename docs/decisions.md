@@ -49,3 +49,9 @@
 - Lane Collector 只對應本 lane 的中央 OTLP 接收器。同一筆資料在中央經 lane 標記與去識別後送往兩套後端，健康探針保留完整樣本。查詢埠限觀測 namespace，出站限 namespace 內、叢集 DNS、指定 Pod 連 API 的 TCP 443，以及 CPU 服務連專用節點網段 TCP 10250。
 - SigNoz 使用固定 Helm chart 1.0.1，保留 chart 的 ClickHouse migrator。Collector 採固定設定，部署時由 post-renderer 移除 OpAMP 參數，避免初始管理設定讓 OTLP 接收器停在空管線。SigNoz stats reporter 和 PostHog 均關閉。 [SigNoz Collector 靜態模式](https://github.com/SigNoz/signoz-otel-collector#standalone-mode)
 - Prometheus 警報使用五分鐘統計窗、最低有效樣本數及兩分鐘持續時間。Alertmanager 將事件送進內部記錄接收器，保留收到時間及原始 webhook 欄位供驗證。
+
+## K656 結案保留期限
+
+- Teardown 後保留版本化 GCS state、Secret Manager CA 備份、預算與 Pub/Sub，供復原及結清帳務。結案負責人在最後一筆 K656 費用核對完成時記錄結案日期，並在該日起 30 個曆日內手動清理。
+- 清理前確認沒有活躍 lane、待處理帳務或復原需求。先移除 K656 的 Billing 預算 `SRE Bench K656 (corvo-qa)`，再刪除 `sre-bench-k656-budget-guard` subscription 和 `sre-bench-k656-budget` topic，最後刪除 `sre-bench-k656-ca` 及 `gs://corvo-qa-sre-bench-k656-tfstate` 的所有物件版本和 bucket。同步刪除維運快取中的 K656 CA 私鑰與舊 state 封存檔。GCS soft delete 依 bucket 政策在刪除後另保留 7 天。
+- State 不存密碼或私鑰，保留期間仍適用專案 Viewer 繼承的 bucket 讀取權。結案紀錄只保存必要的費用、測試結果與資源清理時間。
