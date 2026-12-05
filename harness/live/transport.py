@@ -11,6 +11,7 @@ ORIGIN = "sre-bench-shipping-origin"
 LEGACY_ORIGIN = "sre-bench-shipping-legacy"
 PROFILE = Path("/fault/profile.json")
 MAX_CONNECTIONS = 128
+CONNECTION_IDLE_SECONDS = 600
 active = 0
 use_legacy = cycle((False, True))
 
@@ -26,8 +27,11 @@ def profile():
         return {}
 
 
-async def relay(reader, writer):
+async def relay(reader, writer, idle):
+    loop = asyncio.get_running_loop()
     while data := await reader.read(65536):
+        if not idle.expired():
+            idle.reschedule(loop.time() + CONNECTION_IDLE_SECONDS)
         writer.write(data)
         await writer.drain()
     if writer.can_write_eof():
@@ -60,10 +64,12 @@ async def handle(origin, reader, writer):
         if mixed:
             event = {"time": time.time(), "version": "legacy" if legacy else "variant"}
             print("SHIPPING_VERSION " + json.dumps(event), flush=True)
-        tasks = [asyncio.create_task(relay(reader, backend_writer)),
-                 asyncio.create_task(relay(backend_reader, writer))]
+        idle = asyncio.timeout(CONNECTION_IDLE_SECONDS)
+        tasks = [asyncio.create_task(relay(reader, backend_writer, idle)),
+                 asyncio.create_task(relay(backend_reader, writer, idle))]
         try:
-            await asyncio.wait_for(asyncio.gather(*tasks), timeout=600)
+            async with idle:
+                await asyncio.gather(*tasks)
         finally:
             for task in tasks:
                 task.cancel()

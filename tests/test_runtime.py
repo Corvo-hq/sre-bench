@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
 import io
@@ -9,7 +10,7 @@ from tempfile import TemporaryDirectory
 import threading
 import unittest
 import urllib.request
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from catalog.loader import load_catalog
 from harness.adapters import AgentRequest, Answer, Trigger, make_stub
@@ -19,6 +20,7 @@ from harness.evidence import EvidenceTools, Snapshot
 from harness.gateway import Budget, BudgetLimit, Gateway, HAIKU, SONNET, Reply, Usage
 from harness.grader import Gold, export_review, grade, judge
 from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST
+from harness.live import transport
 from harness.live.evidence import checkout_samples, merge_samples
 from harness.live.pilot import fault_orders
 from harness.live.probe import SAMPLE_MINIMUM, window
@@ -30,6 +32,40 @@ from harness.webhook import ingest
 from injector.catalog_cpu import CatalogCPU, CatalogCPUFault
 from injector.control import CARD_LABEL, ImageAttestation, Injector, LANE_LABEL, MANAGED_LABEL, Lane, MemoryControl
 from injector.verifier import SLOS, Verifier
+
+
+class ShippingTransportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_relay_expires_only_after_idle_timeout(self):
+        async def echo(reader, writer):
+            try:
+                while data := await reader.read(1):
+                    writer.write(data)
+                    await writer.drain()
+            finally:
+                await transport.close(writer)
+
+        connect = asyncio.open_connection
+        async with await asyncio.start_server(echo, "127.0.0.1", 0) as backend:
+            port = backend.sockets[0].getsockname()[1]
+            async def open_origin(host, unused_port):
+                return await connect(host, port)
+
+            with (patch.object(transport, "CONNECTION_IDLE_SECONDS", 0.4),
+                  patch.object(transport, "profile", return_value={}),
+                  patch.object(transport.asyncio, "open_connection", side_effect=open_origin)):
+                async with await asyncio.start_server(
+                    lambda rx, tx: transport.handle("127.0.0.1", rx, tx), "127.0.0.1", 0
+                ) as proxy:
+                    reader, writer = await connect("127.0.0.1", proxy.sockets[0].getsockname()[1])
+                    try:
+                        for data in (b"a", b"b", b"c", b"d", b"e"):
+                            writer.write(data)
+                            await writer.drain()
+                            self.assertEqual(await asyncio.wait_for(reader.read(1), 0.8), data)
+                            await asyncio.sleep(0.12)
+                        self.assertEqual(await asyncio.wait_for(reader.read(1), 1), b"")
+                    finally:
+                        await transport.close(writer)
 
 
 class LaneLifecycleTests(unittest.TestCase):
