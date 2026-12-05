@@ -56,6 +56,11 @@
 - SigNoz 使用固定 Helm chart 1.0.1，保留 chart 的 ClickHouse migrator。Collector 採固定設定，部署時由 post-renderer 移除 OpAMP 參數，避免初始管理設定讓 OTLP 接收器停在空管線。SigNoz stats reporter 和 PostHog 均關閉。 [SigNoz Collector 靜態模式](https://github.com/SigNoz/signoz-otel-collector#standalone-mode)
 - Prometheus 警報使用五分鐘統計窗、最低有效樣本數及兩分鐘持續時間。Alertmanager 將事件送進內部記錄接收器，保留收到時間及原始 webhook 欄位供驗證。
 
+### Lane 運算隔離
+
+- Opus 複審 m1 要求每條 lane 使用不同的節點。沿用已固定的兩台 lane 節點，使用受 NodeRestriction 保護的節點標籤，並在兩個 lane namespace 的 Pod CREATE 加入硬性排程條件。涵蓋 harness 的工作負載與一次性探針。
+- 節點數、機型與停排門檻維持原設定。換機時先補回缺少的 lane 標籤再恢復試跑。部署、驗證與回退流程見 [Lane 節點隔離](contracts.md#lane-節點隔離)。
+
 ## K656 結案保留期限
 
 - Teardown 後保留版本化 GCS state、Secret Manager CA 備份、預算與 Pub/Sub，供復原及結清帳務。結案負責人在最後一筆 K656 費用核對完成時記錄結案日期，並在該日起 30 個曆日內手動清理。
