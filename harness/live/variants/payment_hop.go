@@ -42,7 +42,7 @@ func selectedDelay(traceID string) time.Duration {
 		return 0
 	}
 	switch cfg.Intensity {
-	case 150, 300, 500:
+	case 150, 300, 500, 700:
 		return time.Duration(cfg.Intensity) * time.Millisecond
 	default:
 		return 0
