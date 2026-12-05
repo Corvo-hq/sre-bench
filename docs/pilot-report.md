@@ -4,7 +4,7 @@
 
 新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。各輪的 `dns_tls` 記錄代表該次以 lane 內觀測 Pod 驗證私有 Gateway 網域、CA 與 `/api/products` 回應。
 
-GCP 費用採資源清單及單價估算。2026-12-05T13:20:16+00:00 樣本已發生金額約 USD 26.90，預留金額約 USD 39.34。盤點共 3 個節點、15 個磁碟、0.636 GiB Registry 映像及 49 個 Cloud Build 分鐘。估算方法見 [lane 契約](contracts.md)。
+GCP 費用採資源清單及單價估算。2026-12-05T13:35:33+00:00 樣本已發生金額約 USD 27.26，預留金額約 USD 39.34。盤點共 3 個節點、15 個磁碟、0.636 GiB Registry 映像及 49 個 Cloud Build 分鐘。估算方法見 [lane 契約](contracts.md)。
 
 ## 健康基線重跑
 
@@ -17,6 +17,8 @@ GCP 費用採資源清單及單價估算。2026-12-05T13:20:16+00:00 樣本已�
 - R10 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 3 輪，完整通過 3 輪。
 
 ## Infra 接線後三輪驗收
+
+此處保留初次排程的結果。K30 和 K31 的後續三輪驗收列在維護後補跑。
 
 - C01 已清理 3/3 個編號輪次，基線通過 2 輪，實際注入 2 輪，完整通過 1 輪。
 - C04 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 3 輪，完整通過 1 輪。
@@ -33,7 +35,7 @@ GCP 費用採資源清單及單價估算。2026-12-05T13:20:16+00:00 樣本已�
 
 每個機制補跑三輪。逐輪檢查新部署的 `pg_hba` 規則，驗收沿用上述基線、同窗故障與 SLO、恢復及清理條件。
 
-- R06 已清理 2/3 個編號輪次，基線通過 2 輪，實際注入 2 輪，完整通過 1 輪。
+- R06 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 3 輪，完整通過 2 輪。
 - K30 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 3 輪，完整通過 3 輪。
 - K31 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 3 輪，完整通過 2 輪。
 
@@ -57,6 +59,7 @@ GCP 費用採資源清單及單價估算。2026-12-05T13:20:16+00:00 樣本已�
 | R06 | lane-02 | `2cbc6fbff40d4c0cabd739da2cb98a32` | — | — | — | — | — | 2026-12-05T06:18:35+00:00 |
 | R06 | lane-01 | 維護後 1 · `3191f47e51ed4e15bbfbc19fb05e4389` | 2026-12-05T11:11:00+00:00 | 2026-12-05T11:11:46+00:00 | 未通過 | 2026-12-05T11:16:20+00:00 | 2026-12-05T11:22:45+00:00 | 2026-12-05T11:23:47+00:00 |
 | R06 | lane-01 | 維護後 2 · `11b73526d19e473a978993df6ab0ecd5` | 2026-12-05T11:56:45+00:00 | 2026-12-05T11:57:28+00:00 | 2026-12-05T11:57:30+00:00 | 2026-12-05T11:58:30+00:00 | 2026-12-05T12:05:00+00:00 | 2026-12-05T12:06:04+00:00 |
+| R06 | lane-01 | 維護後 3 · `0313159c0657498b9f02afb69cc966e3` | 2026-12-05T13:29:45+00:00 | 2026-12-05T13:30:32+00:00 | 2026-12-05T13:30:45+00:00 | 2026-12-05T13:31:45+00:00 | 2026-12-05T13:38:15+00:00 | 2026-12-05T13:39:16+00:00 |
 | R10 | lane-01 | `416a4fd3d1e64025bd00abd776e111cc` | 未通過 | — | — | — | — | 2026-12-04T20:51:07+00:00 |
 | R10 | lane-01 | `161d1a9356514ee08ffa44e02cfb6d30` | 未通過 | — | — | — | — | 2026-12-04T21:07:01+00:00 |
 | R10 | lane-01 | `bed2cf9535d042b081ecea1731a7e7fc` | 2026-12-04T21:20:00+00:00 | 2026-12-04T21:20:53+00:00 | 2026-12-04T21:21:45+00:00 | 2026-12-04T21:22:53+00:00 | 未通過 | 2026-12-04T21:32:05+00:00 |
@@ -128,6 +131,7 @@ GCP 費用採資源清單及單價估算。2026-12-05T13:20:16+00:00 樣本已�
 - R06 `2cbc6fbff40d4c0cabd739da2cb98a32`。條件 `browse-peak`、強度 `60`。`reset` 失敗，原因為 `Kafka offset read timed out after two attempts`。
 - R06 `3191f47e51ed4e15bbfbc19fb05e4389`。條件 `browse-peak`、強度 `60`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`pg_hba`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `browse-step`。暖機觀測通過於 2026-12-05T10:53:15+00:00。還原穩定觀測通過於 2026-12-05T11:17:00+00:00。還原後連續健康 300 秒，確認於 2026-12-05T11:22:45+00:00。從還原設定到確認工作負載已套用約 3 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 67 個完整觀測窗。基線起算至驗收時間的 SLO breach 分布為 `checkout` 1 個。基線起算至驗收時間的 `checkout` breach 窗 p95 最高為 172 ms。還原後收集到 20 個完整觀測窗。17 個完整注入窗中，0 個含機制訊號，17 個出現 `checkout` breach，0 個同時出現兩者。注入期間 `checkout` p95 介於 3268.9 至 3978.4 ms。核對 468 筆 Checkout 訂單，0 筆缺失或重複。逐筆核對使用執行期間持續讀取的 Checkout 紀錄。基線於 11:00:45 UTC 起算的完整窗有 29/30 筆有效 Checkout，29 筆準時入帳。唯一失敗發生於 Checkout 請求，43 ms 收到 HTTP 503。該 lane 的 Tempo trace 在 frontend-proxy ingress 記錄 HTTP 503 及 Envoy `UC`，同一 trace 的 egress 指向 frontend 並記錄 `connection termination`。當時無啟用中的 fault profile、Catalog 無 CPU cap，PostgreSQL Pod 零重啟。frontend 上游連線終止的根因仍待確認。原門檻下重新取得 600 秒連續健康後才注入。注入採 browse-peak 與 60m Catalog CPU limit，已核對 50m request 和實際 60m limit。唯讀 CPU 端點的兩次正增量分別為 193 與 194 個 throttled periods。來源的連續取樣間距分別為 19.308 與 19.387 秒，兩段都跨越 15 秒 SLO 觀測窗。獨立 verifier 因無法把核心計數增量歸入同窗而維持資格逾時。`qualify` 失敗，原因為 `Independent verifier did not confirm the required window`。
 - R06 `11b73526d19e473a978993df6ab0ecd5`。條件 `browse-peak`、強度 `60`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/catalog-cpu-observer@sha256:d72fe57db604dde75673aa7d2fdafbe23d5766bd998c2641187753cb387a1a16`。reset 通過 `catalog_cpu_counters`、`database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`pg_hba`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `browse-step`。暖機觀測通過於 2026-12-05T11:45:45+00:00。還原穩定觀測通過於 2026-12-05T11:59:15+00:00。還原後連續健康 300 秒，確認於 2026-12-05T12:05:00+00:00。從還原設定到確認工作負載已套用約 6 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原後收集到 20 個完整觀測窗。4 個完整注入窗中，3 個含機制訊號，4 個出現 `checkout` breach，3 個同時出現兩者。注入期間 `checkout` p95 介於 3195 至 3991.6 ms。核對 153 筆 Checkout 訂單，0 筆缺失或重複。逐筆核對使用執行期間持續讀取的 Checkout 紀錄。Catalog 觀測映像以同一 digest 通過無故障暖機與 600 秒基線。獨立觀測在 3 個完整注入窗中同時取得 Catalog CPU 限流及 Checkout SLO breach。
+- R06 `0313159c0657498b9f02afb69cc966e3`。條件 `browse-peak`、強度 `60`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/catalog-cpu-observer@sha256:d72fe57db604dde75673aa7d2fdafbe23d5766bd998c2641187753cb387a1a16`。reset 通過 `catalog_cpu_counters`、`database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`pg_hba`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `browse-step`。暖機觀測通過於 2026-12-05T13:19:00+00:00。還原穩定觀測通過於 2026-12-05T13:32:30+00:00。還原後連續健康 300 秒，確認於 2026-12-05T13:38:15+00:00。從還原設定到確認工作負載已套用約 7 秒。暖機期間收集到 7 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原後收集到 20 個完整觀測窗。4 個完整注入窗中，3 個含機制訊號，4 個出現 `checkout` breach，3 個同時出現兩者。注入期間 `checkout` p95 介於 3885.6 至 3964.9 ms。核對 148 筆 Checkout 訂單，0 筆缺失或重複。逐筆核對使用執行期間持續讀取的 Checkout 紀錄。
 - D16 `2bf7ce9bac324fe69f96756e34e3d1b8`。reset 通過 `manifest`、`probe_namespace`、`service_connectivity`。9 個完整注入窗中，3 個含機制訊號，3 個出現 `payment` breach，3 個同時出現兩者。`recovery` 失敗，原因為 `Independent verifier did not confirm the required window`。還原後收集到 32 個完整觀測窗。還原後的 SLO 量測缺口 分布為 `ledger` 13 個。
 - D16 `bd6922a1205a42b4ae735ae3c9334c8f`。條件 `tenant-a`、強度 `35`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。6 個完整注入窗中，4 個含機制訊號，4 個出現 `payment` breach，4 個同時出現兩者。核對 224 筆 Checkout 訂單，0 筆缺失或重複。
 - R10 `416a4fd3d1e64025bd00abd776e111cc`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Baseline interrupted after recurring Shipping latency breach`。另一次執行中止原因為 `Independent verifier did not confirm the required window`。

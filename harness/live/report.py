@@ -133,6 +133,10 @@ def markdown(events, cloud_budget=None):
     yield ""
     yield "## Infra 接線後三輪驗收"
     yield ""
+    if any(stages["pilot_lease_acquired"].get("campaign") == "post-maintenance"
+           for fault in ("K30", "K31") for _, _, stages in results.get(fault, [])):
+        yield "此處保留初次排程的結果。K30 和 K31 的後續三輪驗收列在維護後補跑。"
+        yield ""
     yield from repeat_summary(results, INFRA_RETESTS)
     if any(stages["pilot_lease_acquired"].get("campaign") == "post-maintenance"
            for fault in POST_MAINTENANCE_RETESTS for _, _, stages in results.get(fault, [])):
