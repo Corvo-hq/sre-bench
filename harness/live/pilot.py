@@ -17,8 +17,7 @@ from harness.gateway import Budget
 from harness.lanes import KubeLifecycle
 from harness.storage import Journal
 
-from . import shipping_legacy
-from .cart_cache import NAMES as CART_CACHES
+from . import cart_cache, shipping_legacy
 from .api import OBSERVER_EVIDENCE
 from .deploy import command, wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
@@ -91,7 +90,7 @@ def pilot(args):
     if args.fault == "T21":
         require_fixture(controls, lane)
     if args.fault == "T22":
-        for cache in CART_CACHES.values():
+        for cache in cart_cache.NAMES.values():
             wait_ready(controls, lane, cache)
     if args.observer:
         publisher_evidence = command(controls, lane, [
@@ -135,6 +134,7 @@ def pilot(args):
     topic = None
     previous = None
     legacy_started = False
+    cart_generation_prepared = False
     checkout_log = None
     profile_mounts = [(workload, "/sre-bench", READER) for workload in workloads]
     if route:
@@ -167,6 +167,9 @@ def pilot(args):
         if controls.read(lane)[1] is not None:
             raise RuntimeError("A different run owns this lane")
         wait_for_restored_workload()
+        if args.fault == "T22":
+            cart_cache.verify_generation_empty(controls, lane, run)
+            cart_generation_prepared = True
         if args.fault == "V24":
             install_proxy(controls, lane, route)
             wait_ready(controls, lane, route.proxy)
@@ -185,6 +188,8 @@ def pilot(args):
             remember_generation,
             quota_fixture=args.fault == "K30",
         )
+        if args.fault == "T22":
+            fresh_checks.append("cart_version_caches")
         reset = lifecycle.request(lane, "reset", f"{run}:reset", time.time() + 80, traffic=traffic, generation=run)
         if reset["generation"] != run:
             raise RuntimeError("Lane controller activated a different generation")
@@ -289,6 +294,8 @@ def pilot(args):
                 restore_topic(controls, lane, topic, previous)
             for workload in workloads:
                 rollout(controls, lane, workload)
+            if cart_generation_prepared:
+                cart_cache.clear_generation(controls, lane, run)
             if legacy_started:
                 shipping_legacy.remove(controls, lane)
             record("cleanup")
