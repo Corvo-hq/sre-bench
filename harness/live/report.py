@@ -259,6 +259,8 @@ def markdown(events, cloud_budget=None):
                     facts.extend(finding.rstrip("。") for finding in diagnosis["findings"])
             if failure := stages.get("failed"):
                 reason = failure["reason"]
+                if "Reauthentication failed" in reason and "gke-gcloud-auth-plugin" in reason:
+                    reason = "GCP authentication requires interactive reauthentication"
                 if failure["failed_stage"] == "reset" and "timed out" in reason:
                     if "kafka-get-offsets.sh" in reason:
                         reason = "Kafka offset read timed out"
@@ -285,6 +287,9 @@ def markdown(events, cloud_budget=None):
                 if "exec deploy/kafka --" in reason and "exit code 137" in reason:
                     reason = "Kafka administration process exited with code 137"
                 facts.append(f"清理期間回報 `{reason}`")
+                if cleanup := stages.get("cleanup"):
+                    if cleanup.get("resumed") and "pilot_lease_released" in stages:
+                        facts.append(f"後續確認清理完成並釋放租約（{utc(cleanup['stamp'])}）")
             for additional in stages.get("additional_failures", []):
                 if not any(additional["reason"] in fact for fact in facts):
                     facts.append(f"另一次執行中止原因為 `{additional['reason']}`")
