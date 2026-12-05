@@ -56,16 +56,7 @@ uv run --no-sync python -m harness readiness \
 
 `harness.live.variant` 由固定版本的 OpenTelemetry Demo 來源產出六種 Cloud Build context。`harness.live.variant_rollout` 在無故障 profile 時以 registry digest 準備正常流量 smoke。T22 另外用 `harness.live.cart_cache` 在 lane 建立合成購物車的租戶快取。叢集前置條件、reset 範圍與最新試跑紀錄見 [lane 契約](docs/contracts.md) 及 [pilot 報告](docs/pilot-report.md)。
 
-依 infra 提供的專用暫存位置送出建置。`DEMO_SOURCE` 指向上游 Git checkout，`VARIANT_CONTEXT` 指向還不存在的目錄，`WORKLOAD` 可用 `checkout`、`shipping`、`product-catalog`、`payment-hop`、`accounting` 或 `cart`。如果 infra 指定專用建置身分，送出時加上其 `--service-account`。
-
-```sh
-image_substitution=$(python -m harness.live.variant "$DEMO_SOURCE" "$VARIANT_CONTEXT" "$WORKLOAD")
-gcloud builds submit "$VARIANT_CONTEXT" --async --quiet --project=corvo-qa \
-  --gcs-source-staging-dir "$K656_BUILD_STAGING_URI" \
-  --config "$VARIANT_CONTEXT/cloudbuild.json" --substitutions "$image_substitution"
-```
-
-用 `gcloud builds describe <build-id> --project=corvo-qa` 查看狀態和 `results.images` 的 digest。建置記錄寫入 Cloud Logging。
+依 [K656 pilot 接線](docs/pilot-infra.md) 以 GKE Workload Identity 送出建置。`harness.live.variant` 的 `--help` 列出來源及工作負載參數。建置完成後從 `results.images` 取得 digest，日誌由 Cloud Logging 保存。
 
 `harness.live.observer` 在各 lane 安裝使用 `sre-bench-observer` 的觀測 Pod。`smoke` 會驗證私有 HTTPS 入口、本 lane 的 Kubernetes 事件 API 及唯讀 SQL 權限。部署完成後，為 `harness.live.evidence` 及 `harness.live.pilot` 加上 `--observer`，使入帳核對及 Catalog CPU 證據透過該身分讀取。Pilot 的 reset 會記錄私有 DNS 與 TLS 的驗收結果。
 
