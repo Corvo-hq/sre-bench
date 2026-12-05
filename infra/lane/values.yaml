@@ -16,6 +16,11 @@ opensearch:
   enabled: false
 components:
   astronomy-db:
+    resources:
+      requests:
+        memory: 512Mi
+      limits:
+        memory: 768Mi
     envOverrides:
       - name: POSTGRES_PASSWORD
         valueFrom:
