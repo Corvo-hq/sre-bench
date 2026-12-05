@@ -94,12 +94,25 @@ def merge_samples(*histories):
     return {bucket: list(rows.values()) for bucket, rows in windows.items()}
 
 
+def proxy_events(workload, lines, markers):
+    for line in lines.splitlines():
+        marker, _, payload = line.partition(" ")
+        if marker in markers:
+            try:
+                event = json.loads(payload)
+            except json.JSONDecodeError:
+                print(f"Malformed dependency event in {workload}: {marker}", flush=True)
+                continue
+            yield marker, event
+
+
 def declined_payments(client, lane):
+    workload = "sre-bench-payment-proxy"
     try:
-        stdout = cmd(client, lane, "logs", "deployment/sre-bench-payment-proxy", EVIDENCE_LOG_LOOKBACK)
+        stdout = cmd(client, lane, "logs", f"deployment/{workload}", EVIDENCE_LOG_LOOKBACK)
     except subprocess.CalledProcessError:
         return set()
-    return {json.loads(line[14:])["trace"] for line in stdout.splitlines() if line.startswith("PAYMENT_LIMIT ")}
+    return {event["trace"] for _, event in proxy_events(workload, stdout, {"PAYMENT_LIMIT"})}
 
 
 def dependency_signals(client, lane):
@@ -139,14 +152,14 @@ def dependency_signals(client, lane):
             *dict(app_markers), "cart",
         )}
     for workload, markers in proxy_markers:
-        for line in proxy_logs[workload].result().splitlines():
-            marker, _, payload = line.partition(" ")
-            if marker == "SHIPPING_VERSION" and workload == "sre-bench-shipping-proxy":
-                event = json.loads(payload)
-                shipping_versions[int(event["time"]) // 15 * 15].add(event["version"])
-            elif marker in markers:
-                event = json.loads(payload)
-                start = int(event["time"]) // 15 * 15
+        accepted = set(markers)
+        if workload == "sre-bench-shipping-proxy":
+            accepted.add("SHIPPING_VERSION")
+        for marker, event in proxy_events(workload, proxy_logs[workload].result(), accepted):
+            start = int(event["time"]) // 15 * 15
+            if marker == "SHIPPING_VERSION":
+                shipping_versions[start].add(event["version"])
+            else:
                 signals[start].add(markers[marker])
                 if marker in {"QUOTE_RESET", "QUOTE_RETRY_ERROR"}:
                     resets[start].add(event["trace"])
