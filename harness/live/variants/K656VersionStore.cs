@@ -14,13 +14,18 @@ internal sealed class K656VersionStore
 {
     private static readonly Regex User = new(@"^k656-harness-([0-9a-f]{32})-([0-9a-f]{32})$");
     private static readonly byte[] Filler = new byte[32 * 1024];
+    private const int MaxPressurePulses = 5;
+    private const long PressureIntervalMs = 20_000;
     // The isolated version caches expose INFO for native eviction evidence.
     private static readonly Lazy<Task<ConnectionMultiplexer>> TenantA =
         new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-version-a:6379,connectTimeout=2000,allowAdmin=true"));
     private static readonly Lazy<Task<ConnectionMultiplexer>> TenantB =
         new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-version-b:6379,connectTimeout=2000,allowAdmin=true"));
     private readonly object _gate = new();
-    private string _lastFilled = "";
+    private string _pressureRun = "";
+    private int _pressurePulses;
+    private long _nextPressureAt;
+    private bool _filling;
 
     private static char Tenant(string token) => Convert.ToInt32(token[^1].ToString(), 16) % 2 == 0 ? 'a' : 'b';
     private static async Task<IDatabase> Database(char tenant) =>
@@ -50,34 +55,41 @@ internal sealed class K656VersionStore
         var tenant = Tenant(match.Groups[2].Value);
         var database = await Database(tenant);
         var intensity = Intensity(run, tenant);
-        if (intensity != 0)
+        if (intensity != 0 && TryBeginPressure(run))
         {
-            bool start;
-            lock (_gate)
+            try
             {
-                start = _lastFilled != run;
-                _lastFilled = run;
+                await Fill(database, run, tenant, intensity);
             }
-            if (start)
+            finally
             {
-                try
-                {
-                    await Fill(database, run, tenant, intensity);
-                }
-                catch
-                {
-                    lock (_gate)
-                    {
-                        if (_lastFilled == run) _lastFilled = "";
-                    }
-                    throw;
-                }
+                lock (_gate) { _filling = false; }
             }
         }
         if (!await database.KeyExistsAsync(userId))
         {
             Console.WriteLine($"CART_VERSION_MISSING {tenant} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Cart version is absent"));
+        }
+    }
+
+    private bool TryBeginPressure(string run)
+    {
+        lock (_gate)
+        {
+            if (_filling) return false;
+            if (_pressureRun != run)
+            {
+                _pressureRun = run;
+                _pressurePulses = 0;
+                _nextPressureAt = 0;
+            }
+            var now = Environment.TickCount64;
+            if (_pressurePulses >= MaxPressurePulses || now < _nextPressureAt) return false;
+            _pressurePulses++;
+            _nextPressureAt = now + PressureIntervalMs;
+            _filling = true;
+            return true;
         }
     }
 
