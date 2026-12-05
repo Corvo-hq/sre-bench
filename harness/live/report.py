@@ -267,7 +267,10 @@ def markdown(events, cloud_budget=None):
                                   and window["end"] <= failure["stamp"]]
                         facts.extend(window_diagnostics(period, phase, signals))
             if cleanup_error := stages.get("cleanup_error"):
-                facts.append(f"清理期間回報 `{cleanup_error['reason']}`")
+                reason = cleanup_error["reason"]
+                if "exec deploy/kafka --" in reason and "exit code 137" in reason:
+                    reason = "Kafka administration process exited with code 137"
+                facts.append(f"清理期間回報 `{reason}`")
             for additional in stages.get("additional_failures", []):
                 if not any(additional["reason"] in fact for fact in facts):
                     facts.append(f"另一次執行中止原因為 `{additional['reason']}`")
