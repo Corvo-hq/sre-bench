@@ -1,6 +1,7 @@
 """Run a supported public pilot mechanism with no diagnosis agent."""
 import argparse
 import json
+from math import ceil
 from pathlib import Path
 import signal
 import subprocess
@@ -25,6 +26,7 @@ from .evidence import ledger, samples
 from .kafka_quota import KafkaQuotaFault
 from .observer import query as observe
 from .postgres_lock import PostgresLockFault, require_fixture
+from .probe import BUCKET
 from .reset import prepare, restore as restore_topic
 from .variant_rollout import READER, matches, profile_cleared, rollout, state
 
@@ -51,6 +53,23 @@ def until(check, seconds, reason="Independent verifier did not confirm the requi
             return result
         time.sleep(min(5, max(0, deadline - time.time())))
     raise TimeoutError(reason)
+
+
+def fault_orders(reported, observed, run, started, recovered):
+    totals = {window["start"]: window["counts"]["orders"] for window in observed
+              if window.get("generation") == run}
+    orders = []
+    first_bucket = int(started) // BUCKET * BUCKET
+    for bucket in range(first_bucket, ceil(recovered), BUCKET):
+        batch = [row for row in reported.get(bucket, ()) if row.get("generation") == run and row["order"]]
+        if totals.get(bucket) != len(batch):
+            raise RuntimeError(f"Checkout records do not match the published order count for window {bucket}")
+        orders.extend(batch)
+    if not orders:
+        raise RuntimeError("No fault-period Checkout orders are available for reconciliation")
+    if len({row["order"] for row in orders}) != len(orders):
+        raise RuntimeError("Multiple fault-period Checkout responses returned the same order ID")
+    return orders
 
 
 def pilot(args):
@@ -217,10 +236,7 @@ def pilot(args):
         confirmed = until(lambda: verifier.healthy_since(lane, stages[stage], time.time(), recovery_seconds, mechanism),
                           RECOVERY_OBSERVATION_TIMEOUT)
         reported = samples(controls, lane, since=f"{int(time.time() - started) + 60}s")
-        at_risk = [row for start, rows in reported.items() if started - 15 <= start < recovered
-                   for row in rows if row["order"] and row.get("generation") == run]
-        if not at_risk:
-            raise RuntimeError("No fault-period Checkout orders are available for reconciliation")
+        at_risk = fault_orders(reported, controls.observations(lane), run, started, recovered)
         missing = 0
         for offset in range(0, len(at_risk), 100):
             batch = at_risk[offset:offset + 100]

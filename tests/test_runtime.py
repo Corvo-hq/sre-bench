@@ -19,6 +19,7 @@ from harness.evidence import EvidenceTools, Snapshot
 from harness.gateway import Budget, BudgetLimit, Gateway, HAIKU, SONNET, Reply, Usage
 from harness.grader import Gold, export_review, grade, judge
 from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST
+from harness.live.pilot import fault_orders
 from harness.live.probe import SAMPLE_MINIMUM, window
 from harness.runner import Case, KillSwitch, RESET_CHECKS, Run, Runner
 from harness.schedule import runs
@@ -55,6 +56,16 @@ class LaneLifecycleTests(unittest.TestCase):
         observed = window(0, rows, quotes, [row["trace"] for row in rows], ledger, [], 0)
         self.assertTrue(observed["invariants_ok"])
         self.assertFalse(observed["breached"])
+
+    def test_fault_orders_reject_incomplete_checkout_logs(self):
+        first = {"generation": "run", "order": "first"}
+        last = {"generation": "run", "order": "last"}
+        windows = [{"generation": "run", "start": start, "counts": {"orders": 1}} for start in (0, 15)]
+        self.assertEqual(fault_orders({0: [first], 15: [last]}, windows, "run", 10, 20), [first, last])
+        with self.assertRaisesRegex(RuntimeError, "window 0"):
+            fault_orders({15: [last]}, windows, "run", 10, 20)
+        with self.assertRaisesRegex(RuntimeError, "same order ID"):
+            fault_orders({0: [first], 15: [first]}, windows, "run", 10, 20)
 
 
 class Clock:
