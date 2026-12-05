@@ -1,0 +1,98 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: sre-bench-k656-lane-placement
+  labels: {sre-bench: "true", sre-bench-card: k656}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+      - key: kubernetes.io/metadata.name
+        operator: In
+        values: [sre-bench-lane-01, sre-bench-lane-02]
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [CREATE]
+      resources: [pods]
+      scope: Namespaced
+  mutations:
+  - patchType: JSONPatch
+    jsonPatch:
+      expression: >-
+        (has(object.spec.nodeSelector) ? [] : [
+          JSONPatch{op: "add", path: "/spec/nodeSelector", value: {}}
+        ]) + [
+          JSONPatch{
+            op: "add",
+            path: "/spec/nodeSelector/" + jsonpatch.escapeKey("cloud.google.com/gke-nodepool"),
+            value: request.namespace
+          },
+          JSONPatch{
+            op: "add",
+            path: "/spec/nodeSelector/" + jsonpatch.escapeKey("node-restriction.kubernetes.io/sre-bench-lane"),
+            value: request.namespace
+          }
+        ] + (has(object.spec.tolerations) ? [] : [
+          JSONPatch{op: "add", path: "/spec/tolerations", value: []}
+        ]) + (has(object.spec.tolerations) && object.spec.tolerations.exists(t,
+          t.key == "sre-bench-lane" && t.operator == "Equal" &&
+          t.value == request.namespace && t.effect == "NoSchedule"
+        ) ? [] : [
+          JSONPatch{op: "add", path: "/spec/tolerations/-", value: Object.spec.tolerations{
+            key: "sre-bench-lane", operator: "Equal", value: request.namespace, effect: "NoSchedule"
+          }}
+        ])
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: sre-bench-k656-lane-placement
+  labels: {sre-bench: "true", sre-bench-card: k656}
+spec:
+  policyName: sre-bench-k656-lane-placement
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: sre-bench-k656-lane-placement
+  labels: {sre-bench: "true", sre-bench-card: k656}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+      - key: kubernetes.io/metadata.name
+        operator: In
+        values: [sre-bench-lane-01, sre-bench-lane-02]
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: [v1]
+      operations: [CREATE]
+      resources: [pods]
+      scope: Namespaced
+  validations:
+  - expression: >-
+      (!has(object.spec.nodeName) || object.spec.nodeName == "") &&
+      object.spec.schedulerName == "default-scheduler" &&
+      has(object.spec.nodeSelector) &&
+      "node-restriction.kubernetes.io/sre-bench-lane" in object.spec.nodeSelector &&
+      object.spec.nodeSelector["node-restriction.kubernetes.io/sre-bench-lane"] == request.namespace &&
+      "cloud.google.com/gke-nodepool" in object.spec.nodeSelector &&
+      object.spec.nodeSelector["cloud.google.com/gke-nodepool"] == request.namespace &&
+      has(object.spec.tolerations) && object.spec.tolerations.exists(t,
+        t.key == "sre-bench-lane" && t.operator == "Equal" &&
+        t.value == request.namespace && t.effect == "NoSchedule"
+      )
+    message: K656 lane Pods must use their dedicated lane pool through the default scheduler.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: sre-bench-k656-lane-placement
+  labels: {sre-bench: "true", sre-bench-card: k656}
+spec:
+  policyName: sre-bench-k656-lane-placement
+  validationActions: [Deny]

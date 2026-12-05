@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/gcp.env.sh"
-source "$(dirname "${BASH_SOURCE[0]}")/project-effects.sh"
+script_dir=$(dirname "${BASH_SOURCE[0]}")
+source "$script_dir/gcp.env.sh"
+source "$script_dir/project-effects.sh"
+source "$script_dir/lane-pools.sh"
 
 prepare() {
     local services enabled_at=
@@ -71,26 +73,41 @@ prepare() {
         --member="serviceAccount:$node_account" --condition=None --format=none
 }
 
-ensure_lane_capacity() {
-    local pool deadline=$((SECONDS + 600))
-    pool=$(gc container node-pools describe default-pool --cluster="$cluster" --zone="$zone" --format=json)
-    jq -e --arg account "$node_account" '
-        .config | .serviceAccount == $account and
-        .resourceLabels["sre-bench"] == "true" and .resourceLabels["sre-bench-card"] == "k656"
-    ' <<<"$pool" >/dev/null
-    if ! jq -e '.autoscaling | .enabled and .minNodeCount == 2 and .maxNodeCount == 2' <<<"$pool" >/dev/null; then
-        gc container clusters update "$cluster" --zone="$zone" --node-pool=default-pool \
-            --enable-autoscaling --min-nodes=2 --max-nodes=2
-    fi
+create_lane_pools() {
+    local existing pool machine pool_label
+    local -a placement
 
-    until kubectl --context="$SRE_BENCH_CONTEXT" get nodes -l cloud.google.com/gke-nodepool=default-pool -o json |
-        jq -e '[.items[] | select(.metadata.deletionTimestamp == null and (.spec.unschedulable | not) and
-            any(.status.conditions[]; .type == "Ready" and .status == "True"))] | length >= 2' >/dev/null; do
-        if (( SECONDS >= deadline )); then
-            printf 'Timed out waiting for two schedulable K656 lane nodes.\n' >&2
-            return 1
+    existing=$(gc container clusters describe "$cluster" --zone="$zone" --format=json)
+    owned <<<"$existing"
+    if ! jq -e '
+        (.autoscaling.autoscalingProfile // "BALANCED") == "BALANCED" and .releaseChannel.channel == "REGULAR"
+    ' <<<"$existing" >/dev/null; then
+        printf 'K656 lane admission requires BALANCED scheduling and REGULAR release channel.\n' >&2
+        return 1
+    fi
+    bash "$script_dir/maintenance.sh" window
+
+    for pool in sre-bench-system sre-bench-lane-01 sre-bench-lane-02; do
+        machine=n2-standard-4
+        pool_label="$labels,$lane_node_label=$pool"
+        placement=(--node-taints="$lane_taint=$pool:NoSchedule")
+        if [[ $pool == sre-bench-system ]]; then
+            machine=e2-standard-2
+            pool_label="$labels"
+            placement=()
         fi
-        sleep 10
+        existing=$(lookup container node-pools describe "$pool" --cluster="$cluster" --zone="$zone")
+        if [[ -z $existing ]]; then
+            gc container node-pools create "$pool" --cluster="$cluster" --zone="$zone" --node-locations="$zone" \
+                --machine-type="$machine" --num-nodes=1 --disk-type=pd-standard --disk-size=30 \
+                --enable-private-nodes --workload-metadata=GKE_METADATA --service-account="$node_account" \
+                --enable-autorepair --enable-autoupgrade --labels="$labels" --node-labels="$pool_label" \
+                "${placement[@]}"
+            existing=$(gc container node-pools describe "$pool" --cluster="$cluster" --zone="$zone" --format=json)
+        fi
+        verify_pool "$pool" "$machine" <<<"$existing"
+        kubectl --context="$SRE_BENCH_CONTEXT" wait nodes -l "$gke_pool_label=$pool" \
+            --for=condition=Ready --timeout=10m
     done
 }
 
@@ -103,7 +120,7 @@ create_cluster() {
             --enable-private-nodes --no-enable-ip-access --enable-dns-access \
             --enable-dataplane-v2 --gateway-api=standard --release-channel=regular \
             --workload-pool="$project.svc.id.goog" --service-account="$node_account" \
-            --machine-type=n2-standard-4 --num-nodes=2 --enable-autoscaling --min-nodes=2 --max-nodes=2 \
+            --machine-type=e2-standard-2 --num-nodes=1 \
             --disk-type=pd-standard --disk-size=30 --labels="$labels" --node-labels="$labels" \
             --logging=SYSTEM --monitoring=SYSTEM --no-enable-managed-prometheus
     else
@@ -112,15 +129,13 @@ create_cluster() {
 
     umask 077
     gc container clusters get-credentials "$cluster" --zone="$zone" --dns-endpoint
-    ensure_lane_capacity
-    kubectl --context="gke_${project}_${zone}_${cluster}" wait nodes --all --for=condition=Ready --timeout=10m
+    create_lane_pools
 }
 
 create_observability_pool() {
     local existing pool=sre-bench-obs
     existing=$(gc container clusters describe "$cluster" --zone="$zone" --format=json)
     owned <<<"$existing"
-    ensure_lane_capacity
     existing=$(lookup container node-pools describe "$pool" --cluster="$cluster" --zone="$zone")
     if [[ -z $existing ]]; then
         gc container node-pools create "$pool" --cluster="$cluster" --zone="$zone" \
@@ -142,6 +157,7 @@ create_observability_pool() {
 case "${1:-}" in
     prepare) prepare ;;
     cluster) create_cluster ;;
+    lane-pools) create_lane_pools ;;
     observability-pool) create_observability_pool ;;
-    *) printf 'Usage: %s prepare|cluster|observability-pool\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: %s prepare|cluster|lane-pools|observability-pool\n' "$0" >&2; exit 2 ;;
 esac

@@ -56,6 +56,15 @@
 - SigNoz 使用固定 Helm chart 1.0.1，保留 chart 的 ClickHouse migrator。Collector 採固定設定，部署時由 post-renderer 移除 OpAMP 參數，避免初始管理設定讓 OTLP 接收器停在空管線。SigNoz stats reporter 和 PostHog 均關閉。 [SigNoz Collector 靜態模式](https://github.com/SigNoz/signoz-otel-collector#standalone-mode)
 - Prometheus 警報使用五分鐘統計窗、最低有效樣本數及兩分鐘持續時間。Alertmanager 將事件送進內部記錄接收器，保留收到時間及原始 webhook 欄位供驗證。
 
+### Lane 運算隔離
+
+- Opus #8 B1 採兩個固定大小的單節點 lane 池。每個池使用一台 `n2-standard-4`，節點在同一可用區以沿用 PVC。Pool template 設定受 NodeRestriction 保護的 label 和 lane taint。工作負載渲染和 admission 都使用相同條件，涵蓋 harness 的工作負載與探針。Admission 要求 `default-scheduler`，叢集維持 `BALANCED` 排程設定。
+- 共用 kube-dns、metrics-server、konnectivity 等系統副本使用一台 untainted `e2-standard-2` 的 `sre-bench-system`，避開 lane 的 CPU 或網路故障注入。node-local-dns 及其他必要的 DaemonSet 仍依節點執行。系統池本身、控制平面和可用區仍是共用依賴。注入 CPU 或 DNS 故障時監看另一條 lane 的 DNS 與健康。
+- 2026-12-05 查價，台灣區 `e2-standard-2` 按需 USD 0.07759188／小時，含 30 GiB 標準開機磁碟約新增 USD 1.91／日。完成遷移後 pilot 估 USD 24.66–27.84／日，14 天上緣約 USD 390。既有叢集遷移時維持舊兩台節點至 lane 和共用服務搬遷完成，重疊期間約再加 USD 0.45／小時。維持 14 天計畫、USD 350 停排門檻及提早停排的決定。[Compute Engine 台灣區定價](https://cloud.google.com/products/compute/pricing/general-purpose) · [Persistent Disk 定價](https://cloud.google.com/compute/disks-image-pricing)
+- 叢集維持 REGULAR release channel，每日台北時間 02:00–06:00 維護。用實際試跑和正式跑時程建立 `sre-bench-k656-pilot` 與 `sre-bench-k656-official` 維護排除，範圍為 `no_minor_or_node_upgrades`。自動修復仍啟用。單台節點替換時該 lane 可能暫停，GKE 新節點會繼承設定並接回工作負載。遇到節點替換或共享服務中斷，停止受影響 lane、判定重疊結果無效，通過新的健康基線才恢復排程。遷移與恢復步驟見 [Lane 節點隔離](contracts.md#lane-節點隔離)。
+- Teardown 維持維護政策至 Gateway 與 Terraform 資源清理完成，刪除 K656 叢集時一併移除專用節點池、admission policies、維護時段和兩個具名排除。
+- H311 申請全區 CPU 額度由 12 核增至 22 核，Google 仍核給 12 核。備案讓共用系統服務與觀測堆疊使用同一個四核池，兩條 lane 仍各有專用四核池。這會讓 DNS 與觀測共享 CPU 和節點故障域。按現有三台四核節點的估價，試跑每天 USD 22.75–25.93，省去原方案的系統池 USD 1.91／日，14 天上緣約 USD 363。維持 14 天計畫與 USD 350 停排門檻。實際容量檢查、中斷和回退條件見 [12 核替代遷移](contracts.md#全區-cpu-配額維持-12-核時的替代遷移)。
+
 ## K656 結案保留期限
 
 - Teardown 後保留版本化 GCS state、Secret Manager CA 備份、預算與 Pub/Sub，供復原及結清帳務。結案負責人在最後一筆 K656 費用核對完成時記錄結案日期，並在該日起 30 個曆日內手動清理。
