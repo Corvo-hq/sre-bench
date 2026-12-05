@@ -128,7 +128,7 @@ def pilot(args):
         db.execute("INSERT INTO leases VALUES(?,?,?)", (lane.name, run, time.time() + 3600))
         journal.record(db, run, "pilot_lease_acquired", lane=lane.name, mechanism=args.fault,
                        variant_images=images, condition=args.condition, intensity=args.intensity,
-                       repeat=args.repeat)
+                       repeat=args.repeat, campaign=args.campaign)
     stage = "reset"
     cleanup_ok = False
     topic = None
@@ -350,8 +350,11 @@ def main():
     parser.add_argument("intensity", type=int)
     parser.add_argument("--step-traffic", action="store_true", help="Run R06 browse peak at 40 requests per second")
     parser.add_argument("--repeat", type=int, choices=(1, 2, 3), help="Round number of the pilot")
+    parser.add_argument("--campaign", choices=("post-maintenance",), help="Group rounds in the pilot report")
     parser.add_argument("--observer", action="store_true", help="Verify private HTTPS and reconcile through the lane observer")
     args = parser.parse_args()
+    if args.campaign and args.repeat is None:
+        parser.error("--campaign requires --repeat")
 
     def interrupt(_signum, _frame):
         raise KeyboardInterrupt("Pilot interrupted")
