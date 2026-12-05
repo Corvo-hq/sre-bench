@@ -235,6 +235,7 @@ def pilot(args):
         recovery_seconds = mechanism["verifier"]["recovery_seconds"]
         confirmed = until(lambda: verifier.healthy_since(lane, stages[stage], time.time(), recovery_seconds, mechanism),
                           RECOVERY_OBSERVATION_TIMEOUT)
+        record("recovery_healthy", confirmed_at=confirmed, seconds=recovery_seconds)
         reported = samples(controls, lane, since=f"{int(time.time() - started) + 60}s")
         at_risk = fault_orders(reported, controls.observations(lane), run, started, recovered)
         missing = 0
