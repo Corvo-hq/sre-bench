@@ -1,6 +1,21 @@
 global:
   storageClass: sre-bench-pd
   clusterName: sre-bench-k656
+hooks:
+  uninstall:
+    tolerations: &observability-tolerations
+      - key: sre-bench-role
+        operator: Equal
+        value: observability
+        effect: NoSchedule
+    affinity: &observability-affinity
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: cloud.google.com/gke-nodepool
+                  operator: In
+                  values: [sre-bench-obs]
 clickhouse:
   user: sre_bench_signoz
   existingSecret: sre-bench-clickhouse-auth
@@ -27,13 +42,20 @@ clickhouse:
   resources:
     requests:
       cpu: "2"
-      memory: 1Gi
+      memory: 3Gi
     limits:
-      cpu: 2500m
-      memory: 4Gi
+      memory: 6Gi
+  settings:
+    max_server_memory_usage: "5368709120"
+  operatorUpgradeHook:
+    tolerations: *observability-tolerations
+    affinity: *observability-affinity
   persistence:
     size: 20Gi
 altinity-clickhouse-operator:
+  crdHook:
+    tolerations: *observability-tolerations
+    affinity: *observability-affinity
   secret:
     create: false
   configs:

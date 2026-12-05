@@ -112,7 +112,9 @@ def place_on_observability_pool(spec):
     affinity = spec.setdefault("affinity", {}).setdefault("nodeAffinity", {})
     required = affinity.setdefault("requiredDuringSchedulingIgnoredDuringExecution", {})
     # Required terms are ORed, so every existing term must require the observation pool.
-    for term in required.setdefault("nodeSelectorTerms", [{}]):
+    terms = required.get("nodeSelectorTerms") or [{}]
+    required["nodeSelectorTerms"] = terms
+    for term in terms:
         term.setdefault("matchExpressions", []).append({
             "key": GKE_POOL_LABEL, "operator": "In", "values": [OBSERVABILITY_POOL],
         })

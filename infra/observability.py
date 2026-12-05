@@ -141,6 +141,8 @@ def observability_documents():
         [], [api])
     yield network_policy(OBS, "operator-upgrade-api", {
         "batch.kubernetes.io/job-name": "signoz-clickhouse-operator-upgrade"}, [], [api])
+    yield network_policy(OBS, "signoz-uninstall-api", {
+        "batch.kubernetes.io/job-name": "signoz-uninstall"}, [], [api])
     yield network_policy(OBS, "cpu-observer-api", {"sre-bench-app": "cpu-observer"}, [], [
         api, {"to": [{"ipBlock": {"cidr": "10.187.0.0/24"}}], "ports": [{"port": 10250}]},
     ])

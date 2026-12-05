@@ -61,6 +61,14 @@ PY
 2. 從 `chi-signoz-clickhouse-common-usersd` 的 `chop-generated-users.xml` 解析待切換帳號的 `password_sha256_hex`，只回報比對結果。首次切換時，`clickhouse_operator` 須離開原廠預設雜湊；後續輪替時，待輪替帳號的雜湊須與輪替前不同。以新 exporter Pod 的 ClickHouse 指標確認 operator 帳號可實際查詢。
 3. 執行 `scripts/verify-observability.sh`。兩個 lane 各送出帶唯一識別碼的新指標、日誌和 trace。確認兩條觀測管線都查回該筆資料、跨 lane 查詢回空，且總結果為 `passed: true`。再用以 `secretKeyRef` 載入 `sre-bench-clickhouse-auth` 的探針，以 `sre_bench_signoz` 查詢剛寫入的 trace，核對應用帳號可以讀取。只記錄查詢是否成功及探針識別碼。
 
+### 觀測節點或 ClickHouse 資源變更
+
+先確認兩條 lane 共同停排，並記下既有 PVC 和節點位置。觀測 Deployment、Helm hooks 與觀測 namespace 的審查探針都使用專用觀測池。升級會重啟共享 ClickHouse，期間可能有短暫遙測缺口。保留既有 PVC，待 ClickHouse 就緒、雙管線能查回新資料後開始驗收。
+
+- 確認 ClickHouse 容器申請 2 核與 3 GiB，容器記憶體上限為 6 GiB，並查詢伺服器的 `max_server_memory_usage` 為 5 GiB。取消 CPU 配額後，cAdvisor 可能停止輸出該容器的 CFS quota 及節流時序。此時核對容器 cgroup 的 `cpu.max` 為 `max`，並比較前後兩次 `cpu.stat` 的 `nr_throttled`。有 cAdvisor 計數時，對同一容器實例用 `Δcontainer_cpu_cfs_throttled_periods_total / Δcontainer_cpu_cfs_periods_total`。
+- 保留至少 30 分鐘的 Collector、兩個中央 fan-out 日誌與節點狀態。檢查寫入失敗、`code: 241`、`Dropping data`、Pod 重啟與新增的 lane `ScaleDown` 事件。這段時間同時跑兩條 lane 各 600 秒的健康基線，並記錄兩台 lane 節點及觀測節點的 CPU。
+- 以 fresh parity 探針及 SigNoz 應用身分查詢收尾，確認兩條 lane 的新資料均可查回，再交還 Harness。後續延遲實驗以這次健康基線為參照。
+
 ### ClickHouse 直方圖函式
 
 ClickHouse 重建時，init container 會把 `histogramQuantile` 複製到共用的 `user_scripts` 目錄。K656 的觀測網路不允許 Pod 連外，函式由 K656 Artifact Registry 的固定 digest 提供。映像使用 SigNoz chart 1.0.1 指定的 Linux amd64 版本。
