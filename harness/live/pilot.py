@@ -259,11 +259,12 @@ def pilot(args):
                 shipping_legacy.remove(controls, lane)
             record("cleanup")
             cleanup_ok = True
+            windows = []
             if stages:
                 lower_bound = min(stages.values())
                 windows = [window for window in controls.observations(lane)
                            if window["end"] >= lower_bound and window.get("generation") == run]
-                journal.append(run, "pilot_observations", windows=windows)
+            journal.append(run, "pilot_observations", windows=windows)
         except (OSError, RuntimeError, ValueError, KeyError, KeyboardInterrupt, subprocess.SubprocessError) as error:
             record("cleanup_error", reason=str(error), lane_restored=cleanup_ok)
             if not cleanup_ok:
