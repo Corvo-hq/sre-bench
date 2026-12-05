@@ -22,6 +22,7 @@ Lane 元件用掛載的 ServiceAccount 身分存取 `https://kubernetes.default.
 - 應用送到同 namespace 的 `otel-collector:4317`（OTLP/gRPC）或 `otel-collector:4318`（OTLP/HTTP，`/v1/metrics`、`/v1/logs`、`/v1/traces`）。Lane Collector 僅能向對應的 `otel-fanout-<lane>.sre-bench-observability` 送 OTLP。中央接收器寫入資源屬性 `srebench.lane` 和 `service.namespace`，保留 `service.name`，去識別後再送往兩條管線。
 - Prometheus 與 Loki 查詢使用標籤 `srebench_lane`。Tempo 與 SigNoz 使用資源屬性 `srebench.lane`。比對同一時窗與 UTC 時間，trace ID 為 32 位十六進位，span ID 為 16 位十六進位。
 - `sre-bench-observability` 的 Prometheus、Loki、Tempo 與 SigNoz 查詢埠僅供觀測 namespace 內部使用。查詢轉接端應用 lane、UTC 時窗與結果上限約束讀取。跨 lane 觀測與維運 API 只供維運及評分流程。
+- 12 月 5 日 04:50 UTC 的 pilot 查看期間，Tempo 在 1 GiB 記憶體上限下 OOMKilled，唯讀 trace 查詢逾時。Infra 需恢復 trace 後端並重跑兩條 lane 的 trace 查詢驗證。Pilot 的獨立觀測窗使用 lane 探針、應用事件與唯讀 SQL。
 - 快照使用有界時窗及 lane，保留 backend、查詢、取樣粒度、排序和截斷資訊。以相同輸入查詢比對後端，Kubernetes 狀態使用 `resourceVersion`。原始快照與正式案例的保存地由 harness 管理。
 
 ## 告警
