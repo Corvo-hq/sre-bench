@@ -84,3 +84,5 @@
 ### P01–P04 觀測憑證
 
 原生 SigNoz Viewer 可向與 Collector 共用的可寫 ClickHouse 帳號送 SQL。P01–P04 使用獨立的私有 HTTPS 查詢入口。應用層只接受 lane、時間窗及查詢篩選參數；資料庫層以獨立密碼、固定唯讀設定和四張表的 SELECT grants 保護判分資料。入口使用既有觀測池與 ClickHouse，沒有新增 node pool、LoadBalancer 或公開 DNS。每個請求的時間窗和同時查詢數都有上限，以維持觀測寫入和 lane 基線的可比較性。部署及輪替見 [觀測維護](observability.md#p01p04-產品唯讀查詢)。
+
+Gateway namespace 保存 DB 密碼與 TLS 簽發 CA。叢集內 runner 在獨立 namespace，只取得產品 API key 和公開信任憑證。TLS 每日檢查並提前續發，使用同一 CA 讓 runner 沿用既有信任設定。

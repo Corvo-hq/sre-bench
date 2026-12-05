@@ -87,7 +87,7 @@ ClickHouse 重建時，init container 會把 `histogramQuantile` 複製到共用
 
 `scripts/product-query.sh install` 使用 K656 專用 kubeconfig 建立入口、Secret 和 ClickHouse SQL 帳號。帳號只有四張表的 `SELECT`，讀取 K656 單一 shard 的本機日誌、trace、指標樣本及指標時序。伺服器固定 `readonly=1`、`allow_ddl=0`，每個查詢上限 6 秒、1 個 ClickHouse 執行緒、256 MiB、250 列。入口最多同時跑兩個查詢。Collector、原生 SigNoz、公開 Access、lane 工作負載與排程器沿用原有設定。入口放在觀測節點池，Kubernetes API token 不掛入容器。實際的 API key 和資料庫密碼分開存在 Kubernetes Secret，安裝與驗證只輸出狀態及查詢筆數。
 
-產品 runner 從 `sre-bench-product-query/Secret/sre-bench-product-query` 的 `api-key` 取值，只在 runner 中組成 `Authorization: Bearer …`，並使用同 namespace 內 `ConfigMap/telemetry-reader-ca` 的 `ca.crt` 驗證服務。叢集內流量只允許該 namespace 中標記 `sre-bench-app=product-runner` 的 Pod，設定 Pod 時關閉 ServiceAccount token 自動掛載。本機 runner 可以透過專用 kubeconfig 對 `service/telemetry-reader` 做 loopback port-forward，將 base URL 改為 `https://localhost:<port>`，並沿用同一張信任憑證。由 harness 按產品授予讀指定 Secret 的權限，避免把讀 Secret 的身分或 API key 交給模型。原生 ClickHouse 連線密碼只由查詢入口讀取。
+Kubeconfig runner 繼續使用 `sre-bench-product-query/Secret/sre-bench-product-query` 的 `api-key`，可在本機經 loopback port-forward 連到該 namespace 的 `service/telemetry-reader`，將 base URL 改為 `https://localhost:<port>`。叢集內 runner 在 `sre-bench-product-runner` 執行，Pod 加上 `sre-bench-app=product-runner`，停用 ServiceAccount token 自動掛載，從同名 Secret 取同一把 API key。兩種 runner 都從各自 namespace 的 `ConfigMap/telemetry-reader-ca` 取得 `ca.crt`，由 runner 組成 `Authorization: Bearer …`。harness 只授予產品所需的具名 Secret 讀權；模型無須接觸 Secret 或 API key。建立 runner Pod 的權限只授予 runner namespace，因為 gateway namespace 保管 ClickHouse 密碼和 TLS 簽發金鑰。
 
 四條路徑皆為 HTTPS POST，使用 JSON 和 `Authorization` header。必填 `lane`（`lane-01` 或 `lane-02`）、`start_ms`、`end_ms`，時間是 Unix 毫秒，上限一小時，`end_ms` 不包含在結果。可選 `limit`，預設 100，範圍 1–250。回應為 `{"rows":[…]}`。401 表示憑證驗證失敗，429 表示同時查詢數已滿，503 表示查詢未完成。
 
@@ -98,4 +98,10 @@ ClickHouse 重建時，init container 會把 `histogramQuantile` 複製到共用
 | `/v1/metrics` | 必填 `metric`，可選 `service` | `time_ms`、`value`、`series`（時序指紋） |
 | `/v1/metric-names` | 可選 `service`、`contains` | `metric`（從 lane 的時序登錄發現候選名稱，可能含查詢時間窗之前一小時內的名稱） |
 
-`scripts/product-query.sh verify` 檢查 TLS、兩條 lane 的四種查詢、拒絕無效憑證及管理 API，並核對底層帳號設定與授權。驗證使用目前資料且接受空窗。換 API key 時先停止 `Deployment/telemetry-reader`，刪除該 API Secret 後重跑 `install`。這樣可以撤銷已掛入 Pod 的舊金鑰。換 TLS 時同樣先停止 Deployment，再重建 `Secret/sre-bench-product-query-tls`，並讓 runner 重讀 CA；憑證有效期 90 天。停用入口時先刪 TLS 服務與工作負載，再刪專用 namespace 及觀測 namespace 內的 `NetworkPolicy/product-query-clickhouse`，最後用本機管理連線刪除 `sre_bench_k656_product_reader`。全叢集 teardown 會一併清掉這些叢集內資源。
+`scripts/product-query.sh verify` 檢查 TLS 有效期（至少 14 天）、兩條 lane 的四種查詢、拒絕無效憑證及管理 API，也核對帳號授權與設定。它以實際 ClickHouse reader 憑證確認九種操作都回權限錯誤，涵蓋寫入、DDL、系統操作、設定、外部來源及受限系統表。寫入使用零筆資料，ALTER 只指定既有欄位。正向查詢使用目前資料且接受空窗。
+
+從 #12 升級時，先跑 `scripts/product-query.sh prepare-tls`，讓 runner 重讀含舊憑證與新 CA 的信任包，再跑 `scripts/product-query.sh install` 切換服務憑證並發布固定 CA。現有叢集內 runner 的 Pod 需移到 `sre-bench-product-runner`；本機 runner 的服務名及 Secret 參照維持原樣。新環境直接跑 `install`。
+
+`CronJob/telemetry-reader-renew` 每天檢查 90 天效期的服務憑證，剩餘 30 天以內便續發。入口在後續握手時載入新憑證，runner 沿用同一個 CA。續發工作只可透過 Kubernetes API 讀取及更新具名的服務憑證 Secret。可用 `kubectl -n sre-bench-product-query get jobs` 檢查執行紀錄；若需立即檢查，用 `kubectl -n sre-bench-product-query create job --from=cronjob/telemetry-reader-renew telemetry-reader-renew-manual`。簽發 CA 效期三年，需在到期前 90 天安排輪替。暫停 CronJob 並等在途工作結束，替換簽發 CA Secret 後執行 `prepare-tls`。讓 runner 更新信任後再跑 `install`，驗證成功後恢復 CronJob。
+
+換 API key 時先停止 `Deployment/telemetry-reader`，刪除 gateway 的 API Secret 後重跑 `install`，讓兩個 namespace 的 Secret 一併更新，並讓 runner 重新載入。停用入口時先刪服務、工作負載及續發 CronJob，再刪 `sre-bench-product-query`、`sre-bench-product-runner` 和觀測 namespace 的 `NetworkPolicy/product-query-clickhouse`，最後用本機管理連線刪除 `sre_bench_k656_product_reader`。全叢集 teardown 會一併清掉這些叢集內資源。

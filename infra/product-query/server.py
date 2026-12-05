@@ -28,6 +28,12 @@ MAX_RESPONSE = 2 * 1024 * 1024
 QUERIES = threading.BoundedSemaphore(2)
 
 
+class ClickHouseError(RuntimeError):
+    def __init__(self, status, code):
+        super().__init__(f"ClickHouse HTTP {status}")
+        self.code = code
+
+
 def telemetry_query(signal, fields):
     common = {"lane", "start_ms", "end_ms", "limit"}
     filters = {
@@ -117,17 +123,21 @@ def telemetry_query(signal, fields):
     return sql, parameters
 
 
-def clickhouse(sql, parameters=None):
+def clickhouse(sql, parameters=None, *, result_format=True):
     query = {"wait_end_of_query": "1"}
     query.update({f"param_{key}": value for key, value in (parameters or {}).items()})
     connection = HTTPConnection(os.environ["CLICKHOUSE_HOST"], 8123, timeout=9)
     try:
-        connection.request("POST", "/?" + urlencode(query), (sql + " FORMAT JSONEachRow").encode(), {
+        if result_format:
+            sql += " FORMAT JSONEachRow"
+        connection.request("POST", "/?" + urlencode(query), sql.encode(), {
             "X-ClickHouse-User": READER, "X-ClickHouse-Key": DB_PASSWORD.read_text().strip(),
         })
         response = connection.getresponse()
         if response.status != 200:
-            raise RuntimeError(f"ClickHouse HTTP {response.status}")
+            raise ClickHouseError(response.status, response.getheader("X-ClickHouse-Exception-Code"))
+        if not result_format:
+            return
         result = response.read(MAX_RESPONSE + 1)
         if len(result) > MAX_RESPONSE:
             raise RuntimeError("ClickHouse result exceeds the response limit")
@@ -142,6 +152,29 @@ def verify_database():
     settings = clickhouse("SELECT currentUser() AS account, " + columns)[0]
     if settings["account"] != READER or any(float(settings[name]) != value for name, value in SETTINGS.items()):
         raise RuntimeError("ClickHouse read-only settings do not match")
+
+
+def verify_denials():
+    probes = {
+        # No rows or schema changes even if the server permits either statement.
+        "INSERT": f"INSERT INTO {LOGS} (timestamp) SELECT toUInt64(0) WHERE 0",
+        "ALTER": f"ALTER TABLE {LOGS} ADD COLUMN IF NOT EXISTS timestamp UInt64",
+        "SYSTEM": "SYSTEM FLUSH LOGS",
+        "SET": "SET readonly=0",
+        "SETTINGS": "SELECT 1 SETTINGS max_execution_time=600",
+        "file()": "SELECT * FROM file('k656-denial-probe.csv', 'CSV', 'x UInt8') LIMIT 1",
+        "url()": "SELECT * FROM url('http://127.0.0.1:1/k656-denial-probe', 'CSV', 'x UInt8') LIMIT 1",
+        "system.query_log": "SELECT 1 FROM system.query_log WHERE 0",
+        "system.users": "SELECT 1 FROM system.users WHERE 0",
+    }
+    for name, statement in probes.items():
+        try:
+            clickhouse(statement, result_format=False)
+        except ClickHouseError as exc:
+            if exc.code in {"164", "497"}:  # READONLY or ACCESS_DENIED
+                continue
+        raise RuntimeError(f"ClickHouse did not return a permission denial for {name}")
+    print(f"ClickHouse denied all {len(probes)} forbidden operations")
 
 
 class QueryHandler(BaseHTTPRequestHandler):
@@ -207,13 +240,53 @@ class QueryHandler(BaseHTTPRequestHandler):
             QUERIES.release()
 
 
+class TLSQueryServer(ThreadingHTTPServer):
+    handshake_timeout = 3
+
+    def __init__(self, address, tls_dir):
+        self.tls_dir = tls_dir
+        self.tls_version = None
+        self.tls_lock = threading.Lock()
+        self.connections = threading.BoundedSemaphore(32)
+        self.tls_context()
+        super().__init__(address, QueryHandler)
+
+    def tls_context(self):
+        with self.tls_lock:
+            # A Secret volume changes both files by swapping the same ..data symlink.
+            version = (self.tls_dir / "..data").resolve(strict=True)
+            if version != self.tls_version:
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.minimum_version = ssl.TLSVersion.TLSv1_2
+                context.load_cert_chain(version / "tls.crt", version / "tls.key")
+                self.context = context
+                self.tls_version = version
+            return self.context
+
+    def process_request(self, request, client_address):
+        if not self.connections.acquire(blocking=False):
+            self.close_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.connections.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            request.settimeout(self.handshake_timeout)
+            with self.tls_context().wrap_socket(request, server_side=True) as secured:
+                super().process_request_thread(secured, client_address)
+        except OSError:
+            self.close_request(request)
+        finally:
+            self.connections.release()
+
+
 def serve():
-    server = ThreadingHTTPServer(("0.0.0.0", 8443), QueryHandler)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain("/run/tls/tls.crt", "/run/tls/tls.key")
-    server.socket = context.wrap_socket(server.socket, server_side=True)
-    server.serve_forever()
+    with TLSQueryServer(("0.0.0.0", 8443), Path("/run/tls")) as server:
+        server.serve_forever()
 
 
 if __name__ == "__main__":

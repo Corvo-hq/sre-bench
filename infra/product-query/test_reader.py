@@ -1,13 +1,18 @@
+from contextlib import closing
 import http.client
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
+import socket
+import ssl
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
 
 import server
+from resources import HOST
+from tls import create_ca, issue
 
 
 class QueryTests(unittest.TestCase):
@@ -32,6 +37,61 @@ class QueryTests(unittest.TestCase):
         ):
             with self.subTest(override=override), self.assertRaises(ValueError):
                 server.telemetry_query("traces", {**self.scope, **override})
+
+    def test_denial_verification_rejects_unrelated_errors_and_success(self):
+        with patch.object(server, "clickhouse", side_effect=server.ClickHouseError(500, "497")) as query:
+            server.verify_denials()
+            self.assertEqual(query.call_count, 9)
+        for outcome in (None, server.ClickHouseError(500, "60")):
+            with (patch.object(server, "clickhouse", side_effect=outcome),
+                  self.assertRaisesRegex(RuntimeError, "permission denial for INSERT")):
+                server.verify_denials()
+
+
+class TLSTests(unittest.TestCase):
+    def test_idle_connection_and_certificate_reload(self):
+        ca, key = create_ca()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("initial", "renewed"):
+                version = root / name
+                version.mkdir()
+                for file, content in issue(ca, key, HOST).items():
+                    (version / file).write_bytes(content)
+            (root / "..data").symlink_to("initial")
+            client_tls = ssl.create_default_context(cadata=ca.decode())
+            with server.TLSQueryServer(("127.0.0.1", 0), root) as service:
+                service.handshake_timeout = 1
+                accepted = threading.Event()
+                handle_connection = service.process_request_thread
+
+                def notify_then_handle(*args):
+                    accepted.set()
+                    handle_connection(*args)
+
+                service.process_request_thread = notify_then_handle
+                thread = threading.Thread(target=service.serve_forever)
+                thread.start()
+                try:
+                    def certificate():
+                        port = service.server_address[1]
+                        with closing(http.client.HTTPSConnection("localhost", port, timeout=2, context=client_tls)) as conn:
+                            conn.connect()
+                            peer = conn.sock.getpeercert(binary_form=True)
+                            conn.request("GET", "/healthz")
+                            self.assertEqual(conn.getresponse().status, 200)
+                            return peer
+
+                    with socket.create_connection(service.server_address, timeout=2) as idle:
+                        self.assertTrue(accepted.wait(timeout=2))
+                        first = certificate()
+                        self.assertEqual(idle.recv(1), b"")
+                    (root / "..next").symlink_to("renewed")
+                    (root / "..next").replace(root / "..data")
+                    self.assertNotEqual(certificate(), first)
+                finally:
+                    service.shutdown()
+                    thread.join(timeout=3)
 
 
 class HTTPTests(unittest.TestCase):

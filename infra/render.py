@@ -99,6 +99,8 @@ def mount(name, path, **options):
 
 
 def workload_spec(document):
+    if document["kind"] == "CronJob":
+        return document["spec"]["jobTemplate"]["spec"]["template"]
     if document["kind"] in ("Deployment", "StatefulSet", "Job", "DaemonSet"):
         return document["spec"]["template"]
     if document["kind"] == "Pod":
