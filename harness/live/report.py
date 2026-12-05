@@ -287,9 +287,11 @@ def markdown(events, cloud_budget=None):
                 if "exec deploy/kafka --" in reason and "exit code 137" in reason:
                     reason = "Kafka administration process exited with code 137"
                 facts.append(f"清理期間回報 `{reason}`")
-                if cleanup := stages.get("cleanup"):
-                    if cleanup.get("resumed") and "pilot_lease_released" in stages:
-                        facts.append(f"後續確認清理完成並釋放租約（{utc(cleanup['stamp'])}）")
+                cleanup = stages.get("cleanup", {})
+                if cleanup.get("resumed") and "pilot_lease_released" in stages:
+                    facts.append(f"後續確認清理完成並釋放租約（{utc(cleanup['stamp'])}）")
+            if retired_topic := stages.get("kafka_test_topic_removed"):
+                facts.append(f"已確認當輪 Kafka 測試 topic `{retired_topic['topic']}` 移除")
             for additional in stages.get("additional_failures", []):
                 if not any(additional["reason"] in fact for fact in facts):
                     facts.append(f"另一次執行中止原因為 `{additional['reason']}`")
