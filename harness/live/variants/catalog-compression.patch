@@ -1,0 +1,10 @@
+--- a/src/product-catalog/Dockerfile
++++ b/src/product-catalog/Dockerfile
+@@ -16,0 +17 @@
++COPY ./src/product-catalog/k656_compression.go k656_compression.go
+--- a/src/product-catalog/main.go
++++ b/src/product-catalog/main.go
+@@ -200,0 +201 @@
++		grpc.ChainUnaryInterceptor(k656CatalogLatency),
+@@ -211,0 +213 @@
++	go k656CompressionCycle(ctx)

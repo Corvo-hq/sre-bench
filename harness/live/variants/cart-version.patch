@@ -1,0 +1,17 @@
+--- a/src/cart/src/cartstore/ValkeyCartStore.cs
++++ b/src/cart/src/cartstore/ValkeyCartStore.cs
+@@ -18,0 +19 @@
++    private readonly K656VersionStore _versions = new();
+@@ -165,0 +167 @@
++            await K656VersionStore.Remember(userId);
+@@ -187,3 +189,4 @@
+             await db.HashSetAsync(userId, new[] { new HashEntry(CartFieldName, _emptyCartBytes) });
+             await db.KeyExpireAsync(userId, TimeSpan.FromMinutes(60));
++            await K656VersionStore.Forget(userId);
+         }
+@@ -213 +216,4 @@
+-                return Oteldemo.Cart.Parser.ParseFrom((byte[])value);
++                var cart = Oteldemo.Cart.Parser.ParseFrom((byte[])value);
++                if (cart.Items.Count > 0)
++                    await _versions.Verify(userId);
++                return cart;
