@@ -1,0 +1,11 @@
+route:
+  receiver: k656-webhook
+  group_by: [alertname, srebench_lane]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 30m
+receivers:
+  - name: k656-webhook
+    webhook_configs:
+      - url: http://alert-receiver:8080/alertmanager
+        send_resolved: true

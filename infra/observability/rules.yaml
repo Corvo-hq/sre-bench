@@ -1,0 +1,30 @@
+groups:
+  - name: sre-bench
+    rules:
+      - alert: CheckoutAvailability
+        expr: |
+          (
+            sum by (srebench_lane) (increase(srebench_checkout_requests_total{outcome="error"}[5m]))
+            /
+            sum by (srebench_lane) (increase(srebench_checkout_requests_total[5m]))
+          ) > 0.01
+          and sum by (srebench_lane) (increase(srebench_checkout_requests_total[5m])) >= 30
+        for: 2m
+        labels: {severity: warning, slo: checkout_success}
+        annotations: {summary: "Checkout error rate above 1%"}
+      - alert: CheckoutLatency
+        expr: |
+          histogram_quantile(0.95, sum by (le, srebench_lane)
+            (rate(srebench_checkout_duration_seconds_bucket{outcome="success"}[5m]))) > 0.75
+          and sum by (srebench_lane) (increase(srebench_checkout_requests_total{outcome="success"}[5m])) >= 30
+        for: 2m
+        labels: {severity: warning, slo: checkout_latency}
+        annotations: {summary: "Checkout p95 above 750 ms"}
+      - alert: LedgerLatency
+        expr: |
+          histogram_quantile(0.95, sum by (le, srebench_lane)
+            (rate(srebench_ledger_delay_seconds_bucket[5m]))) > 30
+          and sum by (srebench_lane) (increase(srebench_ledger_delay_seconds_count[5m])) >= 20
+        for: 2m
+        labels: {severity: warning, slo: ledger_latency}
+        annotations: {summary: "Ledger p95 above 30 seconds"}

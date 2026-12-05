@@ -1,0 +1,7 @@
+.orch/
+__pycache__/
+.terraform/
+.terraform.tfstate.lock.info
+*.tfstate
+*.tfstate.*
+*.tfplan

@@ -1,0 +1,32 @@
+global:
+  storageClass: sre-bench-pd
+  clusterName: sre-bench-k656
+clickhouse:
+  resources:
+    requests:
+      cpu: 350m
+      memory: 1Gi
+    limits:
+      memory: 4Gi
+  persistence:
+    size: 20Gi
+keeper:
+  persistence:
+    size: 3Gi
+signoz:
+  env:
+    SIGNOZ_STATSREPORTER_ENABLED: "false"
+    SIGNOZ_WEB_SETTINGS_POSTHOG_ENABLED: "false"
+  resources:
+    requests:
+      cpu: 150m
+      memory: 384Mi
+    limits:
+      memory: 1Gi
+otelCollector:
+  resources:
+    requests:
+      cpu: 150m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
