@@ -1,5 +1,6 @@
 """Apply a bounded producer client quota on the isolated lane broker."""
 import re
+import subprocess
 
 from .deploy import command
 from .reset import GENERATION
@@ -33,7 +34,14 @@ class KafkaQuotaFault:
                        "--entity-name", name, *args])
 
     def _rate(self, lane, name):
-        match = CLIENT_QUOTA.search(self._config(lane, name, "--describe"))
+        try:
+            reply = self._config(lane, name, "--describe")
+        except subprocess.TimeoutExpired:
+            try:
+                reply = self._config(lane, name, "--describe")
+            except subprocess.TimeoutExpired as error:
+                raise TimeoutError("Kafka producer quota read timed out after two attempts") from error
+        match = CLIENT_QUOTA.search(reply)
         return int(match[1]) if match else None
 
     def inject(self, lane, run_id, intensity):
