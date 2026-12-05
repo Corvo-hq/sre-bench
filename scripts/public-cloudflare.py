@@ -86,13 +86,19 @@ def app_domains(app):
             for domain in filter(None, domains)}
 
 
-def verify(inputs, operation, owned_apps, observability_only):
+def verify(inputs, operation, owned_apps, observability_only, demo_only=False):
     account, zone = ids(inputs)
     hosts = inputs.get("hostnames", PUBLIC_HOSTS)
     pattern = r"bench-[a-z0-9](?:[a-z0-9-]{0,55}[a-z0-9])?\.corvoai\.io"
     if (hosts.keys() != PUBLIC_HOSTS.keys() or len(set(hosts.values())) != 5
             or any(not re.fullmatch(pattern, host) for host in hosts.values())):
         raise ValueError("Expected five distinct bench-* hostnames directly under corvoai.io")
+    if demo_only:
+        services = Path(__file__).resolve().parents[1] / "infra/demo/services.json"
+        hosts = {key: f"bench-{key}.corvoai.io" for key in ["demo", *json.loads(services.read_text())]}
+        overlap = set(hosts.values()) & set(inputs.get("hostnames", PUBLIC_HOSTS).values())
+        if overlap:
+            raise ValueError("Demo hostnames overlap existing bench routes")
     dns_keys = ("signoz", "prometheus") if observability_only else hosts.keys()
     for key in dns_keys:
         if any(list_resources(f"zones/{zone}/dns_records", {"name.exact": hosts[key]})):
@@ -174,10 +180,12 @@ def main():
     parser.add_argument("--inputs", type=Path, help="Non-secret public Terraform configuration in JSON")
     parser.add_argument("--tunnel-id")
     parser.add_argument("--owned-apps", type=Path, help="JSON from terraform output -json access_app_ids")
-    parser.add_argument("--observability-only", action="store_true", help="Recheck only observability DNS names")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--observability-only", action="store_true", help="Recheck only observability DNS names")
+    scope.add_argument("--demo-only", action="store_true", help="Check only the new demo DNS names")
     args = parser.parse_args()
-    if args.observability_only and args.operation != "check-dns":
-        parser.error("--observability-only requires check-dns")
+    if (args.observability_only or args.demo_only) and args.operation != "check-dns":
+        parser.error("DNS scopes require check-dns")
     if not os.environ.get("CLOUDFLARE_API_TOKEN"):
         parser.exit(1, "Set CLOUDFLARE_API_TOKEN from the private token file\n")
     try:
@@ -191,7 +199,7 @@ def main():
                 install_token(inputs, args.tunnel_id or "")
             else:
                 owned_apps = json.loads(args.owned_apps.read_text()) if args.owned_apps else {}
-                verify(inputs, args.operation, owned_apps, args.observability_only)
+                verify(inputs, args.operation, owned_apps, args.observability_only, args.demo_only)
     except HTTPError as error:
         parser.exit(1, f"Cloudflare request failed with HTTP {error.code}\n")
     except (subprocess.SubprocessError, OSError, KeyError, json.JSONDecodeError):
