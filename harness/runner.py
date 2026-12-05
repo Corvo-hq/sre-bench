@@ -298,10 +298,18 @@ class Runner:
         baseline_start = self.clock()
         if live:
             with self._phase(run, "baseline") as deadline:
-                baseline = self._until(
-                    lambda: verifier.healthy_since(run.lane, baseline_start, self.clock(), 600),
-                    deadline, lambda: self.check(run, deadline),
-                )
+                last_image_check = None
+
+                def confirm_baseline():
+                    nonlocal last_image_check
+                    now = self.clock()
+                    if live_images and declared and (last_image_check is None or now - last_image_check >= 30):
+                        if self.ports.image_digests(run.lane, declared) != declared:
+                            raise RuntimeError("A workload image changed during baseline")
+                        last_image_check = now
+                    return verifier.healthy_since(run.lane, baseline_start, now, 600)
+
+                baseline = self._until(confirm_baseline, deadline, lambda: self.check(run, deadline))
                 if baseline is None:
                     raise RuntimeError("Lane baseline is unhealthy")
                 if live_images and declared:

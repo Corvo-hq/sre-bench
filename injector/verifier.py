@@ -55,6 +55,8 @@ class Verifier:
 
     def qualify(self, lane: Lane, mechanism: dict, since: float, now: float, *,
                 consecutive: int = 1) -> float | None:
+        if type(consecutive) is not int or consecutive < 1:
+            raise ValueError("The required streak must contain at least one window")
         spec = mechanism["verifier"]
         signals = set(spec["signals"])
         episodes = 0
@@ -63,6 +65,10 @@ class Verifier:
         first_breach = None
         end = None
         for window in self._windows(lane, since, now):
+            if consecutive > 1 and window.end - window.start != 15:
+                streak = 0
+                end = None
+                continue
             if spec["slo"] in window.measured and spec["slo"] not in window.breached:
                 active = False
             if window.start != end:

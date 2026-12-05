@@ -1,12 +1,8 @@
 """Operate the reversible, synthetic-only lane Accounting lock fixture."""
-import argparse
-from pathlib import Path
 import re
 import subprocess
 
 from injector.fence import start_write
-
-from injector.control import KubeConfigMaps, Lane
 
 from .deploy import command
 
@@ -81,6 +77,8 @@ def remove_legacy(client, lane):
     DROP TABLE IF EXISTS k656_harness.accounting_order_keys;
     DROP SCHEMA IF EXISTS k656_harness;
     COMMIT;""")
+    if psql(client, lane, "SELECT to_regnamespace('k656_harness') IS NULL;") != "t":
+        raise RuntimeError("Legacy Accounting fixture is still present")
 
 
 def waiting(client, lane):
@@ -126,16 +124,3 @@ class PostgresLockFault:
         if self.process:
             self.process.wait(timeout=10)
             self.process = None
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--kubeconfig", type=Path, required=True)
-    parser.add_argument("--context", required=True)
-    parser.add_argument("lane", type=Lane)
-    args = parser.parse_args()
-    install(KubeConfigMaps(args.kubeconfig, args.context, writable=True), args.lane)
-
-
-if __name__ == "__main__":
-    main()

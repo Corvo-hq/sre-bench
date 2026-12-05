@@ -1,13 +1,12 @@
 """Install or switch a private lane Service to an owned fault proxy."""
-import argparse
 from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
 
-from injector.control import CONTROL, KubeConfigMaps, Lane
+from injector.control import CONTROL
 
-from .deploy import IMAGE, command, labels, wait_ready
+from .deploy import IMAGE, command, labels
 from .variant_rollout import READER, matches, profile_reader
 
 
@@ -43,18 +42,20 @@ ROUTES = {
                       "transport.py", {"tcpSocket": {"port": 8080}}),
     "quote": Route("quote", "quote", {"sre-bench-app": "quote"}, "carrier_proxy.py",
                    {"httpGet": {"port": 8080, "path": "/ready"}}),
-    "payment-hop": Route("payment", "payment-hop", {"opentelemetry.io/name": "payment"}, None,
+    "payment-hop": Route("payment", "svc-d", {"opentelemetry.io/name": "payment"}, None,
                          {"tcpSocket": {"port": 8080}}),
 }
+LEGACY_PAYMENT = "sre-bench-payment-hop"
 
 
-def service(client, lane, route):
+def service(client, lane, route, *, from_legacy=False):
     obj = json.loads(command(client, lane, ["get", "service", route.service, "-o", "json"]))
     retained = obj["metadata"]["labels"]
+    selectors = [route.original_selector, route.proxy_selector]
+    if from_legacy and route is ROUTES["payment-hop"]:
+        selectors.append({"app": f"{LEGACY_PAYMENT}-proxy"})
     if any(retained.get(key) != value for key, value in labels(lane).items()
-           if key.startswith("sre-bench")) or obj["spec"]["selector"] not in (
-               route.original_selector, route.proxy_selector
-           ):
+           if key.startswith("sre-bench")) or obj["spec"]["selector"] not in selectors:
         raise PermissionError("Unexpected Service ownership or selector")
     return obj
 
@@ -80,7 +81,7 @@ def manifests(lane, route, image):
     ports = [{"port": 8080, "targetPort": 8080}]
     volumes = [{"name": "runtime-config", "configMap": {"name": CONTROL,
                 "items": [{"key": "profile.json", "path": "profile.json"}]}}]
-    mounts = [{"name": "runtime-config", "mountPath": "/fault", "readOnly": True}]
+    mounts = [{"name": "runtime-config", "mountPath": "/runtime", "readOnly": True}]
     resources = []
     container = {"name": route.proxy, "image": image or IMAGE}
     digest = image
@@ -110,7 +111,7 @@ def manifests(lane, route, image):
                             "volumeMounts": mounts,
                         "resources": {"requests": {"cpu": "25m", "memory": "32Mi"},
                                       "limits": {"cpu": "200m", "memory": "96Mi"}},
-                    }] + ([] if route.script else [profile_reader("runtime-config", "/fault")]),
+                    }] + ([] if route.script else [profile_reader("runtime-config", "/runtime")]),
                         "volumes": volumes,
                 },
             },
@@ -118,8 +119,8 @@ def manifests(lane, route, image):
     ]
 
 
-def switch(client, lane, route, target):
-    obj = service(client, lane, route)
+def switch(client, lane, route, target, *, from_legacy=False):
+    obj = service(client, lane, route, from_legacy=from_legacy)
     current = obj["spec"]["selector"]
     if current != target:
         patch = [
@@ -134,7 +135,7 @@ def switch(client, lane, route, target):
 def install(client, lane, route, image=None):
     if client.read(lane)[1] is not None:
         raise RuntimeError("Clear the fault profile before installing a proxy")
-    if route.script and image or not route.script and (not image or not matches(image, route.key)):
+    if route.script and image or not route.script and (not image or not matches(image, "payment-hop")):
         raise ValueError("The Payment hop requires its own immutable registry digest")
     resources = manifests(lane, route, image)
     for item in resources:
@@ -144,30 +145,3 @@ def install(client, lane, route, image=None):
             raise PermissionError("Unexpected existing resource")
     print(command(client, lane, ["apply", "-f", "-", "-o", "name"],
         {"apiVersion": "v1", "kind": "List", "items": resources}))
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--kubeconfig", type=Path, required=True)
-    parser.add_argument("--context", required=True)
-    parser.add_argument("lane", type=Lane)
-    parser.add_argument("route", choices=sorted(ROUTES))
-    parser.add_argument("operation", choices=["install", "connect", "disconnect"])
-    parser.add_argument("--image", help="Built digest required to install the Payment hop")
-    args = parser.parse_args()
-    client = KubeConfigMaps(args.kubeconfig, args.context, writable=True)
-    route = ROUTES[args.route]
-    service(client, args.lane, route)
-    if args.operation == "install":
-        install(client, args.lane, route, args.image)
-    elif args.operation == "connect":
-        wait_ready(client, args.lane, route.proxy)
-        if client.read(args.lane)[1] is not None:
-            raise RuntimeError("Clear the fault profile before connecting the proxy")
-        switch(client, args.lane, route, route.proxy_selector)
-    else:
-        switch(client, args.lane, route, route.original_selector)
-
-
-if __name__ == "__main__":
-    main()

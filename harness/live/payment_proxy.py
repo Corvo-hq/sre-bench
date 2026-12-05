@@ -8,7 +8,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-PROFILE = Path("/fault/profile.json")
+PROFILE = Path("/runtime/profile.json")
 ORIGIN = "http://sre-bench-payment-origin:8080"
 TENANTS = {"6546560a": "tenant-a", "6546560b": "tenant-b"}
 TRACE = re.compile(r"(6546560a|6546560b)[a-f0-9]{24}")

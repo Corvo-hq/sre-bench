@@ -3,9 +3,9 @@ WORKDIR /src
 COPY src/checkout/go.mod src/checkout/go.sum ./
 COPY src/checkout/genproto/ ./genproto/
 COPY payment_hop.go .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /payment-hop ./payment_hop.go
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /runtime-svc ./payment_hop.go
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
-COPY --from=builder /payment-hop /payment-hop
+COPY --from=builder /runtime-svc /runtime-svc
 USER 65534
-ENTRYPOINT ["/payment-hop"]
+ENTRYPOINT ["/runtime-svc"]

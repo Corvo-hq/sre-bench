@@ -34,8 +34,8 @@ Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/ale
 - K656 映像以專用送件與建置身分發佈到 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656`。以無故障 profile 的同一 digest 通過正常流量基線後才注入。
 - R06 使用由 lane 身分約束、依 Pod 區分的唯讀 `container_cpu_cfs_throttled_periods_total`。也可用 `--catalog-cpu-observer`，以已驗證正常流量的 Catalog 映像每兩秒讀取同一容器 cgroup v2 的原生 `cpu.stat`。此映像不讀故障設定，獨立發布器從 Catalog 日誌讀取來源時間與 `nr_throttled`。只有同一個受限程序的兩次取樣落在同一觀測窗且計數增加，才將限流訊號記在該窗。兩個計數來源各自判定正增量，不跨來源相減。
 - Lifecycle 和 publisher 各用獨立 ServiceAccount，以固定名稱的 ConfigMap 權限存取 Kubernetes API。部署命令需要 control-plane Service IP 與私有 endpoint，為兩個 Pod 的 TCP 443 例外，並走既有 lane 內 DNS。Lifecycle 用 `sre-bench-lifecycle` 的專用 projected token（audience `sre-bench-observer`）與 `sre-bench-gateway-ca` 驗證 `https://sre-bench-cpu.sre-bench-observability.svc:8443/v1/workloads/<workload>`。Infra 依 token 身分固定 namespace。回應提供指定 Deployment 的世代、就緒與更新副本數及映像。資料庫連線用 reset 的 SQL 查詢及獨立觀測的唯讀查詢驗證。
-- 無 agent 驗證用獨立 bridge，依合成 Checkout 的 UUID 比對入帳、配送及商品筆數，也擷取工作負載事件。Infra 已提供 lane 唯讀 SQL 身分及 DSN 掛載。`harness.live.deploy`、`harness.live.evidence` 與 `harness.live.pilot` 使用 `--observer` 時，publisher 只從 `sre-bench-observer-evidence` 讀取證據。付款收據透過 lane 付款 fixture 的 SQLite 唯讀模式，以當窗 trace ID 查詢。
-- 無 agent pilot 為每次執行建立短保留 Kafka topic，驗證初始 partition offset，並將 Checkout 和 Accounting 一起換到新 topic。Kafka 管理命令每次最多等 60 秒。管理程序共享 broker 容器的記憶體上限，因此使用 96 MiB JVM heap 上限並移除該程序繼承的 `KAFKA_OPTS`。Broker 保留既有 heap 和 OpenTelemetry 設定。建題用 `--if-not-exists`，逾時只可用同一個世代和設定重試一次，完成後仍驗證所有預期 partition 的 offset 為零。它檢查空的 Valkey 世代 keyspace、無既有合成交易、付款 fixture 就緒及清空的 0700 workspace。還原時保護原 workload env 值。Pilot 從基線起持續讀取 Checkout 探針紀錄並暫存，重新連線時用 trace ID 去除重複讀取。恢復驗收比對注入至還原生效的各窗 Checkout 成功數與訂單 ID，再逐筆核對入帳。共用種子資料保留在原 lane 資料庫，正式案例需要另行驗證其 schema 與 seed 基準。
+- 無 agent 驗證用獨立 bridge，依合成 Checkout 的 UUID 比對入帳、配送及商品筆數，也擷取工作負載事件。Infra 已提供 lane 唯讀 SQL 身分及 DSN 掛載。`harness.live.maintenance` 安裝 publisher，後者只從 `sre-bench-observer-evidence` 讀取證據。付款收據透過 lane 付款 fixture 的 SQLite 唯讀模式，以當窗 trace ID 查詢。
+- 無 agent pilot 為每次執行建立短保留 Kafka topic，驗證初始 partition offset，並將 Checkout 和 Accounting 一起換到新 topic。Kafka 管理命令每次最多等 60 秒。管理程序共享 broker 容器的記憶體上限，因此使用 96 MiB JVM heap 上限並移除該程序繼承的 `KAFKA_OPTS`。Broker 保留既有 heap 和 OpenTelemetry 設定。建題用 `--if-not-exists`，逾時只可用同一個世代和設定重試一次，完成後仍驗證所有預期 partition 的 offset 為零。它檢查當次世代的 Valkey key pattern、同世代合成交易識別碼、付款 fixture 就緒及清空的 0700 workspace。還原時保護原 workload env 值。Pilot 從基線起持續讀取 Checkout 探針紀錄並暫存，重新連線時用 trace ID 去除重複讀取。恢復驗收比對注入至還原生效的各窗 Checkout 成功數與訂單 ID，再逐筆核對入帳。共用種子資料保留在原 lane 資料庫，正式案例需要另行驗證其 schema 與 seed 基準。
 - 兩條 lane 的 PostgreSQL 舊記憶體上限為 100 MiB，均曾因記憶體不足重啟。唯讀觀測身分查得兩條 lane 的 `shared_buffers` 均為 128 MiB、`maintenance_work_mem` 為 64 MiB、`max_connections` 為 100。12 月 5 日 K30 第三輪在 lane-02 的兩筆 HTTP 200 缺單發生在 06:02:33 UTC，當時資料庫正在重新啟動，至 06:02:37 才重新接受連線。該輪同一 Pod 於 06:05:02 再次 OOMKilled。Pilot 保留資料庫重啟附近的遺失訂單為驗收失敗。
 - 同日 06:45:20 UTC，lane-02 的 PostgreSQL 在 K30 第二輪的無故障基線第五次 OOMKilled。06:45:15 起算的觀測窗中，90 筆 Checkout 有 63 筆回傳有效訂單，Checkout 與 Payment 均超標，正式基線重新計時。K31 第一輪補跑的空世代查詢在 07:02:28 以 137 結束，同一 Pod 第六次 OOMKilled。該輪未進入暖機或注入。
 - 回合中部署基礎工作負載會覆蓋 pilot 暫時設定。12 月 5 日 07:24 UTC，lane-01 在 N12 第三輪基線期間套用 Deployment，將 Shipping 換回基礎映像、Kafka topic 換回 `orders`。同時段的權限調整也中斷 lane-02 的 K31 reset。兩輪均未注入。基礎 Service 的 selector 與 pilot 代理 selector 被合併，導致兩條 lane 共有四個 Service 沒有 endpoint。Pilot 現在於健康窗監控映像和 Kafka 世代，並在注入前再核對一次。基礎設施更新應排在 lane 沒有租約或有效 profile 時，並整體替換 Service selector。
@@ -61,6 +61,13 @@ Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/ale
 | `cart` | T22 |
 | `product-catalog` | I34 |
 
-K31 同時需要 Checkout 與 Shipping 的 digest。N11 的 `payment-hop` 先以 `harness.live.proxy` 安裝並接到付款路徑。其餘變體以 `harness.live.variant_rollout` 部署，pilot 在基線後重新確認 digest，再注入故障。
+K31 同時需要 Checkout 與 Shipping 的 digest。N11 的中性付款代理由持鎖的維護指令安裝並接到付款路徑。Pilot 依本輪案例準備其餘變體，基線期間和注入前核對所有 digest。
 
 正式還原窗從工作負載收到空設定後開始。變體和 N11 代理的單一 replica 以唯讀 sidecar 檢查同一個 ConfigMap 掛載檔，Python 代理直接讀取其掛載檔。還原及清理時，sidecar 不寫入故障設定，變體回復原映像時一併移除。
+
+## 共用排程與 S07 觀測邊界
+
+- Infra 在兩個 lane namespace 各建立 `coordination.k8s.io/v1 Lease/sre-bench-run-lock`，並提供兩個 UID。正式排程維運身分以 `kubectl auth whoami` 核對，目前為 `User yuankai@corvoai.io`。控制台寫入身分為 `system:serviceaccount:sre-bench-public:sre-bench-demo-worker`。兩端對具名 Lease 需要 `get/update`。維運者負責建立與回收 Lease，且持有恢復核准。原持有者失聯後，其他排程停在該 lane。交接見 [Demo 切換](demo.md#切換到共用-lane-lease)。
+- Infra 預建 `sre-bench-public/sre-bench-demo-budget`。正式端有具名 `get/update`，worker 只有 `get`。預算拒絕、逾期或查詢失敗禁止新注入。
+- 每條 lane 的獨立 observer 是 `sre-bench-observer-evidence` 的唯一資料發布端。Observer 讀獨立 SLO 探針、工作負載訊號及合成訂單稽核，禁止 formal agent 直接取用。換版順序為停舊 writer、修改服務路由與 publisher、重啟同 lane 的唯讀 observer、核對新的連續觀測窗與雙管線，再驗 600 秒。保留原 journal 並記錄切換時間與兩個 Git SHA。
+- S07 前以實際 agent 身分驗證 Kubernetes Pod、事件、日誌、Deployment、ConfigMap、Secret 與 exec 都拒絕查閱 harness 控制或注入證據。需要修復時走限定資源與操作的 broker。共同軌證據僅由 schema 投影發布。原生產品軌須實測資料來源只開當輪 lane、時間窗及允許欄位。P01–P04 私有唯讀查詢是產品整合入口，含原始觀測欄位的查詢能力禁止交給 S07 正式 agent。

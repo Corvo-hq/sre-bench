@@ -1,10 +1,8 @@
 """Stage a built K656 image digest for healthy-traffic smoke, or restore the base image."""
-import argparse
 import json
-from pathlib import Path
 import re
 
-from injector.control import CONTROL, KubeConfigMaps, Lane
+from injector.control import CONTROL
 
 from .deploy import IMAGE, command, wait_ready
 from .variant import REPOSITORY, VARIANTS
@@ -112,18 +110,3 @@ def rollout(client, lane, workload, image=None):
     command(client, lane, ["patch", "deployment", workload, "--type=json", "--patch", json.dumps(patch),
                            "-o", "name"])
     wait_ready(client, lane, workload)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--kubeconfig", type=Path, required=True)
-    parser.add_argument("--context", required=True)
-    parser.add_argument("lane", type=Lane)
-    parser.add_argument("workload", choices=sorted(BASE_IMAGES))
-    parser.add_argument("--image", help="Built registry digest. Omit to restore the base image")
-    args = parser.parse_args()
-    rollout(KubeConfigMaps(args.kubeconfig, args.context, writable=True), args.lane, args.workload, args.image)
-
-
-if __name__ == "__main__":
-    main()
