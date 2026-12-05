@@ -88,7 +88,7 @@ H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Uni
 ## 驗收
 
 - 用無 cookie 的 HTTPS GET 測每個 hostname 的 `/`，以及 cases 的 JSON 和報告、Prometheus 查詢及 SigNoz API。逐一確認是 302，且 `Location` 起於核准的 Access team 登入網域。若任一 origin 可匿名開啟，立即撤回 DNS。
-- 由 `@corvoai.io` 登入，在兩個商店分別確認目錄與購物車，並在 harness 核准時段用合成資料驗證結帳。用受邀 Viewer 查看近期 lane traces 並查詢一個 trace ID；確認任意 ClickHouse SQL、SigNoz 註冊、邀請、API key 和資料保留設定在公開入口無法存取。Google 模式要實測 Workspace MFA。Prometheus 查詢 `up`，cases 開啟兩份公開來源。再用非公司帳號確認拒絕，並在已登入的瀏覽器確認兩個商店的管理路徑、Prometheus 寫入和 reload、cases 的 `/holdout`、`/sre-bench-holdout`、`/catalog/` 與 `/.git/config` 都無法存取。
+- 由 `@corvoai.io` 登入，在兩個商店分別確認目錄與購物車，並在 harness 核准時段用合成資料驗證結帳。用受邀 Viewer 查看近期 lane traces 並查詢一個 trace ID。確認公開入口拒絕任意 ClickHouse SQL、SigNoz 註冊、邀請、API key 和資料保留設定。Google 模式要實測 Workspace MFA。Prometheus 執行首頁預填查詢，確認兩條 lane 各有時序資料。Cases 開啟兩份公開來源。再用非公司帳號確認拒絕，並在已登入的瀏覽器確認兩個商店的管理路徑、Prometheus 寫入和 reload、cases 的 `/holdout`、`/sre-bench-holdout`、`/catalog/` 與 `/.git/config` 都無法存取。
 - 記錄狀態碼和結果即可。請勿記錄登入 redirect 的完整查詢字串、cookie 或任何 token。
 
 ## Holdout 時段

@@ -6,7 +6,7 @@
 <h1>Prometheus 唯讀查詢</h1>
 <form action="/api/v1/query" method="get">
   <label for="query">PromQL</label>
-  <input id="query" name="query" size="40" value="up" required>
+  <input id="query" name="query" size="60" value="count({srebench_lane=~&quot;lane-0[12]&quot;}) by (srebench_lane)" required>
   <button>查詢</button>
 </form>
 <p><a href="/api/v1/labels">列出標籤</a></p>

@@ -84,6 +84,7 @@ resource "kubernetes_deployment_v1" "connector" {
           security_context {
             allow_privilege_escalation = false
             read_only_root_filesystem  = true
+            run_as_non_root            = true
             capabilities {
               drop = ["ALL"]
             }
@@ -170,6 +171,7 @@ resource "kubernetes_deployment_v1" "proxy" {
           security_context {
             allow_privilege_escalation = false
             read_only_root_filesystem  = true
+            run_as_non_root            = true
             capabilities {
               drop = ["ALL"]
             }
@@ -230,9 +232,10 @@ resource "kubernetes_service_v1" "proxy" {
   count = var.deploy_connector ? 1 : 0
 
   metadata {
-    name      = "public-proxy"
-    namespace = kubernetes_namespace_v1.public.metadata[0].name
-    labels    = local.proxy
+    name        = "public-proxy"
+    namespace   = kubernetes_namespace_v1.public.metadata[0].name
+    labels      = local.proxy
+    annotations = { "cloud.google.com/neg" = jsonencode({ ingress = false }) }
   }
 
   spec {
