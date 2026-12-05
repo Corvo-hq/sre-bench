@@ -8,7 +8,7 @@ from injector.control import KubeConfigMaps, Lane
 from .deploy import MANAGER, command, labels, wait_ready
 
 IMAGE = "ghcr.io/valkey-io/valkey:9.0.4-alpine3.23@sha256:107b203169a20ef7c87548c157f4e4a833dbbbd20fefd3a26740b7f98ac80216"
-NAMES = {tenant: f"sre-bench-cart-version-{tenant}" for tenant in ("a", "b")}
+NAMES = {tenant: f"sre-bench-cart-{tenant}" for tenant in ("a", "b")}
 
 
 def objects(lane, name):

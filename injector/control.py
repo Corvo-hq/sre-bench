@@ -2,13 +2,16 @@
 from copy import deepcopy
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
 from typing import Protocol
 
+from .fence import run_write
+
 PROJECT = "corvo-qa"
-CONTROL = "sre-bench-fault-control"
+CONTROL = "sre-bench-runtime-state"
 OBSERVATIONS = "sre-bench-observations"
 LANE_LABEL = "sre-bench-lane"
 MANAGED_LABEL = "sre-bench"
@@ -42,6 +45,19 @@ class ImageAttestation:
             raise ValueError("A built digest with a successful healthy-traffic smoke is required")
 
 
+def attest_baseline(images, event):
+    """Bind every immutable digest to the same completed healthy run baseline."""
+    start, end = event.get("start"), event.get("confirmed_at")
+    if (not images or event.get("variant_images") != images
+            or not all(type(stamp) in (int, float) and math.isfinite(stamp) for stamp in (start, end))
+            or end - start < 600):
+        raise ValueError("The exact staged images need a verified 600-second baseline")
+    attestations = {workload: ImageAttestation(digest, True, True) for workload, digest in images.items()}
+    for attestation in attestations.values():
+        attestation.validate()
+    return attestations
+
+
 class ControlStore(Protocol):
     def read(self, lane: Lane) -> tuple[str, dict | None]: ...
     def replace(self, lane: Lane, revision: str, profile: dict | None) -> None: ...
@@ -59,7 +75,7 @@ class Injector:
         self.drivers = dict(drivers or {})
 
     def inject(self, lane: Lane, run_id: str, fault_id: str, condition: str, intensity: int,
-               attestation: ImageAttestation | None = None, *, traffic="steady", phase="early") -> None:
+               attestation: ImageAttestation | dict[str, ImageAttestation] | None = None, *, traffic="steady", phase="early") -> None:
         entry = self.catalog[fault_id]
         variants = entry["variants"]
         if (condition not in variants["conditions"] or type(intensity) is not int
@@ -79,6 +95,13 @@ class Injector:
         if spec["requires_image_smoke"]:
             if attestation is None:
                 raise ValueError("Missing image attestation")
+        if isinstance(attestation, dict):
+            if not attestation:
+                raise ValueError("Missing workload image attestations")
+            for proof in attestation.values():
+                proof.validate()
+            profile["images"] = {workload: proof.image for workload, proof in attestation.items()}
+        elif attestation is not None:
             attestation.validate()
             profile["image"] = attestation.image
 
@@ -135,11 +158,11 @@ class KubeConfigMaps:
         self.writable = writable
 
     def _call(self, lane: Lane, args: list[str], payload: dict | None = None) -> dict:
-        result = subprocess.run(
-            [*self.command, "--namespace", lane.namespace, *args],
-            input=json.dumps(payload) if payload is not None else None,
-            capture_output=True, text=True, timeout=20,
-        )
+        argv = [*self.command, "--namespace", lane.namespace, *args]
+        if args[0] == "get":
+            result = subprocess.run(argv, capture_output=True, text=True, timeout=20)
+        else:
+            result = run_write(lane, argv, input=json.dumps(payload) if payload is not None else None, timeout=20)
         if result.returncode:
             raise RuntimeError("Lane ConfigMap operation failed")
         return json.loads(result.stdout)

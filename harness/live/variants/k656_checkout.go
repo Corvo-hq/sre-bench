@@ -72,7 +72,7 @@ func k656SynchronousOrder(ctx context.Context, broker, topic string, message *sa
 	}
 	if lane.producer == nil {
 		cfg := sarama.NewConfig()
-		run := strings.TrimPrefix(topic, "k656-pilot-k30-")
+		run := strings.TrimPrefix(topic, "k656-pilot-b-")
 		cfg.ClientID = fmt.Sprintf("k656-%s-%c", run, 'a'+partition)
 		cfg.Version = sarama.V3_6_0_0
 		cfg.Producer.Return.Successes = true

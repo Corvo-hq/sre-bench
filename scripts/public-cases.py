@@ -150,7 +150,7 @@ def card(mechanism, runs, categories):
     label = escape(categories[mechanism["category"]])
     if mechanism["pilot"]:
         state = "passed" if any(run["passed"] for run in runs) else "pending"
-        status = "已通過 pilot" if state == "passed" else "待通過 pilot"
+        status = f"完整通過 {sum(run['passed'] for run in runs)}/{len(runs)}" if runs else "尚無試跑"
         baseline, injected, passed = stage_counts(runs)
         result = f'''<dl class="card-counts"><div><dt>基線通過</dt><dd>{baseline}</dd></div>
           <div><dt>已注入</dt><dd>{injected}</dd></div><div><dt>完整通過</dt><dd>{passed}</dd></div></dl>
@@ -174,16 +174,20 @@ def run_details(by_mechanism, mechanisms):
         for number, run in enumerate(by_mechanism[code], 1):
             times = run["times"]
             cells = "".join(f"<td>{local_date(times[stage]) if stage in times else '—'}</td>" for stage in STAGES)
-            state = "完整通過" if run["passed"] else "未完整通過"
+            state = {"passed": "完整通過", "harness": "harness 中斷", "verification": "機制或判定未通過",
+                     "unfinished": "尚未結束"}.get(run.get("outcome"), "完整通過" if run["passed"] else "未完整通過")
+            workflow = escape(run.get("workflow", "未標記"))
+            pair = run.get("cooccurring")
+            overlap = f"{pair['matched']}/{pair['windows']}" if pair else "—"
             label = escape(run.get("round_label", ""))
             round_name = f"第 {number} 筆 · {label}" if label else f"第 {number} 筆"
-            rows.append(f'<tr><th scope="row">{round_name}</th><td>{escape(run["lane"])}</td>{cells}<td>{state}</td></tr>')
-        contents = "".join(rows) or '<tr><td colspan="9">尚未有試跑紀錄</td></tr>'
+            rows.append(f'<tr><th scope="row">{round_name}</th><td>{escape(run["lane"])}</td>{cells}<td>{workflow}</td><td>{overlap}</td><td>{state}</td></tr>')
+        contents = "".join(rows) or '<tr><td colspan="11">尚未有試跑紀錄</td></tr>'
         sections.append(f'''<section class="run-section" id="{escape(code)}"><h2>{escape(code)} · {escape(mechanism['title_zh'])}</h2>
           <div class="table-scroll" tabindex="0" role="region" aria-label="{escape(code)} 試跑紀錄"><table>
           <thead><tr><th scope="col">輪次</th><th scope="col">Lane</th><th scope="col">基線通過</th><th scope="col">注入開始</th>
           <th scope="col">同窗超標</th><th scope="col">還原</th><th scope="col">恢復通過</th><th scope="col">清理</th>
-          <th scope="col">結果</th></tr></thead><tbody>{contents}</tbody></table></div></section>''')
+          <th scope="col">流程</th><th scope="col">同窗／注入窗</th><th scope="col">結果</th></tr></thead><tbody>{contents}</tbody></table></div></section>''')
     return "".join(sections)
 
 
@@ -214,13 +218,16 @@ def build(output, catalog, snapshot, holdout_path):
             raise ValueError("A pilot run does not match the mechanism catalog or lane contract")
         by_mechanism[run["mechanism"]].append(run)
     total = sum(item["pilot"] for item in mechanisms.values())
-    passed = sum(any(run["passed"] for run in group) for group in by_mechanism.values())
+    covered = sum(any(run["passed"] for run in group) for group in by_mechanism.values())
+    passed = sum(run["passed"] for run in runs)
     lanes = len({run["lane"] for run in runs})
-    pct = round(100 * passed / max(total, 1))
+    pct = f"{100 * passed / max(len(runs), 1):.1f}"
     category_counts = Counter(item["category"] for item in mechanisms.values())
     distribution = [(categories[key], count, str(count)) for key, count in category_counts.items()]
+    baseline, injected, _ = stage_counts(runs)
+    qualified = sum("qualified" in run["times"] for run in runs)
     stage_rows = [(label, count, f"{count}/{len(runs)}") for label, count in
-                  zip(("基線通過", "實際注入", "完整通過"), stage_counts(runs))]
+                  (("基線通過", baseline), ("實際注入", injected), ("資格通過", qualified), ("完整通過", passed))]
     if cost := snapshot["cost"]:
         accrued, reserved = cost["accrued_cents"], cost["reserved_cents"]
         cost_rows = [("已發生", accrued, f"US${accrued / 100:,.2f}"), ("後續預留", reserved, f"US${reserved / 100:,.2f}")]
@@ -237,11 +244,25 @@ def build(output, catalog, snapshot, holdout_path):
         formal_summary = (f'<p class="formal-summary">正式題庫有 {candidate_count} 題候選，'
                           f'另有 {len(cases) - candidate_count} 題健康對照。</p>')
     coverage = local_date(runs[-1]["last"]) if runs else "尚無試跑紀錄"
-    values = dict(total=total, passed=passed, pct=pct, lanes=lanes, count=len(mechanisms), attempts=len(runs),
+    cohorts = ("legacy", "unknown", "observed-v2", "observed-v3")
+    cohort_parts = []
+    for cohort in cohorts:
+        cohort_runs = [run for run in runs if run.get("workflow") == cohort]
+        if cohort_runs:
+            successes = sum(run["passed"] for run in cohort_runs)
+            cohort_parts.append(f"{cohort} {successes}/{len(cohort_runs)}")
+    cohort_summary = "，".join(cohort_parts)
+    review_summary = ""
+    if review := snapshot.get("reviewed"):
+        rate = 100 * review["passed"] / review["attempted"]
+        review_summary = (f"Opus 受審版 8d03138 完整通過 {review['passed']}/{review['attempted']} 次（{rate:.1f}%），"
+                          f"實際注入 {review['injected']} 次，資格通過 {review['qualified']} 次。")
+    values = dict(total=total, covered=covered, passed=passed, pct=pct, lanes=lanes, count=len(mechanisms), attempts=len(runs),
                   products=len(PRODUCTS), names=" · ".join(PRODUCTS), as_of=coverage,
                   date_iso=escape(runs[-1]["last"]) if runs else "",
                   distribution=bars(distribution, max(category_counts.values(), default=1)),
                   stage_bars=bars(stage_rows, max(len(runs), 1)), cost_chart=cost_chart,
+                  cohort_summary=escape(cohort_summary), review_summary=escape(review_summary),
                   timeline=timeline(by_mechanism), category_options=options,
                   cards="".join(card(m, by_mechanism[m["id"]], categories) for m in mechanisms.values()),
                   formal_link=link, formal_count=len(cases), formal_summary=formal_summary,
@@ -264,6 +285,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--catalog", type=Path, default=SITE / "data" / "mechanisms.json")
+    parser.add_argument("--pilot-snapshot", type=Path, help="Normalized output of harness.live.report --site-snapshot")
     parser.add_argument("--pilot-json", type=Path)
     parser.add_argument("--pilot-markdown", type=Path)
     parser.add_argument("--holdout", type=Path, help="Optional local suite.json for the Access-protected site")
@@ -271,7 +293,11 @@ def main():
     args = parser.parse_args()
     try:
         catalog = read_json(args.catalog)
-        if args.pilot_json or args.pilot_markdown:
+        if args.pilot_snapshot:
+            if args.pilot_json or args.pilot_markdown:
+                parser.error("--pilot-snapshot cannot be combined with the legacy inputs")
+            snapshot = read_json(args.pilot_snapshot)
+        elif args.pilot_json or args.pilot_markdown:
             events = read_json(args.pilot_json) if args.pilot_json else []
             markdown = args.pilot_markdown.read_text(encoding="utf-8") if args.pilot_markdown else ""
             snapshot = pilot_snapshot(events, markdown)

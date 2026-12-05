@@ -22,7 +22,7 @@ WORKER = Path(__file__).resolve().parents[2] / "scripts" / "demo-worker.py"
 SPEC = importlib.util.spec_from_file_location("demo_worker", WORKER)
 demo = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(demo)
-IMAGE = "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/catalog-cpu-observer@sha256:" + "a" * 64
+IMAGE = "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/runtime/c7@sha256:" + "a" * 64
 ACTOR = "demo@corvoai.io"
 
 

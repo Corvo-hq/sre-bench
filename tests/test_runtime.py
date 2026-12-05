@@ -202,6 +202,7 @@ class LaneLifecycleTests(unittest.TestCase):
 
     def test_postgres_rule_check_rejects_false_and_unavailable_observations(self):
         lifecycle = Mock()
+        lifecycle.active_generation.return_value = None
         lifecycle.reset.return_value = {"database"}
         lane = Lane("lane-01")
         service = LaneServices(lifecycle, None)

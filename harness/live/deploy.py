@@ -102,9 +102,13 @@ def manifest(lane, api_networks, *, observer=False):
 
 
 def command(client, lane, args, obj=None, *, timeout=30):
-    result = subprocess.run([*client.command, "--namespace", lane.namespace, *args],
-                            input=json.dumps(obj) if obj is not None else None,
-                            capture_output=True, text=True, timeout=timeout)
+    from injector.fence import run_write
+
+    argv = [*client.command, "--namespace", lane.namespace, *args]
+    if args[0] in {"get", "logs"} or args[:2] == ["rollout", "status"]:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    else:
+        result = run_write(lane, argv, input=json.dumps(obj) if obj is not None else None, timeout=timeout)
     if result.returncode:
         raise RuntimeError("K656 deployment command failed for " + " ".join(args[:3]) + ": " + result.stderr.strip())
     return result.stdout

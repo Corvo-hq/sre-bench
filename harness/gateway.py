@@ -139,9 +139,20 @@ class Budget:
         with self.journal.transaction() as db:
             self._check_open(db)
 
-    def _check_open(self, db):
+    def demo_decision(self):
+        with self.journal.transaction() as db:
+            now = self.journal.clock()
+            sample = db.execute("SELECT recorded_at FROM cloud_budget WHERE id=1").fetchone()
+            try:
+                self._check_open(db, now=now)
+            except BudgetLimit:
+                return False, now, sample["recorded_at"] if sample else None
+            return True, now, sample["recorded_at"]
+
+    def _check_open(self, db, *, now=None):
         cloud = db.execute("SELECT recorded_at FROM cloud_budget WHERE id=1").fetchone()
-        if cloud is None or self.journal.clock() - cloud["recorded_at"] > self.cloud_max_age:
+        now = self.journal.clock() if now is None else now
+        if cloud is None or not 0 <= now - cloud["recorded_at"] < self.cloud_max_age:
             raise BudgetLimit("Cloud budget update is missing or stale")
         if db.execute("SELECT 1 FROM gateway_stop").fetchone() or self._exposure(db) >= self.cap:
             raise BudgetLimit("Combined pilot budget is exhausted or stopped")

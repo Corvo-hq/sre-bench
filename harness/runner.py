@@ -1,7 +1,6 @@
 """Run lifecycle and crash-safe lane ownership."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
-import fcntl
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -9,13 +8,16 @@ import re
 import time
 from typing import Callable, Protocol
 
-from injector.control import ImageAttestation, Injector, Lane
+from injector.control import ImageAttestation, Injector, Lane, MemoryControl, attest_baseline
+from injector.fence import active_fence
 from injector.verifier import Verifier
 
 from . import webhook
 from .adapters import Adapter, AgentRequest, Answer, Trigger
 from .evidence import EvidenceTools, Snapshot, encode
 from .storage import Journal
+from .lanes import LaneServices
+from .live.coordination import local_locks, release_after_cleanup, released_after_cleanup, writer
 
 RESET_CHECKS = frozenset({"manifest", "database", "pg_hba", "kafka", "valkey", "mocks", "dns_tls", "workspace"})
 PHASE_SECONDS = {
@@ -46,7 +48,7 @@ class Case:
     fault_id: str | None = None
     condition: str | None = None
     intensity: int | None = None
-    image: ImageAttestation | None = None
+    image: ImageAttestation | dict[str, str] | None = None
     traffic: str = "steady"
     phase: str = "early"
 
@@ -75,12 +77,13 @@ class AgentSessions(Protocol):
     def open(self, run: Run, event: Trigger, tools: EvidenceTools | None,
              deadline: float, check: Callable[[], None]) -> AgentRequest: ...
     def close(self, run_id: str) -> None: ...
+    def verify_visibility(self, run: Run) -> bool: ...
 
 
 class Runner:
     def __init__(self, journal: Journal, kill: KillSwitch, injector: Injector,
                  verifier: Verifier, ports: LanePorts, sessions: AgentSessions,
-                 clock=time.time, sleep=time.sleep):
+                 clock=time.time, sleep=time.sleep, *, lease_for_lane=None):
         self.journal = journal
         self.kill = kill
         self.injector = injector
@@ -89,16 +92,17 @@ class Runner:
         self.sessions = sessions
         self.clock = clock
         self.sleep = sleep
+        self.lease_for_lane = lease_for_lane
 
-    @contextmanager
-    def _lock(self, lane: Lane):
-        lock_path = self.journal.path.parent / f"{lane.name}.lock"
-        with lock_path.open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
-                raise RuntimeError("Lane is held by an active process") from error
-            yield
+    def _lock(self, lane: Lane, fence):
+        return local_locks(fence, self.journal.path.resolve().parent / f"{lane.name}.lock")
+
+    def _cluster_lock(self, run, *, live, recovery=False):
+        if not live or (self.lease_for_lane is None and isinstance(self.injector.store, MemoryControl)):
+            return nullcontext()
+        if self.lease_for_lane is None:
+            raise ValueError("Live runner requires a pinned Kubernetes Lease per lane")
+        return writer(self.lease_for_lane(run.lane), self.journal, run.id, "formal", recovery=recovery)
 
     @staticmethod
     def _identity(run):
@@ -132,6 +136,8 @@ class Runner:
 
     def check(self, run: Run, deadline: float):
         self.kill.check()
+        if fence := active_fence.get():
+            fence.check(run.lane)
         with self.journal.transaction() as db:
             row = db.execute("SELECT run_id,expires FROM leases WHERE lane=?", (run.lane.name,)).fetchone()
         if not row or row["run_id"] != run.id or self.clock() >= min(deadline, row["expires"]):
@@ -163,20 +169,37 @@ class Runner:
         return None
 
     def _cleanup(self, run: Run, mechanism: dict | None):
+        if fence := active_fence.get():
+            fence.begin_restore()
         with self._phase(run, "cleanup") as deadline:
             # Revoke access before restoring the fixture. Either operation can be retried.
             try:
                 self.sessions.close(run.id)
             finally:
                 self.injector.restore(run.lane, run.id)
+
+            def confirm_health():
+                if isinstance(self.ports, LaneServices):
+                    self.ports.ensure_cleanup_generation(run.lane, run.id, deadline)
                 start = self.clock()
+                healthy = self._until(
+                    lambda: self._verifier(run).healthy_since(run.lane, start, self.clock(), 300, mechanism), deadline,
+                    (lambda: fence.check(run.lane)) if fence else None,
+                )
+                if healthy is None:
+                    raise RuntimeError("Could not confirm healthy cleanup; lane remains quarantined")
+                self.journal.append(run.id, "cleanup_verified", stamp=healthy)
+
+            if isinstance(self.ports, LaneServices):
+                self.ports.cleanup_plan(run.lane, run.id, self.journal.events(run.id), confirm_health)
+            else:
+                confirm_health()
                 self.ports.cleanup(run.lane, f"{run.id}:cleanup", deadline)
-            healthy = self._until(
-                lambda: self.verifier.healthy_since(run.lane, start, self.clock(), 300, mechanism), deadline,
-            )
-            if healthy is None:
-                raise RuntimeError("Could not confirm healthy cleanup; lane remains quarantined")
-            self.journal.append(run.id, "cleanup_verified", stamp=healthy)
+
+    def _verifier(self, run):
+        if isinstance(self.ports, LaneServices):
+            return Verifier(self.verifier.observer, generation=run.id)
+        return self.verifier
 
     def _release(self, run: Run, state: str):
         with self.journal.transaction() as db:
@@ -184,13 +207,22 @@ class Runner:
             db.execute("DELETE FROM leases WHERE lane=? AND run_id=?", (run.lane.name, run.id))
             self.journal.record(db, run.id, "lease_released", state=state)
 
-    def recover(self, run: Run):
+    def recover(self, run: Run, *, previous_writer_stopped=False):
         """Replay only compensating operations after a dead worker or failed cleanup."""
-        with self._lock(run.lane):
+        with self.journal.transaction() as db:
+            bound = self._binding(db, run.id)
+        if bound.get("live") and self.lease_for_lane is not None and previous_writer_stopped is not True:
+            raise RuntimeError("Confirm prior writer and children stopped before takeover")
+        if bound.get("identity") != self._identity(run):
+            raise RuntimeError("This run does not own the quarantined lane")
+        if bound.get("live") and self.lease_for_lane and released_after_cleanup(
+            self.lease_for_lane(run.lane), self.journal, run.id
+        ):
+            return
+        with self._cluster_lock(run, live=bound.get("live", False), recovery=True) as fence, self._lock(run.lane, fence):
             with self.journal.transaction() as db:
                 row = db.execute("SELECT run_id FROM leases WHERE lane=?", (run.lane.name,)).fetchone()
-                bound = self._binding(db, run.id)
-                if not row or row["run_id"] != run.id or bound.get("identity") != self._identity(run):
+                if (row and row["run_id"] != run.id) or (row is None and not fence):
                     raise RuntimeError("This run does not own the quarantined lane")
             if bound["live"]:
                 self._cleanup(run, self.injector.catalog.get(run.case.fault_id))
@@ -198,6 +230,8 @@ class Runner:
                 with self._phase(run, "cleanup"):
                     self.sessions.close(run.id)
             self._release(run, "aborted")
+            if fence:
+                release_after_cleanup(fence, self.journal, run.id, lane=run.lane.name)
 
     def execute(self, run: Run, adapter: Adapter | None = None,
                 replay: tuple[Snapshot, Trigger] | None = None) -> Answer | None:
@@ -205,13 +239,23 @@ class Runner:
             raise ValueError("Agent tracks require an adapter; the oracle has no agent")
         if replay is not None and (run.track != "common" or replay[0].lane != run.lane or replay[1].lane != run.lane.name):
             raise ValueError("Replay requires the common track and matching snapshot scope")
+        if replay is not None:
+            raw = [json.loads(row.content) for row in replay[0].records]
+            if Snapshot.build(run.lane, replay[0].start, replay[0].end, raw) != replay[0]:
+                raise ValueError("Replay snapshot is outside the evidence allowlist")
+        if adapter is not None and not isinstance(self.injector.store, MemoryControl):
+            verify = getattr(self.sessions, "verify_visibility", None)
+            if verify is None or verify(run) is not True:
+                raise PermissionError("Agent visibility boundary has not been verified")
         mechanism = self.injector.catalog[run.case.fault_id] if run.case.fault_id else None
         execution = sha256(encode([adapter.id if adapter else None, adapter.version if adapter else None,
                                    (replay[0].id, asdict(replay[1])) if replay else None])).hexdigest()
-        with self._lock(run.lane):
+        with self._cluster_lock(run, live=replay is None) as fence, self._lock(run.lane, fence):
             if not self._acquire(run, execution, live=replay is None):
                 stored = next((event for event in reversed(self.journal.events(run.id))
                                if event["kind"] == "answer"), None)
+                if fence:
+                    fence.release()
                 return Answer.parse(stored["payload"]["answer"]) if stored else None
             state = "failed"
             try:
@@ -225,13 +269,29 @@ class Runner:
                     with self._phase(run, "cleanup"):
                         self.sessions.close(run.id)
                 self._release(run, state)
+                if fence:
+                    release_after_cleanup(fence, self.journal, run.id, lane=run.lane.name)
 
     def _execute(self, run, adapter, replay, mechanism):
         snapshot, replay_event = replay if replay else (None, None)
         live = replay is None
+        verifier = self._verifier(run)
+        attestation = run.case.image
+        live_images = isinstance(self.ports, LaneServices)
         if live:
             with self._phase(run, "reset") as deadline:
+                if self.injector.store.read(run.lane)[1] is not None:
+                    raise RuntimeError("Lane fault profile requires recovery")
+                fresh_checks = set()
+                if live_images:
+                    declared = attestation or {}
+                    if not isinstance(declared, dict):
+                        raise ValueError("Live images must be declared by workload and immutable digest")
+                    self._stage_images(run, declared, mechanism)
+                    fresh_checks = self.ports.prepare(run.lane, run.id, self.journal,
+                                                     quota_fixture=run.case.fault_id == "K30")
                 checks = self.ports.reset(run.lane, run.case.seed, run.case.traffic, run.case.phase, f"{run.id}:reset", deadline)
+                checks |= fresh_checks
                 if not RESET_CHECKS <= checks:
                     raise RuntimeError("Lane reset checks are incomplete")
                 self.journal.append(run.id, "reset_checks", checks=sorted(checks))
@@ -239,27 +299,38 @@ class Runner:
         if live:
             with self._phase(run, "baseline") as deadline:
                 baseline = self._until(
-                    lambda: self.verifier.healthy_since(run.lane, baseline_start, self.clock(), 600),
+                    lambda: verifier.healthy_since(run.lane, baseline_start, self.clock(), 600),
                     deadline, lambda: self.check(run, deadline),
                 )
                 if baseline is None:
                     raise RuntimeError("Lane baseline is unhealthy")
+                if live_images and declared:
+                    observed = self.ports.image_digests(run.lane, declared)
+                    if observed != declared:
+                        raise RuntimeError("A workload image changed during baseline")
+                    self.journal.append(run.id, "baseline", start=baseline_start, confirmed_at=baseline,
+                                        variant_images=observed)
+                    recorded = next(event["payload"] for event in self.journal.events(run.id)
+                                    if event["kind"] == "baseline")
+                    attestation = attest_baseline(declared, recorded)
         injected_at = self.clock()
         if live:
             with self._phase(run, "inject"):
                 if mechanism:
+                    if live_images and self.ports.image_digests(run.lane, declared) != declared:
+                        raise RuntimeError("A workload image changed before injection")
                     self.injector.inject(run.lane, run.id, run.case.fault_id, run.case.condition,
-                                         run.case.intensity, run.case.image, traffic=run.case.traffic, phase=run.case.phase)
+                                         run.case.intensity, attestation, traffic=run.case.traffic, phase=run.case.phase)
             with self._phase(run, "qualify") as deadline:
                 self.ports.check_database(run.lane)
                 self.journal.append(run.id, "qualify_pg_hba")
                 if mechanism:
                     breach = self._until(
-                        lambda: self.verifier.qualify(run.lane, mechanism, injected_at, self.clock()),
+                        lambda: verifier.qualify(run.lane, mechanism, injected_at, self.clock(), consecutive=2),
                         deadline, lambda: self.check(run, deadline),
                     )
                     if breach is None:
-                        raise RuntimeError("Mechanism and SLO breach were not independently established")
+                        raise RuntimeError("Could not confirm consecutive mechanism and SLO breach windows")
                     self.journal.append(run.id, "breach", stamp=breach)
                 if run.track == "common":
                     captured_at = self.clock()
@@ -308,15 +379,35 @@ class Runner:
                     self.sessions.close(run.id)
             elif mechanism:
                 self._until(
-                    lambda: self.verifier.healthy_since(run.lane, injected_at, self.clock(),
+                    lambda: verifier.healthy_since(run.lane, injected_at, self.clock(),
                                                         mechanism["verifier"]["recovery_seconds"], mechanism),
                     deadline, lambda: self.check(run, deadline),
                 )
         with self._phase(run, "verify") as deadline:
             if live and run.track != "common":
                 recovery = self._until(
-                    lambda: self.verifier.healthy_since(run.lane, injected_at, self.clock(), 300, mechanism),
+                    lambda: verifier.healthy_since(run.lane, injected_at, self.clock(), 300, mechanism),
                     deadline, lambda: self.check(run, deadline),
                 )
                 self.journal.append(run.id, "recovery", stamp=recovery, oracle=run.track == "oracle")
         return answer
+
+    def _stage_images(self, run, declared, mechanism):
+        from .live.pilot import VARIANT_WORKLOADS
+        from .live.postgres_lock import install
+        from .live.variant_rollout import BASE_IMAGES, matches, rollout
+
+        required = set(VARIANT_WORKLOADS.get(run.case.fault_id, ()))
+        if set(declared) != required or any(not matches(image, workload) for workload, image in declared.items()):
+            raise ValueError("Declare all role-specific immutable workload images")
+        if mechanism and mechanism["inject"]["requires_image_smoke"] and not declared:
+            raise ValueError("Use the pilot executor for cases requiring proxy image staging")
+        client = self.ports.lifecycle
+        if client.active_generation(run.lane) or self.ports.image_digests(run.lane, BASE_IMAGES) != BASE_IMAGES:
+            raise RuntimeError("Lane needs recovery before formal staging")
+        self.journal.append(run.id, "staging_intent", images=declared)
+        if run.case.fault_id == "T21":
+            self.journal.append(run.id, "postgres_fixture_intent")
+            install(client, run.lane)
+        for workload, image in declared.items():
+            rollout(client, run.lane, workload, image)

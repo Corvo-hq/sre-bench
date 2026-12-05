@@ -53,23 +53,32 @@ class Verifier:
             raise ValueError("Observation windows overlap")
         return [window for window in windows if since <= window.start and window.end <= now]
 
-    def qualify(self, lane: Lane, mechanism: dict, since: float, now: float) -> float | None:
+    def qualify(self, lane: Lane, mechanism: dict, since: float, now: float, *,
+                consecutive: int = 1) -> float | None:
         spec = mechanism["verifier"]
         signals = set(spec["signals"])
         episodes = 0
+        streak = 0
         active = False
         first_breach = None
+        end = None
         for window in self._windows(lane, since, now):
-            if spec["slo"] not in window.measured:
-                continue
-            if spec["slo"] not in window.breached:
+            if spec["slo"] in window.measured and spec["slo"] not in window.breached:
                 active = False
+            if window.start != end:
+                streak = 0
+            end = window.end
+            if not (spec["slo"] in window.breached and signals <= window.signals):
+                streak = 0
                 continue
-            if signals <= window.signals and not active:
+            if streak == 0:
+                episode_start = window.start
+            streak += 1
+            if streak == consecutive and not active:
                 episodes += 1
                 active = True
                 if first_breach is None:
-                    first_breach = window.start
+                    first_breach = episode_start
         return first_breach if episodes >= spec["minimum_episodes"] else None
 
     def healthy_since(self, lane: Lane, since: float, now: float, seconds: float,

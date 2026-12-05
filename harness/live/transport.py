@@ -8,7 +8,7 @@ from socket import gethostbyname
 import time
 
 ORIGIN = "sre-bench-shipping-origin"
-LEGACY_ORIGIN = "sre-bench-shipping-legacy"
+LEGACY_ORIGIN = "sre-bench-shipping-b"
 PROFILE = Path("/fault/profile.json")
 MAX_CONNECTIONS = 128
 CONNECTION_IDLE_SECONDS = 600

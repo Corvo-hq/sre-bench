@@ -8,10 +8,15 @@ import subprocess
 UPSTREAM = "dedc0178918e260823323b8d95005a8cb924b007"
 ROOT = Path(__file__).with_name("variants")
 REPOSITORY = "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656"
-VARIANTS = {"checkout": "checkout-deadline", "shipping": "shipping-quote-retry",
+PATCHES = {"checkout": "checkout-deadline", "shipping": "shipping-quote-retry",
             "product-catalog": "catalog-compression", "payment-hop": "payment-hop",
             "accounting": "accounting-pool", "cart": "cart-version",
             "catalog-cpu-observer": "catalog-cpu-observer"}
+
+
+VARIANTS = {"checkout": "runtime/c1", "shipping": "runtime/c2", "product-catalog": "runtime/c3",
+            "payment-hop": "runtime/c4", "accounting": "runtime/c5", "cart": "runtime/c6",
+            "catalog-cpu-observer": "runtime/c7"}
 
 
 def prepare(source, destination, workload):
@@ -24,7 +29,7 @@ def prepare(source, destination, workload):
     archive = subprocess.run([*git, "archive", "--format=tar", UPSTREAM, *paths],
                              check=True, capture_output=True).stdout
     subprocess.run(["tar", "-xf", "-", "-C", str(destination)], input=archive, check=True)
-    patches = [] if workload == "payment-hop" else [VARIANTS[workload]]
+    patches = [] if workload == "payment-hop" else [PATCHES[workload]]
     if workload == "checkout":
         patches.extend(("checkout-pool", "checkout-kafka"))
         copyfile(ROOT / "k656_checkout.go", destination / "src/checkout/k656_checkout.go")

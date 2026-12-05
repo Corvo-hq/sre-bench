@@ -247,7 +247,7 @@ def observer_lock_wait(client, lane):
         SELECT FROM pg_stat_activity writer
         JOIN pg_stat_activity holder ON holder.pid = ANY(pg_blocking_pids(writer.pid))
         WHERE writer.datname=current_database() AND holder.datname=current_database()
-          AND holder.application_name ~ '^k656-lock-[0-9a-f]{32}$'
+          AND holder.application_name ~ '^k656-session-[0-9a-f]{32}$'
     ));""")
 
 
