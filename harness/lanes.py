@@ -30,13 +30,16 @@ class KubeLifecycle(KubeConfigMaps):
             previous is None or previous["key"] not in {f"{owner}:reset", f"{owner}:cleanup"}
         ):
             return None
-        if previous is None or previous["key"] != key or previous["deadline"] < time.time():
-            data["request.json"] = json.dumps(request, sort_keys=True)
-            self._call(lane, ["replace", "-f", "-", "-o", "json"], obj)
-        elif {k: v for k, v in previous.items() if k != "deadline"} != {
+        same_key = previous is not None and previous["key"] == key
+        if same_key and {k: v for k, v in previous.items() if k != "deadline"} != {
             k: v for k, v in request.items() if k != "deadline"
         }:
             raise RuntimeError("Lifecycle idempotency key reused with different arguments")
+        if not same_key or previous["deadline"] < time.time():
+            data["request.json"] = json.dumps(request, sort_keys=True)
+            self._call(lane, ["replace", "-f", "-", "-o", "json"], obj)
+        else:
+            request = previous
 
         while time.time() < deadline:
             status = self._get(lane, LIFECYCLE_STATUS)
@@ -44,7 +47,7 @@ class KubeLifecycle(KubeConfigMaps):
             if completed and completed["key"] == key:
                 if completed["state"] == "complete":
                     return completed
-                if completed["state"] == "failed":
+                if completed["state"] == "failed" and completed.get("deadline") == request["deadline"]:
                     raise RuntimeError("Lane lifecycle controller reported failure")
             time.sleep(min(2, max(0, deadline - time.time())))
         raise TimeoutError("Lane lifecycle controller did not report completion")
