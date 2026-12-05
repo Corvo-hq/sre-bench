@@ -80,3 +80,22 @@ PY
 ClickHouse 重建時，init container 會把 `histogramQuantile` 複製到共用的 `user_scripts` 目錄。K656 的觀測網路不允許 Pod 連外，函式由 K656 Artifact Registry 的固定 digest 提供。映像使用 SigNoz chart 1.0.1 指定的 Linux amd64 版本。
 
 重建映像時，從 [SigNoz 的 histogram-quantile v0.0.1 release](https://github.com/SigNoz/signoz/releases/tag/histogram-quantile%2Fv0.0.1) 下載 `histogram-quantile_linux_amd64.tar.gz`，與 `infra/observability/histogram-udf.Dockerfile` 一起送到 [K656 專用 Cloud Build](pilot-infra.md#建置映像)。Dockerfile 會檢查上游封存檔的 SHA-256。使用 `--platform=linux/amd64` 建置 `signoz-histogram-udf`，把成功建置回傳的 digest 寫入 `infra/observability/signoz.yaml`。
+
+## P01–P04 產品唯讀查詢
+
+產品使用私有 HTTPS 服務 `telemetry-reader.sre-bench-product-query.svc.cluster.local`。入口從 SigNoz 的 ClickHouse 查資料，採用獨立的 Bearer 憑證和固定的參數化 SQL。原生 SigNoz API、任意 SQL、寫入和設定操作皆不在介面內。P03 若用 SigNoz MCP，需透過 adapter 將遙測查詢對應到下表的路徑。
+
+`scripts/product-query.sh install` 使用 K656 專用 kubeconfig 建立入口、Secret 和 ClickHouse SQL 帳號。帳號只有四張表的 `SELECT`，讀取 K656 單一 shard 的本機日誌、trace、指標樣本及指標時序。伺服器固定 `readonly=1`、`allow_ddl=0`，每個查詢上限 6 秒、1 個 ClickHouse 執行緒、256 MiB、250 列。入口最多同時跑兩個查詢。Collector、原生 SigNoz、公開 Access、lane 工作負載與排程器沿用原有設定。入口放在觀測節點池，Kubernetes API token 不掛入容器。實際的 API key 和資料庫密碼分開存在 Kubernetes Secret，安裝與驗證只輸出狀態及查詢筆數。
+
+產品 runner 從 `sre-bench-product-query/Secret/sre-bench-product-query` 的 `api-key` 取值，只在 runner 中組成 `Authorization: Bearer …`，並使用同 namespace 內 `ConfigMap/telemetry-reader-ca` 的 `ca.crt` 驗證服務。叢集內流量只允許該 namespace 中標記 `sre-bench-app=product-runner` 的 Pod，設定 Pod 時關閉 ServiceAccount token 自動掛載。本機 runner 可以透過專用 kubeconfig 對 `service/telemetry-reader` 做 loopback port-forward，將 base URL 改為 `https://localhost:<port>`，並沿用同一張信任憑證。由 harness 按產品授予讀指定 Secret 的權限，避免把讀 Secret 的身分或 API key 交給模型。原生 ClickHouse 連線密碼只由查詢入口讀取。
+
+四條路徑皆為 HTTPS POST，使用 JSON 和 `Authorization` header。必填 `lane`（`lane-01` 或 `lane-02`）、`start_ms`、`end_ms`，時間是 Unix 毫秒，上限一小時，`end_ms` 不包含在結果。可選 `limit`，預設 100，範圍 1–250。回應為 `{"rows":[…]}`。401 表示憑證驗證失敗，429 表示同時查詢數已滿，503 表示查詢未完成。
+
+| 路徑 | 其他欄位 | 回傳 |
+| --- | --- | --- |
+| `/v1/logs` | 可選 `service`、`trace_id`、`contains` | `time_ms`、`service`、`trace_id`、`span_id`、`severity`、`message` |
+| `/v1/traces` | 可選 `service`、`trace_id`、`contains` | `time_ms`、`service`、`trace_id`、`span_id`、`operation`、`duration_nano`、`has_error` |
+| `/v1/metrics` | 必填 `metric`，可選 `service` | `time_ms`、`value`、`series`（時序指紋） |
+| `/v1/metric-names` | 可選 `service`、`contains` | `metric`（從 lane 的時序登錄發現候選名稱，可能含查詢時間窗之前一小時內的名稱） |
+
+`scripts/product-query.sh verify` 檢查 TLS、兩條 lane 的四種查詢、拒絕無效憑證及管理 API，並核對底層帳號設定與授權。驗證使用目前資料且接受空窗。換 API key 時先停止 `Deployment/telemetry-reader`，刪除該 API Secret 後重跑 `install`。這樣可以撤銷已掛入 Pod 的舊金鑰。換 TLS 時同樣先停止 Deployment，再重建 `Secret/sre-bench-product-query-tls`，並讓 runner 重讀 CA；憑證有效期 90 天。停用入口時先刪 TLS 服務與工作負載，再刪專用 namespace 及觀測 namespace 內的 `NetworkPolicy/product-query-clickhouse`，最後用本機管理連線刪除 `sre_bench_k656_product_reader`。全叢集 teardown 會一併清掉這些叢集內資源。
