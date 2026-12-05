@@ -246,6 +246,9 @@ def markdown(events, cloud_budget=None):
                 reason = failure["reason"]
                 if failure["failed_stage"] == "reset" and "kafka-get-offsets.sh" in reason and "timed out" in reason:
                     reason = "Kafka offset read timed out after 30 seconds"
+                if (fault == "K30" and failure["failed_stage"] == "inject"
+                        and all(term in reason for term in ("kafka-configs.sh", "--describe", "timed out"))):
+                    reason = "Kafka producer quota read timed out after 30 seconds"
                 facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{reason}`")
                 bounds = {
                     "warmup": ("warmup_started", "暖機"),
