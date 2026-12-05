@@ -22,7 +22,7 @@ from .cart_cache import NAMES as CART_CACHES
 from .api import OBSERVER_EVIDENCE
 from .deploy import command, wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
-from .evidence import ledger, samples
+from .evidence import CheckoutLog, ledger, merge_samples, samples
 from .kafka_quota import KafkaQuotaFault
 from .observer import query as observe
 from .postgres_lock import PostgresLockFault, require_fixture
@@ -135,6 +135,7 @@ def pilot(args):
     topic = None
     previous = None
     legacy_started = False
+    checkout_log = None
     profile_mounts = [(workload, "/sre-bench", READER) for workload in workloads]
     if route:
         profile_mounts.append((route.proxy, "/fault", route.proxy if route.script else READER))
@@ -150,6 +151,17 @@ def pilot(args):
         nonlocal topic, previous
         topic, previous = topic_name, baseline
         record("reset_generation", kafka_topic=topic, previous=previous)
+
+    def qualify():
+        checkout_log.follow()
+        return verifier.qualify(lane, mechanism, started, time.time())
+
+    def check_health(since, seconds, timeout):
+        def observation():
+            if checkout_log is not None:
+                checkout_log.follow()
+            return verifier.healthy_since(lane, since, time.time(), seconds, mechanism)
+        return until(observation, timeout)
 
     try:
         if controls.read(lane)[1] is not None:
@@ -186,8 +198,7 @@ def pilot(args):
         started = time.time()
         stages[stage] = started
         record("warmup_started", start=started)
-        healthy = until(lambda: verifier.healthy_since(lane, started, time.time(), WARMUP_SECONDS, mechanism),
-                        WARMUP_TIMEOUT)
+        healthy = check_health(started, WARMUP_SECONDS, WARMUP_TIMEOUT)
         record("warmup", confirmed_at=healthy)
         if controls.read(lane)[1] is not None:
             raise RuntimeError("A fault profile appeared during baseline warm-up")
@@ -195,8 +206,8 @@ def pilot(args):
         started = time.time()
         stages[stage] = started
         record("baseline_started", start=started)
-        healthy = until(lambda: verifier.healthy_since(lane, started, time.time(), 600, mechanism),
-                        BASELINE_OBSERVATION_TIMEOUT)
+        checkout_log = CheckoutLog(controls, lane, args.journal.parent)
+        healthy = check_health(started, 600, BASELINE_OBSERVATION_TIMEOUT)
         record("baseline", start=started, confirmed_at=healthy, variant_images=images)
         stage = "inject"
         budget.preflight()
@@ -211,7 +222,7 @@ def pilot(args):
         qualification_error = None
         try:
             stage = "qualify"
-            activated = until(lambda: verifier.qualify(lane, mechanism, started, time.time()), 270)
+            activated = until(qualify, 270)
             record("qualified", breach_start=activated)
         except TimeoutError as error:
             qualification_error = error
@@ -226,25 +237,31 @@ def pilot(args):
         stage = "stabilize"
         stages[stage] = recovered
         record("stabilize_started", start=recovered)
-        stable = until(lambda: verifier.healthy_since(lane, recovered, time.time(), SETTLE_SECONDS, mechanism),
-                       WARMUP_TIMEOUT)
+        stable = check_health(recovered, SETTLE_SECONDS, WARMUP_TIMEOUT)
         record("stabilized", confirmed_at=stable)
         stage = "recovery"
         stages[stage] = time.time()
         record("recovery_started", start=stages[stage])
         recovery_seconds = mechanism["verifier"]["recovery_seconds"]
-        confirmed = until(lambda: verifier.healthy_since(lane, stages[stage], time.time(), recovery_seconds, mechanism),
-                          RECOVERY_OBSERVATION_TIMEOUT)
+        confirmed = check_health(stages[stage], recovery_seconds, RECOVERY_OBSERVATION_TIMEOUT)
         record("recovery_healthy", confirmed_at=confirmed, seconds=recovery_seconds)
-        reported = samples(controls, lane, since=f"{int(time.time() - started) + 60}s")
-        at_risk = fault_orders(reported, controls.observations(lane), run, started, recovered)
+        captured = checkout_log.windows()
+        observed = controls.observations(lane)
+        checkout_source = "follow"
+        try:
+            at_risk = fault_orders(captured, observed, run, started, recovered)
+        except RuntimeError:
+            recent = samples(controls, lane, since=f"{int(time.time() - started) + 60}s")
+            at_risk = fault_orders(merge_samples(captured, recent), observed, run, started, recovered)
+            checkout_source = "follow_and_recent"
         missing = 0
         for offset in range(0, len(at_risk), 100):
             batch = at_risk[offset:offset + 100]
             orders = ledger(controls, lane, batch, observer=args.observer)
             missing += sum(not (order := orders.get(row["order"])) or order["shipping"] != 1
                            or order["items"] != 1 for row in batch)
-        record("fault_orders_reconciled", count=len(at_risk), missing_or_duplicate=missing)
+        record("fault_orders_reconciled", count=len(at_risk), missing_or_duplicate=missing,
+               checkout_source=checkout_source)
         if missing:
             raise RuntimeError("Fault-period Checkout orders did not all reach Accounting")
         record("recovery", confirmed_at=confirmed)
@@ -287,10 +304,14 @@ def pilot(args):
             if not cleanup_ok:
                 raise
         finally:
-            if cleanup_ok:
-                with journal.transaction() as db:
-                    db.execute("DELETE FROM leases WHERE lane=? AND run_id=?", (lane.name, run))
-                    journal.record(db, run, "pilot_lease_released", lane=lane.name)
+            try:
+                if cleanup_ok:
+                    with journal.transaction() as db:
+                        db.execute("DELETE FROM leases WHERE lane=? AND run_id=?", (lane.name, run))
+                        journal.record(db, run, "pilot_lease_released", lane=lane.name)
+            finally:
+                if checkout_log is not None:
+                    checkout_log.close()
     return 0
 
 
