@@ -9,7 +9,7 @@ import time
 
 ORIGIN = "sre-bench-shipping-origin"
 LEGACY_ORIGIN = "sre-bench-shipping-b"
-PROFILE = Path("/fault/profile.json")
+PROFILE = Path("/runtime/profile.json")
 MAX_CONNECTIONS = 128
 CONNECTION_IDLE_SECONDS = 600
 active = 0

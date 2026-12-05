@@ -60,7 +60,7 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
 
 正式排程、權威 SQLite journal 和 GCP 費用取樣留在原主機。Demo worker 由 Kubernetes 管理，與控制台容器共用 Pod，透過 `127.0.0.1:8091` 和 `demo-bridge` Secret 通訊。只有 worker 掛載專用 ServiceAccount 的輪替權杖。它使用 `demo-worker-journal` 的 5 GiB `ReadWriteOncePod` PVC 保存還原 journal、Checkout 稽核和本機 worker 單例鎖。既有每 lane 的 harness observer 繼續獨占寫入 `sre-bench-observer-evidence`。
 
-1. 與 harness 核對兩端都載入已審查的同一份 `lease-v1` helper。介面基準為 [harness commit 784222b](https://github.com/Corvo-hq/sre-bench/commit/784222bebe9b0190ab70159a048bb4a2dba67d63)。確認正式 runner、pilot queue、直接 CLI 與維護入口都已共用 Lease，並準備好正式排程的預算發布器。
+1. 與 harness 核對兩端都載入已審查的同一份 `lease-v1` helper。介面最初基準為 [harness commit 784222b](https://github.com/Corvo-hq/sre-bench/commit/784222bebe9b0190ab70159a048bb4a2dba67d63)。確認正式 runner、pilot queue、直接 CLI 與維護入口都已共用 Lease，並準備好正式排程的預算發布器。實際部署將已審查的 #2 完整 head SHA pin 給兩端，並確認 worker 使用同一版 runtime ConfigMap、代理名稱和 digest 規則。
 2. 建置兩個 release 映像，推到既有 K656 Artifact Registry，再將 digest 寫入私有設定。Worker 的建置只取指定 Git SHA 的 `catalog`、`harness`、`injector` 及本 checkout 的 worker 程式。以已通過 R06 現場試跑的 observer 映像填 `demo_worker_release.r06_image`。
 
    ```bash
@@ -78,7 +78,18 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
    done
    ```
 
-4. 先讓正式端以新協議啟動預算發布，準備控制台私有 bridge key。檔案與值不進 Git、Terraform 或事件。已有該 Secret 時保留其值。
+4. 仍在案例模式時，由正式維護端取得每 lane 的 Lease 執行遷移。確認獨立 bridge 的舊程序已退出，以同一份審查版程式在相同唯讀身分、同一 lane 啟動一個新 bridge。檢查 `sre-bench-observer-evidence` 的新取樣與兩條中央觀測管線，確認既有 journal 已封存至上一輪。維護與正式排程使用同一個絕對路徑 SQLite。發布器常駐啟動後檢查 UTC 判定更新，準備控制台私有 bridge key。檔案與值不進 Git、Terraform 或事件。已有該 Secret 時保留其值。
+
+   ```bash
+   python3 -m harness.live.maintenance "$journal" "$lane" \
+     --kubeconfig "$KUBECONFIG" --context "$SRE_BENCH_CONTEXT" --lease-uid "$lane_uid" \
+     --api-address "$private_api_vip" --api-address "$private_api_endpoint" \
+     --payment-image "$approved_c4_digest"
+   python3 -m harness.live.demo_budget "$journal" \
+     --kubeconfig "$KUBECONFIG" --context "$SRE_BENCH_CONTEXT"
+   ```
+
+   已證實斷開的歷史合成 Kafka topic 可逐個傳入 `--retire-topic`。維護驗證舊 profile 為空、無活動 lifecycle、原工作負載 digest 符合預期，再切到中性命名並移除舊控制與 SQL 物件。維護中斷時，停排並以 `--resume RUN --previous-writer-stopped` 接手同一筆。預算發布程序每 30 秒更新，由值班操作環境監控。
 
    ```bash
    (umask 077; set -o noclobber; python3 -c 'import secrets; print(secrets.token_hex(32))' > "$SRE_BENCH_CACHE/demo-bridge-key")

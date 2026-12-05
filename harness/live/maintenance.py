@@ -38,12 +38,32 @@ def migrate(lane, client, lifecycle, plan):
         image = None if route.script else plan["payment_image"]
         proxy.install(client, lane, route, image)
         deploy.wait_ready(client, lane, route.proxy)
-        proxy.switch(client, lane, route, route.proxy_selector)
+        proxy.switch(client, lane, route, route.proxy_selector, from_legacy=True)
+        if proxy.service(client, lane, route)["spec"]["selector"] != route.proxy_selector:
+            raise RuntimeError("Migration did not finish switching the dependency")
+    for kind, name in (("deployment", f"{proxy.LEGACY_PAYMENT}-proxy"),
+                       ("service", f"{proxy.LEGACY_PAYMENT}-proxy"),
+                       ("service", f"{proxy.LEGACY_PAYMENT}-origin"),
+                       ("deployment", "sre-bench-cart-version-a"),
+                       ("deployment", "sre-bench-cart-version-b"),
+                       ("service", "sre-bench-cart-version-a"),
+                       ("service", "sre-bench-cart-version-b"),
+                       ("configmap", LEGACY_CONTROL)):
+        remove_legacy_object(client, lane, kind, name)
     for workload in ("sre-bench-lifecycle", "sre-bench-publisher", *BASE_IMAGES):
         deploy.wait_ready(client, lane, workload)
     require_pg_hba_ready(client, lane)
     if client.read(lane)[1] is not None or lifecycle.active_generation(lane) is not None:
         raise RuntimeError("Migration left a profile or lifecycle generation active")
+
+
+def remove_legacy_object(client, lane, kind, name):
+    current = deploy.command(client, lane, ["get", kind, name, "--ignore-not-found", "-o", "json"])
+    if current:
+        labels = json.loads(current)["metadata"]["labels"]
+        if any(labels.get(key) != value for key, value in deploy.labels(lane).items()):
+            raise PermissionError(f"Unexpected legacy {kind} ownership")
+        deploy.command(client, lane, ["delete", kind, name, "--wait=true"])
 
 
 def maintenance(args):

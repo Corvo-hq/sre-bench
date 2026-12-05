@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 
 from harness.lanes import LIFECYCLE_REQUEST, LIFECYCLE_STATUS
-from injector.control import CONTROL, OBSERVATIONS, KubeConfigMaps, Lane
+from injector.control import CONTROL, OBSERVATIONS
 
 from .api import LEGACY_EVIDENCE, OBSERVER_EVIDENCE
 
@@ -160,20 +160,3 @@ def ip_network(value):
     if not address.is_private:
         raise argparse.ArgumentTypeError("A private IPv4 API address is required")
     return ipaddress.IPv4Network(f"{address}/32")
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--kubeconfig", type=Path, required=True)
-    parser.add_argument("--context", required=True)
-    parser.add_argument("--api-address", type=ip_network, action="append", required=True)
-    parser.add_argument("--observer", action="store_true", help="Read the dedicated lane observer's evidence")
-    parser.add_argument("lanes", nargs="+", type=Lane)
-    args = parser.parse_args()
-    client = KubeConfigMaps(args.kubeconfig, args.context, writable=True)
-    for lane in args.lanes:
-        install(client, lane, args.api_address, observer=args.observer)
-
-
-if __name__ == "__main__":
-    main()

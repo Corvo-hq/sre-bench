@@ -29,7 +29,7 @@ func selectedDelay(traceID string) time.Duration {
 	if tenant == "" {
 		return 0
 	}
-	raw, err := os.ReadFile("/fault/profile.json")
+	raw, err := os.ReadFile("/runtime/profile.json")
 	if err != nil {
 		return 0
 	}
@@ -83,7 +83,7 @@ func (p paymentHop) Charge(ctx context.Context, req *pb.ChargeRequest) (*pb.Char
 }
 
 func main() {
-	conn, err := grpc.NewClient("sre-bench-payment-hop-origin:8080",
+	conn, err := grpc.NewClient("sre-bench-svc-d-origin:8080",
 		grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		log.Fatal(err)

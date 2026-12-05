@@ -16,7 +16,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 15
-      }
+      },
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "D16",
@@ -35,7 +37,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 9
-      }
+      },
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "R10",
@@ -47,7 +51,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "legacy",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "D17",
@@ -67,7 +73,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 6
-      }
+      },
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "R10",
@@ -79,7 +87,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "legacy",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "R10",
@@ -98,7 +108,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 7
-      }
+      },
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "I35",
@@ -110,7 +122,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "legacy",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "D16",
@@ -130,7 +144,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 6
-      }
+      },
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "T21",
@@ -149,7 +165,9 @@
       "cooccurring": {
         "matched": 2,
         "windows": 4
-      }
+      },
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "I35",
@@ -161,7 +179,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "legacy",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "R06",
@@ -173,7 +193,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "legacy",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "I35",
@@ -185,7 +207,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "legacy",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "T21",
@@ -197,7 +221,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "legacy",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "R06",
@@ -209,7 +235,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "legacy",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "T21",
@@ -229,7 +257,9 @@
       "cooccurring": {
         "matched": 2,
         "windows": 4
-      }
+      },
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "R10",
@@ -249,7 +279,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 4
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "I35",
@@ -269,7 +301,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 8
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "R06",
@@ -288,7 +322,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 17
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "R06",
@@ -307,7 +343,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 18
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "R10",
@@ -319,7 +357,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "unknown",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "R06",
@@ -338,7 +378,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 18
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "I35",
@@ -358,7 +400,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 8
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "R10",
@@ -378,7 +422,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 8
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "I35",
@@ -398,7 +444,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 12
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "R10",
@@ -418,7 +466,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 5
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "R06",
@@ -437,7 +487,9 @@
       "cooccurring": {
         "matched": 2,
         "windows": 12
-      }
+      },
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "V24",
@@ -457,7 +509,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 4
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "N11",
@@ -475,7 +529,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 17
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "C04",
@@ -494,7 +550,9 @@
       "cooccurring": {
         "matched": 1,
         "windows": 5
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "K30",
@@ -513,7 +571,9 @@
       "cooccurring": {
         "matched": 8,
         "windows": 10
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "C01",
@@ -532,7 +592,9 @@
       "cooccurring": {
         "matched": 2,
         "windows": 10
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "K31",
@@ -544,7 +606,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "N12",
@@ -564,7 +628,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 4
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "I34",
@@ -582,7 +648,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 17
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "T22",
@@ -601,7 +669,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 17
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "V24",
@@ -621,7 +691,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 5
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "V28",
@@ -641,7 +713,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 9
-      }
+      },
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "N11",
@@ -661,7 +735,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 8
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "C04",
@@ -681,7 +757,9 @@
       "cooccurring": {
         "matched": 1,
         "windows": 4
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "K30",
@@ -694,7 +772,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "K31",
@@ -706,7 +786,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "I34",
@@ -726,7 +808,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 10
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "C01",
@@ -738,7 +822,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "N12",
@@ -758,7 +844,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 5
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "V24",
@@ -778,7 +866,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 8
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "T22",
@@ -797,7 +887,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 17
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "N11",
@@ -817,7 +909,9 @@
       "cooccurring": {
         "matched": 1,
         "windows": 13
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "V28",
@@ -829,7 +923,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "K30",
@@ -848,7 +944,9 @@
       "cooccurring": {
         "matched": 7,
         "windows": 10
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "C04",
@@ -867,7 +965,9 @@
       "cooccurring": {
         "matched": 2,
         "windows": 5
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "K31",
@@ -879,7 +979,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "unknown",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "I34",
@@ -891,7 +993,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "unknown",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "R06",
@@ -903,7 +1007,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "unknown",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     },
     {
       "mechanism": "K30",
@@ -916,7 +1022,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "K30",
@@ -928,7 +1036,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "C01",
@@ -948,7 +1058,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 3
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "K31",
@@ -960,7 +1072,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "unknown",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 1,
+      "campaign": null
     },
     {
       "mechanism": "K31",
@@ -972,7 +1086,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "N12",
@@ -984,7 +1100,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "K31",
@@ -996,7 +1114,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "unknown",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "K31",
@@ -1015,7 +1135,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 17
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "T22",
@@ -1035,7 +1157,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 5
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "N12",
@@ -1055,7 +1179,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 6
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "I34",
@@ -1067,7 +1193,9 @@
       "passed": false,
       "outcome": "verification",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "K31",
@@ -1086,7 +1214,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 17
-      }
+      },
+      "round": 1,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "R06",
@@ -1105,7 +1235,9 @@
       "cooccurring": {
         "matched": 0,
         "windows": 17
-      }
+      },
+      "round": 1,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "K30",
@@ -1117,7 +1249,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 1,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "K30",
@@ -1129,7 +1263,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "R06",
@@ -1149,7 +1285,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 4
-      }
+      },
+      "round": 2,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "K31",
@@ -1169,7 +1307,9 @@
       "cooccurring": {
         "matched": 2,
         "windows": 7
-      }
+      },
+      "round": 2,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "K30",
@@ -1189,7 +1329,9 @@
       "cooccurring": {
         "matched": 5,
         "windows": 5
-      }
+      },
+      "round": 2,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "K30",
@@ -1209,7 +1351,9 @@
       "cooccurring": {
         "matched": 5,
         "windows": 5
-      }
+      },
+      "round": 1,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "K30",
@@ -1229,7 +1373,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 5
-      }
+      },
+      "round": 3,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "K31",
@@ -1249,7 +1395,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 6
-      }
+      },
+      "round": 3,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "R06",
@@ -1269,7 +1417,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 4
-      }
+      },
+      "round": 3,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "K31",
@@ -1289,7 +1439,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 5
-      }
+      },
+      "round": 1,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "R06",
@@ -1309,7 +1461,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 4
-      }
+      },
+      "round": 1,
+      "campaign": "post-maintenance"
     },
     {
       "mechanism": "I34",
@@ -1329,7 +1483,9 @@
       "cooccurring": {
         "matched": 3,
         "windows": 7
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "V28",
@@ -1349,7 +1505,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 6
-      }
+      },
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "V28",
@@ -1369,7 +1527,9 @@
       "cooccurring": {
         "matched": 4,
         "windows": 6
-      }
+      },
+      "round": 3,
+      "campaign": null
     },
     {
       "mechanism": "C01",
@@ -1382,7 +1542,9 @@
       "passed": false,
       "outcome": "harness",
       "workflow": "observed-v2",
-      "cooccurring": null
+      "cooccurring": null,
+      "round": 2,
+      "campaign": null
     },
     {
       "mechanism": "C01",
@@ -1401,12 +1563,79 @@
       "cooccurring": {
         "matched": 0,
         "windows": 17
-      }
+      },
+      "round": 2,
+      "campaign": null
+    },
+    {
+      "mechanism": "T21",
+      "lane": "lane-01",
+      "times": {
+        "baseline": "2026-12-05T16:53:15+00:00",
+        "inject": "2026-12-05T16:54:00+00:00",
+        "qualified": "2026-12-05T16:54:15+00:00",
+        "restore": "2026-12-05T16:55:17+00:00",
+        "recovery": "2026-12-05T17:01:45+00:00",
+        "cleanup": "2026-12-05T17:02:50+00:00"
+      },
+      "last": "2026-12-05T16:40:36+00:00",
+      "passed": true,
+      "outcome": "passed",
+      "workflow": "observed-v2",
+      "cooccurring": {
+        "matched": 2,
+        "windows": 4
+      },
+      "round": null,
+      "campaign": null
+    },
+    {
+      "mechanism": "D16",
+      "lane": "lane-02",
+      "times": {
+        "baseline": "2026-12-05T16:53:15+00:00",
+        "inject": "2026-12-05T16:54:02+00:00",
+        "qualified": "2026-12-05T16:54:15+00:00",
+        "restore": "2026-12-05T16:55:16+00:00",
+        "recovery": "2026-12-05T17:02:15+00:00",
+        "cleanup": "2026-12-05T17:03:20+00:00"
+      },
+      "last": "2026-12-05T16:40:41+00:00",
+      "passed": true,
+      "outcome": "passed",
+      "workflow": "observed-v2",
+      "cooccurring": {
+        "matched": 4,
+        "windows": 4
+      },
+      "round": null,
+      "campaign": null
+    },
+    {
+      "mechanism": "D17",
+      "lane": "lane-02",
+      "times": {},
+      "last": "2026-12-05T17:03:23+00:00",
+      "passed": false,
+      "outcome": "unfinished",
+      "workflow": "observed-v2",
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     }
   ],
   "cost": {
-    "as_of": "2026-12-05T16:40:31+00:00",
-    "accrued_cents": 3162,
+    "as_of": "2026-12-05T17:06:02+00:00",
+    "accrued_cents": 3222,
     "reserved_cents": 3934
+  },
+  "reviewed": {
+    "attempted": 82,
+    "injected": 55,
+    "qualified": 43,
+    "passed": 34,
+    "harness": 15,
+    "verification": 33,
+    "unfinished": 0
   }
 }

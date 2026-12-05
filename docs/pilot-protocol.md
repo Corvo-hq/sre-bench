@@ -34,4 +34,4 @@
 
 ## 操作
 
-`python -m harness.live.pilot_queue QUEUE.json JOURNAL --kubeconfig … --context …` 依序讀取排程。排程格式見 [lane 契約](harness-contract.md)。原 writer 失聯時使用 `python -m harness.live.pilot_recovery recover JOURNAL LANE RUN --kubeconfig … --context … --lease-uid … --previous-writer-stopped`。先確認原 writer 與子程序已停、操作結果已收斂。復原結果會留下自動事件，原嘗試判定仍保留。人工註記使用 `python -m harness.live.pilot_recovery note JOURNAL RUN --code operator --text …`，原文留在受限 journal，公開報表只呈現是否有人工註記。
+`python -m harness.live.pilot_queue JOURNAL LANE QUEUE.json --kubeconfig … --context … --lease-uid …` 依序讀取排程。排程格式見 [lane 契約](harness-contract.md)。原 writer 失聯時使用 `python -m harness.live.pilot_recovery recover JOURNAL LANE RUN --kubeconfig … --context … --lease-uid … --previous-writer-stopped`。先確認原 writer 與子程序已停、操作結果已收斂。復原結果會留下自動事件，原嘗試判定仍保留。人工註記使用 `python -m harness.live.pilot_recovery note JOURNAL RUN --code operator --text …`，原文留在受限 journal，公開報表只呈現是否有人工註記。

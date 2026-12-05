@@ -1,9 +1,5 @@
 """Provision the two bounded Valkey version caches for the Cart fixture."""
-import argparse
-from pathlib import Path
 import re
-
-from injector.control import KubeConfigMaps, Lane
 
 from .deploy import MANAGER, command, labels, wait_ready
 
@@ -93,16 +89,3 @@ def install(client, lane):
             {"apiVersion": "v1", "kind": "List", "items": resources})
     for name in NAMES.values():
         wait_ready(client, lane, name)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--kubeconfig", type=Path, required=True)
-    parser.add_argument("--context", required=True)
-    parser.add_argument("lane", type=Lane)
-    args = parser.parse_args()
-    install(KubeConfigMaps(args.kubeconfig, args.context, writable=True), args.lane)
-
-
-if __name__ == "__main__":
-    main()

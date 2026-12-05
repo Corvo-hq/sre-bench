@@ -74,13 +74,14 @@ def fault_orders(reported, observed, run, started, recovered):
 
 
 def pilot(args):
+    mechanism, planned = planned_run(args)
     journal = Journal(args.journal.resolve())
     run = uuid4().hex
     Budget(journal).preflight()
     with writer(lease_for(args), journal, run, "pilot") as fence:
         with local_locks(fence, journal.path.parent / f"k656-queue-{args.lane.name}.lock",
                          journal.path.parent / f"{args.lane.name}.lock"):
-            return run_pilot(args, journal, run, fence)
+            return run_pilot(args, journal, run, fence, mechanism, planned)
 
 
 def clients(args, journal):
@@ -93,15 +94,27 @@ def clients(args, journal):
     return controls, lifecycle, injector
 
 
-def run_pilot(args, journal, run, fence):
-    lane = args.lane
-    if args.catalog_cpu_observer and (args.fault != "R06" or not args.observer):
+def planned_run(args):
+    if not args.observer:
+        raise ValueError("The live pilot requires the independent observer")
+    if args.catalog_cpu_observer and args.fault != "R06":
         raise ValueError("The Catalog CPU observer image is only used for an observed R06 pilot")
-    catalog = load_catalog()
-    mechanism = catalog[args.fault]
+    mechanism = load_catalog()[args.fault]
     variants = mechanism["variants"]
     if args.condition not in variants["conditions"] or args.intensity not in variants["intensity"]:
         raise ValueError("Variant is outside the catalog")
+    workloads = ("product-catalog",) if args.catalog_cpu_observer else VARIANT_WORKLOADS.get(args.fault, ())
+    planned = dict(args.image or ())
+    if len(planned) != len(args.image or ()) or set(planned) != set(workloads):
+        raise ValueError("Pass exactly one --image WORKLOAD=DIGEST per required workload")
+    for role, digest in planned.items():
+        if not matches(digest, "catalog-cpu-observer" if args.catalog_cpu_observer else role):
+            raise ValueError("Use owned, role-specific immutable image digests")
+    return mechanism, planned
+
+
+def run_pilot(args, journal, run, fence, mechanism, planned):
+    lane = args.lane
     budget = Budget(journal)
     controls, lifecycle, injector = clients(args, journal)
     if controls.read(lane)[1] is not None or lifecycle.active_generation(lane):
@@ -109,19 +122,16 @@ def run_pilot(args, journal, run, fence):
     if args.fault == "T22":
         for cache in cart_cache.NAMES.values():
             wait_ready(controls, lane, cache)
-    if args.observer:
-        publisher_evidence = command(controls, lane, [
-            "get", "deployment", "sre-bench-publisher", "-o",
-            'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="EVIDENCE_CONFIGMAP")].value}',
-        ])
-        if publisher_evidence != OBSERVER_EVIDENCE:
-            raise RuntimeError("Configure the lane publisher to read dedicated observer evidence")
+    publisher_evidence = command(controls, lane, [
+        "get", "deployment", "sre-bench-publisher", "-o",
+        'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="EVIDENCE_CONFIGMAP")].value}',
+    ])
+    if publisher_evidence != OBSERVER_EVIDENCE:
+        raise RuntimeError("Configure the lane publisher to read dedicated observer evidence")
     route = MODE_ROUTES.get(args.fault)
     if route and service(controls, lane, route)["spec"]["selector"] != route.proxy_selector:
         raise RuntimeError("The fixture proxy must be connected before the baseline")
-    if route:
-        proxy_image(controls, lane, route)
-    workloads = ("product-catalog",) if args.catalog_cpu_observer else VARIANT_WORKLOADS.get(args.fault, ())
+    workloads = tuple(planned)
 
     def variant_images():
         staged = {workload: state(controls, lane, workload)[1] for workload in workloads}
@@ -129,15 +139,13 @@ def run_pilot(args, journal, run, fence):
             staged[route.key] = proxy_image(controls, lane, route)
         return staged
 
-    planned = dict(args.image or ())
-    if len(planned) != len(args.image or ()) or set(planned) != set(workloads):
-        raise ValueError("Pass exactly one --image WORKLOAD=DIGEST per required workload")
     images = dict(planned)
-    if route and route.script is None:
-        images[route.key] = proxy_image(controls, lane, route)
-    if any(not matches(image, "catalog-cpu-observer" if args.catalog_cpu_observer else workload)
-           for workload, image in images.items()):
-        raise RuntimeError("Use owned, role-specific immutable image digests")
+    if route:
+        proxy_digest = proxy_image(controls, lane, route)
+        if route.script is None:
+            if not matches(proxy_digest, "payment-hop"):
+                raise RuntimeError("The dependency proxy must use the approved registry path")
+            images[route.key] = proxy_digest
     for workload, original in BASE_IMAGES.items():
         if state(controls, lane, workload)[1] != original:
             raise RuntimeError("A workload is not on its pinned baseline image")
@@ -165,7 +173,7 @@ def run_pilot(args, journal, run, fence):
     checkout_log = None
     profile_mounts = [(workload, "/sre-bench", READER) for workload in workloads]
     if route:
-        profile_mounts.append((route.proxy, "/fault", route.proxy if route.script else READER))
+        profile_mounts.append((route.proxy, "/runtime", route.proxy if route.script else READER))
 
     def wait_for_restored_workload():
         if profile_mounts:

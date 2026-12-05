@@ -146,7 +146,7 @@ def dependency_signals(client, lane):
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         proxy_logs = {name: pool.submit(logs, name, proxy=True) for name in (
-            "sre-bench-shipping-proxy", "sre-bench-quote-proxy", "sre-bench-payment-hop-proxy",
+            "sre-bench-shipping-proxy", "sre-bench-quote-proxy", "sre-bench-svc-d-proxy",
         )}
         app_logs = {name: pool.submit(logs, name) for name in (
             *dict(app_markers), "cart",
@@ -190,7 +190,7 @@ def dependency_signals(client, lane):
     for tenant, start in misses:
         if {(tenant, start), (tenant, start - 15)} & evictions:
             signals[start].add("cart.version_key_evicted")
-    for line in proxy_logs["sre-bench-payment-hop-proxy"].result().splitlines():
+    for line in proxy_logs["sre-bench-svc-d-proxy"].result().splitlines():
         if line.startswith("PAYMENT_HOP_DELAY "):
             _, stamp, handler_ms, hop_ms = line.split()
             if int(hop_ms) - int(handler_ms) >= 150:

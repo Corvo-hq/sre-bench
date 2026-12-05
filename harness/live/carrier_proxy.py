@@ -11,7 +11,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-PROFILE = Path("/fault/profile.json")
+PROFILE = Path("/runtime/profile.json")
 ORIGIN = "http://sre-bench-quote-origin:8080"
 REGIONS = {"6546560a": "region-a", "6546560b": "region-b"}
 TRACE = re.compile(r"00-(6546560[ab])[a-f0-9]{24}-[a-f0-9]{16}-[a-f0-9]{2}")

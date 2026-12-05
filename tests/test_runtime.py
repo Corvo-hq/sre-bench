@@ -296,7 +296,7 @@ class Fixtures:
 
     def sleep(self, seconds):
         self.clock.sleep(seconds)
-        if self.clock() - self.last < 5:
+        if self.clock() - self.last < 15:
             return
         fault = self.store.read(self.lane)[1]
         spec = self.entry["verifier"]
