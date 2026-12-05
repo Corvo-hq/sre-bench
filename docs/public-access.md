@@ -1,0 +1,71 @@
+# K656 公開入口
+
+H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Universal SSL 憑證有效且涵蓋以下名稱。
+
+| 網址 | 內容 |
+| --- | --- |
+| [bench-shop-1.corvoai.io](https://bench-shop-1.corvoai.io/) | lane-01 商店 |
+| [bench-shop-2.corvoai.io](https://bench-shop-2.corvoai.io/) | lane-02 商店 |
+| [bench-signoz.corvoai.io](https://bench-signoz.corvoai.io/) | SigNoz UI |
+| [bench-prometheus.corvoai.io](https://bench-prometheus.corvoai.io/) | PromQL 表單與唯讀查詢 API |
+| [bench-cases.corvoai.io](https://bench-cases.corvoai.io/) | 公開機制目錄與試跑報告 |
+
+目前觀測堆疊未部署 Grafana，因此沒有 Grafana 入口。Prometheus 允許 GET/HEAD 的 query、query_range、labels、series。商店代理阻擋旗標設定、負載產生、遙測接收及其他管理路徑。SigNoz 保留自己的應用程式登入。
+
+人工購物會經過同一個 lane 的服務，訂單、延遲和錯誤會計入 lane 的遙測。請將人工瀏覽與試跑錯開。測試結帳只用合成資料。
+
+## 發布
+
+1. 等 H304 確認 IdP。Google 或 Google Workspace 使用 `google`。經 H304 授權採用公司信箱驗證碼時，使用 `email_pin` 和現有 One-time PIN 的 ID。兩種模式都只允許 `@corvoai.io` 的 24 小時工作階段。每個 hostname 有獨立 Access application，Tunnel 也會檢查該 app 專屬的 JWT audience。
+2. 準備 Cloudflare token，帳戶權限為 Cloudflare Tunnel Edit、Access Apps and Policies Edit、Access Identity Providers Read、Access Organizations Read。Zone 權限為 DNS Edit、Zone Read、SSL and Certificates Read，範圍只限 corvoai.io。從權限為 0600 的檔案載入，保持 shell trace 關閉。驗證並抄錄查詢回傳的非秘密欄位到工作目錄外的 `public.tfvars.json`。
+
+   ```bash
+   source scripts/gcp.env.sh
+   export CLOUDFLARE_API_TOKEN="$(<"$SRE_BENCH_CACHE/cloudflare-token")"
+   scripts/public-cloudflare.py discover
+   ```
+
+   檔案須包含 `account_id`、`zone_id`、`access_team`、`access_idp_id`、`access_idp_mode`、`access_key_ips`、`kubeconfig`、`kube_context` 和絕對路徑 `cases_dir`。`access_idp_id` 填入所選 IdP 的 ID。`hostnames` 可覆寫上表五個名稱。Cloudflare 簽章服務 IPv4 位址變動時，重新執行 discover 並先更新 egress 政策。
+3. 產生靜態快照並檢查同名 DNS、重疊 Access app 與 TLS。腳本只從固定的公開 GitHub commit 下載兩個檔案、校對 SHA-256，並將報告轉成轉義後的 HTML。更新快照時重新審閱兩個公開來源和雜湊。正式題庫沒有任何下載、掛載或路由。
+
+   ```bash
+   config="$SRE_BENCH_CACHE/public.tfvars.json"
+   scripts/public-cases.py "$(jq -er .cases_dir "$config")"
+   scripts/public-cloudflare.py preflight --inputs "$config"
+   terraform -chdir=infra/public init -backend-config="bucket=$state_bucket" -backend-config=prefix=k656/public
+   terraform -chdir=infra/public plan -var-file="$config" -out="$SRE_BENCH_CACHE/public-core.tfplan"
+   terraform -chdir=infra/public apply "$SRE_BENCH_CACHE/public-core.tfplan"
+   ```
+
+   兩個開關預設關閉。第一階段只建立專用 namespace、Access 和 Tunnel 設定。檢視 plan，確認沒有 DNS 或非 K656 資源變更。後端沿用 K656 版本化 bucket，prefix 專屬公開入口。
+4. 寫入 Kubernetes Secret，再開啟 connector。它和代理只排到 `sre-bench-obs`，合計 CPU request 150m、記憶體 request 192Mi。先檢查節點剩餘容量，並和 harness 約定可做驗收的時段。Token 經 stdin 寫入 `sre-bench-public/cloudflared-token`，Terraform 只引用 Secret 名稱。輪替時在 Cloudflare 對這條 tunnel 更新 token，重跑 install-token，並重啟 cloudflared Deployment 確認新 token 接通。
+
+   ```bash
+   scripts/public-cloudflare.py install-token --inputs "$config" \
+     --tunnel-id "$(terraform -chdir=infra/public output -raw tunnel_id)"
+   terraform -chdir=infra/public plan -var-file="$config" -var=deploy_connector=true -out="$SRE_BENCH_CACHE/public-connector.tfplan"
+   terraform -chdir=infra/public apply "$SRE_BENCH_CACHE/public-connector.tfplan"
+   kubectl --context "$SRE_BENCH_CONTEXT" -n sre-bench-public rollout status deploy/cloudflared
+   kubectl --context "$SRE_BENCH_CONTEXT" -n sre-bench-public rollout status deploy/public-proxy
+   ```
+
+   Connector 只出站到 Cloudflare Tunnel TCP 7844、Access 簽章服務 TCP 443、指定內部 Service 和叢集 DNS。代理的 egress 限定兩條 lane 的 frontend-proxy、Prometheus 和叢集 DNS。
+5. 重新確認 DNS 名稱可用，審閱計畫，應只新增五個 proxied CNAME。發布後立即驗收。
+
+   ```bash
+   scripts/public-cloudflare.py check-dns --inputs "$config"
+   terraform -chdir=infra/public plan -var-file="$config" -var=deploy_connector=true -var=publish_dns=true -out="$SRE_BENCH_CACHE/public-dns.tfplan"
+   terraform -chdir=infra/public apply "$SRE_BENCH_CACHE/public-dns.tfplan"
+   unset CLOUDFLARE_API_TOKEN
+   ```
+
+## 驗收
+
+- 用無 cookie 的 HTTPS GET 測每個 hostname 的 `/`，以及 cases 的 JSON 和報告、Prometheus 查詢及 SigNoz API。逐一確認是 302，且 `Location` 起於核准的 Access team 登入網域。若任一 origin 可匿名開啟，立即撤回 DNS。
+- 由 `@corvoai.io` 登入，在兩個商店分別確認目錄與購物車，並在 harness 核准時段用合成資料驗證結帳。SigNoz 查詢近期 lane traces，Prometheus 查詢 `up`，cases 開啟兩份公開來源。再用非公司帳號確認拒絕，並在已登入的瀏覽器確認兩個商店的管理路徑、Prometheus 寫入和 reload、cases 的 `/holdout`、`/sre-bench-holdout`、`/catalog/` 與 `/.git/config` 都無法存取。
+- 記錄狀態碼和結果即可。請勿記錄登入 redirect 的完整查詢字串、cookie 或任何 token。
+
+## 回收
+
+1. 上述 Terraform 根目錄用相同 `config`，計畫及套用 `deploy_connector=true`、`publish_dns=false`。確認計畫只移除本入口的 DNS 記錄，待記錄失效。
+2. 執行 `terraform -chdir=infra/public plan -destroy -var-file="$config" -out="$SRE_BENCH_CACHE/public-destroy.tfplan"`。審閱並套用計畫，回收這五個 Access apps、專用 policy、Tunnel、專用 namespace（含 Secret）及對應的 lane 和觀測 NetworkPolicy。先完成本步，再執行整個 benchmark 的 teardown。Access IdP、Cloudflare zone、憑證及其他應用由原本負責人管理。
