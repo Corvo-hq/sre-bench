@@ -19,6 +19,7 @@ from harness.evidence import EvidenceTools, Snapshot
 from harness.gateway import Budget, BudgetLimit, Gateway, HAIKU, SONNET, Reply, Usage
 from harness.grader import Gold, export_review, grade, judge
 from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST
+from harness.live.evidence import checkout_samples, merge_samples
 from harness.live.pilot import fault_orders
 from harness.live.probe import SAMPLE_MINIMUM, window
 from harness.runner import Case, KillSwitch, RESET_CHECKS, Run, Runner
@@ -66,6 +67,18 @@ class LaneLifecycleTests(unittest.TestCase):
             fault_orders({15: [last]}, windows, "run", 10, 20)
         with self.assertRaisesRegex(RuntimeError, "same order ID"):
             fault_orders({0: [first], 15: [first]}, windows, "run", 10, 20)
+
+    def test_fault_orders_reconcile_across_log_reconnects(self):
+        first = {"window": 0, "generation": "run", "trace": "first-trace", "order": "first"}
+        last = {"window": 15, "generation": "run", "trace": "last-trace", "order": "last"}
+        captured = checkout_samples(["CHECKOUT " + json.dumps(first), "CHECKOUT {"], allow_partial=True)
+        recent = checkout_samples(["CHECKOUT " + json.dumps(row) for row in (first, last)])
+        counts = [{"generation": "run", "start": start, "counts": {"orders": 1}} for start in (0, 15)]
+        reported = merge_samples(captured, recent)
+        self.assertEqual(fault_orders(reported, counts, "run", 10, 20), [first, last])
+        duplicate = {**last, "trace": "other-trace", "order": "first"}
+        with self.assertRaisesRegex(RuntimeError, "same order ID"):
+            fault_orders(merge_samples(captured, {15: [duplicate]}), counts, "run", 10, 20)
 
 
 class Clock:

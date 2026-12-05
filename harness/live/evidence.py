@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryFile
 import time
 from uuid import UUID
 
@@ -27,14 +28,70 @@ def cmd(client, lane, *args, sql=None):
     return result.stdout
 
 
-def samples(client, lane, since="60s"):
-    stdout = cmd(client, lane, "logs", "deployment/sre-bench-publisher", "--since=" + since)
+def checkout_samples(lines, *, allow_partial=False):
     windows = defaultdict(list)
-    for line in stdout.splitlines():
+    for line in lines:
         if line.startswith("CHECKOUT "):
-            row = json.loads(line[9:])
+            try:
+                row = json.loads(line[9:])
+            except json.JSONDecodeError:
+                if not allow_partial:
+                    raise
+                continue
             windows[row["window"]].append(row)
     return windows
+
+
+def samples(client, lane, since="60s"):
+    stdout = cmd(client, lane, "logs", "deployment/sre-bench-publisher", "--since=" + since)
+    return checkout_samples(stdout.splitlines())
+
+
+class CheckoutLog:
+    """Keep a local copy of probe rows as the kubelet rotates container logs."""
+
+    def __init__(self, client, lane, directory):
+        self.output = TemporaryFile(mode="w+t", encoding="utf-8", dir=directory)
+        self.command = [*client.command, "--request-timeout=0", "--namespace", lane.namespace,
+                        "logs", "deployment/sre-bench-publisher", "--follow", "--since=120s"]
+        self.process = None
+
+    def follow(self):
+        if self.process is None or self.process.poll() is not None:
+            if self.process is not None:
+                self.output.write("\n")
+                self.output.flush()
+            self.process = subprocess.Popen(self.command, stdout=self.output, stderr=subprocess.DEVNULL)
+
+    def stop(self):
+        if self.process is not None and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+
+    def windows(self):
+        self.stop()
+        self.output.seek(0)
+        return merge_samples(checkout_samples(self.output, allow_partial=True))
+
+    def close(self):
+        try:
+            self.stop()
+        finally:
+            self.output.close()
+
+
+def merge_samples(*histories):
+    windows = defaultdict(dict)
+    for history in histories:
+        for bucket, rows in history.items():
+            for row in rows:
+                # Reconnecting to the log can replay exact probe records.
+                windows[bucket][(row["generation"], row["trace"], row["order"])] = row
+    return {bucket: list(rows.values()) for bucket, rows in windows.items()}
 
 
 def declined_payments(client, lane):
