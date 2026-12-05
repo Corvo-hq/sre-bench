@@ -1,6 +1,7 @@
 """Prepare a fresh generation of real lane state without clearing prior runs."""
 import json
 import re
+import subprocess
 
 from .deploy import command, wait_ready
 from .postgres_lock import psql
@@ -17,6 +18,15 @@ WORKLOADS = ("accounting", "checkout")
 def kafka(client, lane, *args):
     return command(client, lane, ["exec", "deploy/kafka", "--", TOPICS_CLI,
                                   "--bootstrap-server", "kafka:9092", *args])
+
+
+def topic_offsets(client, lane, topic):
+    args = ["exec", "deploy/kafka", "--", "/opt/kafka/bin/kafka-get-offsets.sh",
+            "--bootstrap-server", "kafka:9092", "--topic", topic, "--time", "latest"]
+    try:
+        return command(client, lane, args)
+    except subprocess.TimeoutExpired:
+        return command(client, lane, args)
 
 
 def topic_env(client, lane, workload):
@@ -78,8 +88,7 @@ def prepare(client, lane, run_id, workspaces, before_rollout, *, quota_fixture=F
         raise RuntimeError("The synthetic payment generation already exists")
     kafka(client, lane, "--create", "--if-not-exists", "--topic", topic,
           "--partitions", str(partition_count), "--replication-factor", "1", "--config", "retention.ms=7200000")
-    offsets = command(client, lane, ["exec", "deploy/kafka", "--", "/opt/kafka/bin/kafka-get-offsets.sh",
-                                     "--bootstrap-server", "kafka:9092", "--topic", topic, "--time", "latest"])
+    offsets = topic_offsets(client, lane, topic)
     if set(offsets.splitlines()) != {f"{topic}:{partition}:0" for partition in range(partition_count)}:
         raise RuntimeError("The generation Kafka partition is not empty")
     before_rollout(topic, before)

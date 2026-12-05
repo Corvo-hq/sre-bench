@@ -28,10 +28,10 @@ Lane 元件用掛載的 ServiceAccount 身分存取 `https://kubernetes.default.
 
 Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/alertmanager`。接收器回應 204，將 `received_at`（UTC）和原生 `payload` 寫入單行 JSON。每筆 `payload.alerts[]` 包含 `status`、`fingerprint`、`startsAt`、`endsAt`、`labels`、`annotations`。harness 可用 `fingerprint`、`status`、`startsAt` 去重，保存首次收件時間。Benchmark 的 SLO 警報有 `alertname`、`srebench_lane`、`severity`、`slo` 標籤。
 
-## K656 pilot 所需的叢集層級依賴
+## K656 harness 與 pilot
 
-- Cloud Build API 需由 infra 在 corvo-qa 啟用，並指定 K656 專用 GCS 原始碼暫存位置。送件身分需能上傳來源及使用建置身分。建置身分需能讀取暫存來源、寫入 Cloud Logging 並推送到 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656`。GKE node identity 需能拉取此 repository 的 digest。K656 harness 目前從 API 收到 `SERVICE_DISABLED`。影像變體需先以未啟用 fault 的同一 digest 通過正常流量，再開啟故障機制。[Cloud Build 建置身分](https://docs.cloud.google.com/build/docs/securing-builds/configure-user-specified-service-accounts)
-- R06 verifier 需要 lane Product Catalog cgroup 的 `container_cpu_cfs_throttled_periods_total`。目前維運 kubeconfig 可讀 kubelet cAdvisor。長期發布請由 infra 提供 lane 篩選後的查詢介面，並確認開啟 CPU cap 後有對應時序。
+- K656 映像以專用送件與建置身分發佈到 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656`。以無故障 profile 的同一 digest 通過正常流量基線後才注入。
+- R06 verifier 需要 Product Catalog 的 `container_cpu_cfs_throttled_periods_total`。Infra 提供由 lane 身分約束、依 Pod 區分的唯讀 CPU 觀測端點。兩次取樣都落在同一觀測窗且 counter 增加時，才將唯讀來源的限流訊號記在該窗。
 - Lifecycle 和 publisher 各用獨立 ServiceAccount，以固定名稱的 ConfigMap 和 Deployment 權限存取 Kubernetes API。部署命令需要 control-plane Service IP 與私有 endpoint，為兩個 Pod 的 TCP 443 例外，並走既有 lane 內 DNS。兩者沒有叢集 RBAC。
 - 無 agent 驗證用獨立 bridge，依合成 Checkout 的 UUID 比對入帳、配送及商品筆數，也擷取工作負載事件。Infra 已提供 lane 唯讀 SQL 身分及 DSN 掛載。`harness.live.deploy`、`harness.live.evidence` 與 `harness.live.pilot` 使用 `--observer` 時，publisher 只從 `sre-bench-observer-evidence` 讀取證據。付款收據透過 lane 付款 fixture 的 SQLite 唯讀模式，以當窗 trace ID 查詢。
 - 無 agent pilot 為每次執行建立短保留 Kafka topic，驗證初始 partition offset，並將 Checkout 和 Accounting 一起換到新 topic。它檢查空的 Valkey 世代 keyspace、無既有合成交易、付款 fixture 就緒及清空的 0700 workspace。還原時保護原 workload env 值。共用種子資料保留在原 lane 資料庫，正式案例需要另行驗證其 schema 與 seed 基準。
