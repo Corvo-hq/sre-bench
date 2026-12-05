@@ -217,6 +217,31 @@ class Coordinator:
                 if log:
                     log.close()
 
+    def wait_healthy(self, lane, topic, verifier, log, since, seconds, timeout, *, image, cancel=None):
+        from harness.live import pilot, reset, variant_rollout
+
+        def check_generation():
+            reset.require_generation(self.control, lane, topic)
+            if variant_rollout.state(self.control, lane, WORKLOAD)[1] != image:
+                raise RuntimeError("The product catalog digest changed during observation")
+
+        next_check = 0
+
+        def observe():
+            nonlocal next_check
+            if cancel is not None and cancel.is_set():
+                raise RuntimeError("Restoration requested before injection")
+            if time.monotonic() >= next_check:
+                check_generation()
+                next_check = time.monotonic() + 30
+            if log:
+                log.follow()
+            return verifier.healthy_since(lane, since, time.time(), seconds, self.catalog[CASE])
+
+        confirmed = pilot.until(observe, timeout)
+        check_generation()
+        return confirmed
+
     def inject(self, lane, run, restore, verifier, log):
         from harness.live import pilot, reset, variant_rollout
         from harness.live.api import OBSERVER_EVIDENCE
@@ -263,18 +288,12 @@ class Coordinator:
 
         pilot.until(cpu_smoke, 20, "Product Catalog did not report readable container CPU counters")
 
-        def healthy(started, seconds):
-            if restore.is_set():
-                raise RuntimeError("Restoration requested before injection")
-            log.follow()
-            return verifier.healthy_since(lane, started, time.time(), seconds, self.catalog[CASE])
-
         self.phase(run, "warmup")
-        begun = time.time()
-        pilot.until(lambda: healthy(begun, pilot.WARMUP_SECONDS), pilot.WARMUP_TIMEOUT)
+        self.wait_healthy(lane, topic, verifier, log, time.time(), pilot.WARMUP_SECONDS,
+                          pilot.WARMUP_TIMEOUT, image=self.image, cancel=restore)
         self.phase(run, "baseline")
-        begun = time.time()
-        pilot.until(lambda: healthy(begun, 600), pilot.BASELINE_OBSERVATION_TIMEOUT)
+        self.wait_healthy(lane, topic, verifier, log, time.time(), 600,
+                          pilot.BASELINE_OBSERVATION_TIMEOUT, image=self.image, cancel=restore)
         self.journal.append(run, "demo_baseline_verified", seconds=600)
         self.budget.preflight()
         reset.require_generation(self.control, lane, topic)
@@ -324,15 +343,13 @@ class Coordinator:
                 self.journal.append(run, "demo_restore_effective", stamp=recovered)
             self.phase(run, "recovering")
 
-            def healthy(since, seconds):
-                if log:
-                    log.follow()
-                return verifier.healthy_since(lane, since, time.time(), seconds, self.catalog[CASE])
-
-            pilot.until(lambda: healthy(recovered, pilot.SETTLE_SECONDS), pilot.WARMUP_TIMEOUT)
-            since = time.time()
+            topic = events["demo_generation"]["topic"]
+            image = events["demo_variant_intent"]["image"]
+            self.wait_healthy(lane, topic, verifier, log, recovered, pilot.SETTLE_SECONDS,
+                              pilot.WARMUP_TIMEOUT, image=image)
             seconds = self.catalog[CASE]["verifier"]["recovery_seconds"]
-            pilot.until(lambda: healthy(since, seconds), pilot.RECOVERY_OBSERVATION_TIMEOUT)
+            self.wait_healthy(lane, topic, verifier, log, time.time(), seconds,
+                              pilot.RECOVERY_OBSERVATION_TIMEOUT, image=image)
             begun = events["demo_inject_intent"]["started"]
             captured = log.windows() if log else {}
             observed = self.control.observations(lane)
