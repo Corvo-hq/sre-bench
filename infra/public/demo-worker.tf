@@ -1,12 +1,13 @@
 locals {
-  demo_worker_name = "sre-bench-demo-worker"
-  demo_worker_lanes = var.expose_demo ? {
+  demo_worker_name    = "sre-bench-demo-worker"
+  demo_worker_enabled = var.expose_demo && !var.demo_catalogue_only
+  demo_worker_lanes = local.demo_worker_enabled ? {
     for shop in values(local.shops) : shop.namespace => trimprefix(shop.namespace, "sre-bench-")
   } : {}
 }
 
 resource "kubernetes_service_account_v1" "demo_worker" {
-  count = var.expose_demo ? 1 : 0
+  count = local.demo_worker_enabled ? 1 : 0
 
   metadata {
     name      = local.demo_worker_name

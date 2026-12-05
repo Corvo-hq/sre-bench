@@ -128,13 +128,17 @@ async function consolePage(config) {
         }
         if (!results.length) list.append(node("p", "無符合的案例", "muted"));
     }
-    async function updateSlo() {
+    function setMetricsLink() {
         const lane = element("run-lane").value;
         if (config.links.prometheus) {
             const query = new URL("/api/v1/query", config.links.prometheus);
             query.searchParams.set("query", `histogram_quantile(0.95, sum by (le) (rate(rpc_server_call_duration_seconds_bucket{srebench_lane="${lane}",service_name="product-catalog"}[5m])))`);
             element("metrics").href = query;
         }
+    }
+    async function updateSlo() {
+        const lane = element("run-lane").value;
+        setMetricsLink();
         try {
             const snapshot = await request(`/api/slo?lane=${lane}`);
             if (element("run-lane").value !== lane) return;
@@ -158,27 +162,35 @@ async function consolePage(config) {
     }
     element("search").addEventListener("input", render);
     element("dataset").addEventListener("change", render);
-    element("run-lane").addEventListener("change", () => {
-        showRun(null);
+    if (config.catalogueOnly) {
+        buttons();
+        element("action-state").textContent = "目前僅開放案例瀏覽";
+        element("run-detail").textContent = "注入與還原等待共用演練排程接線。";
+        element("run-lane").addEventListener("change", setMetricsLink);
+        setMetricsLink();
+    } else {
+        element("run-lane").addEventListener("change", () => {
+            showRun(null);
+            updateRun();
+            updateSlo();
+        });
+        element("inject").addEventListener("click", () => command("inject"));
+        element("restore").addEventListener("click", () => command("restore"));
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) {
+                updateSlo();
+                if (!submitting) updateRun();
+            }
+        });
         updateRun();
         updateSlo();
-    });
-    element("inject").addEventListener("click", () => command("inject"));
-    element("restore").addEventListener("click", () => command("restore"));
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) {
-            updateSlo();
-            if (!submitting) updateRun();
-        }
-    });
-    updateRun();
-    updateSlo();
-    setInterval(() => {
-        if (!document.hidden && !submitting) updateRun();
-    }, 5000);
-    setInterval(() => {
-        if (!document.hidden) updateSlo();
-    }, 15000);
+        setInterval(() => {
+            if (!document.hidden && !submitting) updateRun();
+        }, 5000);
+        setInterval(() => {
+            if (!document.hidden) updateSlo();
+        }, 15000);
+    }
     try {
         cases = (await request("/api/catalogue")).cases;
         render();

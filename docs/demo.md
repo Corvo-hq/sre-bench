@@ -35,6 +35,8 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
 
 ## 部署與驗收
 
+共用 harness coordinator 尚在原主機時，可把 `expose_demo`、`publish_demo` 和 `demo_catalogue_only` 設成 `true`，常駐發布案例控制台。此模式只有 `bench-demo.corvoai.io`，關閉 lane 操作、狀態輪詢和 worker bridge，只保留既有的商店及查詢連結。正式排程和 demo worker 遷移時須共用同一個 journal 和兩組 lane 鎖，完成交接與互斥驗證後才開放注入及還原。
+
 1. 由 `infra/demo` 建置映像，推送到既有私有 K656 Artifact Registry，再將 `demo-console@sha256:…` 完整值填到私有 Terraform 設定的 `demo_image`。避免把 registry 登入權杖或其他憑證放進建置 context。
 2. 從已核對 SHA-256 的公開 `mechanisms.json` 和已 pin 的私有 suite Git commit 建立目錄。只有 UI 需要的欄位進入既有 K656 namespace 的 Secret。原始 `suite.json`、seed 和 `gold` 仍在私有 repo。先確認私有來源的存取授權及工作目錄權限。
 

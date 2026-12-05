@@ -18,6 +18,12 @@ variable "publish_demo" {
   }
 }
 
+variable "demo_catalogue_only" {
+  type        = bool
+  default     = false
+  description = "Publish just the case console, with lane operations disabled while the benchmark coordinator is unavailable."
+}
+
 variable "full_signoz" {
   type        = bool
   default     = false
@@ -44,6 +50,7 @@ locals {
   demo_services = jsondecode(file("${path.module}/../demo/services.json"))
   demo_hosts = var.expose_demo ? {
     for app in concat(["demo"], keys(local.demo_services)) : app => "bench-${app}.corvoai.io"
+    if !var.demo_catalogue_only || app == "demo"
   } : {}
   demo_host = "demo-console.${local.namespace}.svc.cluster.local"
   demo_link_hosts = merge(
@@ -63,7 +70,7 @@ locals {
           pods      = name == "quote" ? { "sre-bench-app" = name } : { "opentelemetry.io/name" = name }
           port      = spec.port
           caller    = local.demo
-        } if var.publish_demo && !try(spec.requiresLease, false)
+        } if var.publish_demo && !var.demo_catalogue_only && !try(spec.requiresLease, false)
       ]
     ]) : target.key => target },
     { for target in flatten([
@@ -74,7 +81,7 @@ locals {
           pods      = { app = app }
           port      = local.demo_services[name].port
           caller    = local.demo
-        } if var.publish_demo
+        } if var.publish_demo && !var.demo_catalogue_only
       ]
     ]) : target.key => target }
   )
@@ -142,6 +149,10 @@ resource "kubernetes_deployment_v1" "demo" {
             value = jsonencode({ for key, host in local.demo_hosts : host => key })
           }
           env {
+            name  = "DEMO_CATALOGUE_ONLY"
+            value = tostring(var.demo_catalogue_only)
+          }
+          env {
             name  = "DEMO_LINKS"
             value = jsonencode({ for key, host in local.demo_link_hosts : key => "https://${host}/" })
           }
@@ -158,10 +169,13 @@ resource "kubernetes_deployment_v1" "demo" {
             mount_path = "/catalogue"
             read_only  = true
           }
-          volume_mount {
-            name       = "bridge"
-            mount_path = "/bridge"
-            read_only  = true
+          dynamic "volume_mount" {
+            for_each = var.demo_catalogue_only ? [] : [1]
+            content {
+              name       = "bridge"
+              mount_path = "/bridge"
+              read_only  = true
+            }
           }
         }
         volume {
@@ -171,11 +185,14 @@ resource "kubernetes_deployment_v1" "demo" {
             optional    = true
           }
         }
-        volume {
-          name = "bridge"
-          secret {
-            secret_name = "demo-bridge"
-            optional    = true
+        dynamic "volume" {
+          for_each = var.demo_catalogue_only ? [] : [1]
+          content {
+            name = "bridge"
+            secret {
+              secret_name = "demo-bridge"
+              optional    = true
+            }
           }
         }
       }

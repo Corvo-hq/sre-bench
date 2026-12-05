@@ -25,6 +25,7 @@ ORIGINS = json.loads(os.environ["DEMO_LINKS"])
 ISSUER = os.environ["ACCESS_ISSUER"]
 AUDIENCES = json.loads(os.environ["ACCESS_AUDIENCES"])
 CATALOGUE = Path(os.environ.get("DEMO_CATALOGUE", "/catalogue/cases.json"))
+CATALOGUE_ONLY = os.environ.get("DEMO_CATALOGUE_ONLY") == "true"
 CALLS = BoundedSemaphore(2)
 BRIDGE = Bridge()
 COMMANDS = BoundedSemaphore(4)
@@ -128,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
         return service, email.lower()
 
     def worker_request(self, action, actor, lane, **arguments):
+        if CATALOGUE_ONLY:
+            return 503, {"error": "目前僅開放案例瀏覽，等待共用演練排程接線"}
         if not COMMANDS.acquire(blocking=False):
             return 429, {"error": "演練控制台忙碌"}
         try:
@@ -147,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/config":
             self.reply(200, {
                 "service": service, "operation": SERVICES.get(service), "links": ORIGINS,
-                "products": PRODUCTS,
+                "products": PRODUCTS, "catalogueOnly": CATALOGUE_ONLY,
             })
             return
         parsed = urlsplit(self.path)
@@ -265,5 +268,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    Thread(target=worker_listener, args=(BRIDGE,), daemon=True).start()
+    if not CATALOGUE_ONLY:
+        Thread(target=worker_listener, args=(BRIDGE,), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()
