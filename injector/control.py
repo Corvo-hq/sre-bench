@@ -145,7 +145,11 @@ class KubeConfigMaps:
         return json.loads(result.stdout)
 
     def _get(self, lane: Lane, name: str) -> dict:
-        obj = self._call(lane, ["get", "configmap", name, "-o", "json"])
+        args = ["get", "configmap", name, "-o", "json"]
+        try:
+            obj = self._call(lane, args)
+        except subprocess.TimeoutExpired:
+            obj = self._call(lane, args)
         metadata = obj["metadata"]
         labels = metadata.get("labels", {})
         if (metadata["namespace"], metadata["name"]) != (lane.namespace, name) or (

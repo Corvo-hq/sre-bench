@@ -196,7 +196,10 @@ def markdown(events):
             if ledger := stages.get("fault_orders_reconciled"):
                 facts.append(f"核對 {ledger['count']} 筆 Checkout 訂單，{ledger['missing_or_duplicate']} 筆缺失或重複")
             if failure := stages.get("failed"):
-                facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{failure['reason']}`")
+                reason = failure["reason"]
+                if failure["failed_stage"] == "reset" and "kafka-get-offsets.sh" in reason and "timed out" in reason:
+                    reason = "Kafka offset read timed out after 30 seconds"
+                facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{reason}`")
                 bounds = {
                     "warmup": ("warmup_started", "暖機"),
                     "baseline": ("baseline_started" if "baseline_started" in stages else "reset", "基線"),
