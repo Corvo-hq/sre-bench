@@ -20,4 +20,43 @@
 
 2026-12-05 審查修正後，在兩個 lane 重跑雙後端探針。Prometheus／SigNoz metric、Loki／SigNoz log、Tempo／SigNoz trace、跨 lane 隔離、規則檢查與 Alertmanager webhook 均通過。一般 lane Pod 到本 lane DB 的 TCP 5432 也已收緊。新版額外用帶 Collector 標籤的 Pod 和真實觀測、lifecycle 身分核對權限，步驟見 [K656 pilot 接線](pilot-infra.md)。
 
-`scripts/deploy.sh observability` 會為 `sre_bench_signoz` 和 `clickhouse_operator` 分別建立或沿用帶 K656 標籤的 Secret `sre-bench-clickhouse-auth` 和 `sre-bench-clickhouse-operator-auth`。各自使用獨立的隨機密碼。ClickHouse operator 從自己的 Secret 讀取使用者名稱與密碼，Helm 升級會移除 chart 原先產生的 operator Secret。既有試跑的切換安排在兩個 lane 都暫停的維護時段。升級後確認 `signoz-clickhouse-operator` Deployment 就緒，並執行 `scripts/verify-observability.sh` 驗證雙後端讀寫。
+## ClickHouse 密碼輪替
+
+`scripts/deploy.sh observability` 會為 `sre_bench_signoz` 和 `clickhouse_operator` 分別建立或沿用帶 K656 標籤的 Secret `sre-bench-clickhouse-auth` 和 `sre-bench-clickhouse-operator-auth`。各自使用獨立的隨機密碼。首次部署新版時，Helm 會移除 chart 原先產生的 operator Secret。
+
+兩條 lane 都暫停後，一次輪替一個帳號。在 repo 根目錄使用 Bash，並保持命令追蹤關閉。先依下節記下 CHI 的 task ID，以及待輪替帳號在 `chop-generated-users.xml` 的現行雜湊供程序內比對。下例輪替 operator。輪替應用帳號時，將 `secret` 改為 `sre-bench-clickhouse-auth`、`account` 改為 `sre_bench_signoz`。
+
+```bash
+set -euo pipefail
+set +x
+source scripts/gcp.env.sh
+obs() { kubectl --context="$SRE_BENCH_CONTEXT" -n sre-bench-observability "$@"; }
+secret=sre-bench-clickhouse-operator-auth
+account=clickhouse_operator
+test "$(obs get secrets -l "$labels" --field-selector "metadata.name=$secret" -o name)" = "secret/$secret"
+python3 - "$account" <<'PY' | obs patch secret "$secret" --type=merge --patch-file=/dev/stdin -o name
+import hashlib
+import json
+import secrets
+import sys
+
+password = secrets.token_hex(32)
+print(json.dumps({"stringData": {
+    "username": sys.argv[1],
+    "password": password,
+    "password_sha256_hex": hashlib.sha256(password.encode()).hexdigest(),
+}}))
+PY
+```
+
+重新啟動 `deployment/signoz-clickhouse-operator` 並等候 rollout 完成。Secret 名稱相同時，重跑 Helm 會沿用原 Pod 設定，已啟動的 Pod 要靠 rollout 重新載入密碼。若 CHI 沒有產生新任務，給 `clickhouseinstallation/signoz-clickhouse` 一個新的 `spec.taskID` 觸發調和，例如將 `uuid.uuid4()` 產生的 UUID 用 `kubectl patch --type=merge` 寫入。等 CHI 的新任務到達 `Completed` 並確認伺服器側雜湊已更新。
+
+若輪替應用帳號，等 ClickHouse 套用新雜湊後，重啟 `statefulset/signoz` 和 `deployment/signoz-otel-collector`，讓它們重新讀取環境變數。保留現有 CHI、StatefulSet 與資料卷。確認下節檢查全部通過再恢復試跑。若輪替失敗，維持暫停並先定位尚未套用新設定的元件；光做 Helm rollback 無法還原獨立管理的 Secret。
+
+## SigNoz 升級驗證
+
+在共同維護時段從 repo 根目錄執行 `scripts/deploy.sh observability`。等 operator、SigNoz StatefulSet、Collector 與 ClickHouse 就緒後，驗證下列項目。
+
+1. 升級前記下 `clickhouseinstallation/signoz-clickhouse` 的 `.status.taskID`。升級或輪替後確認 `.status.status` 是 `Completed`，且 `.status.taskID` 與先前不同。檢查新 operator Pod 在該次調和期間的日誌，確認沒有 `Authentication failed` 或 `Code: 516`。
+2. 從 `chi-signoz-clickhouse-common-usersd` 的 `chop-generated-users.xml` 解析待切換帳號的 `password_sha256_hex`，只回報比對結果。首次切換時，`clickhouse_operator` 須離開原廠預設雜湊；後續輪替時，待輪替帳號的雜湊須與輪替前不同。以新 exporter Pod 的 ClickHouse 指標確認 operator 帳號可實際查詢。
+3. 執行 `scripts/verify-observability.sh`。兩個 lane 各送出帶唯一識別碼的新指標、日誌和 trace。確認兩條觀測管線都查回該筆資料、跨 lane 查詢回空，且總結果為 `passed: true`。再用以 `secretKeyRef` 載入 `sre-bench-clickhouse-auth` 的探針，以 `sre_bench_signoz` 查詢剛寫入的 trace，核對應用帳號可以讀取。只記錄查詢是否成功及探針識別碼。
