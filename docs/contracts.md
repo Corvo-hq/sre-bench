@@ -47,8 +47,8 @@ Alertmanager 使用 `POST http://alert-receiver.sre-bench-observability:8080/ale
 - T21 的 60 秒設定依序在同一合成 key 上開三個 20 秒的列鎖交易，讓入帳佇列累積延遲。每段持鎖以 22 秒 SQL statement timeout 為上限，替 Npgsql 預設的 30 秒命令逾時保留餘裕。還原終止該 run 的持鎖連線，並核對實際成功的 Checkout 訂單是否入帳。[Npgsql 命令逾時](https://www.npgsql.org/doc/connection-string-parameters.html#timeouts-and-keepalive)
 - V24 啟動同 lane 的舊版 Shipping 工作負載，從發布器驗證其正常報價。新版用自己的 digest 過完整基線。注入期間 Shipping 代理將連線交替送至兩個版本，獨立 verifier 要求兩個版本的路由訊號、配送欄位錯誤與 SLO breach 同窗出現。
 - 私有 Gateway 提供 HTTPS 與 lane hostname 憑證。正式 reset 需從 lane 驗證私有 DNS、SNI 與掛載信任根，Kubernetes API TLS 及 lane 內 Service 連線另行核對。
-- Gateway 預算守衛每 15 分鐘要求新 GCP 估算或費用樣本。目前 corvo-qa 帳號看不到費用匯出資料集。估算採 K656 節點上限、磁碟及 registry 映像大小，另含 GKE、Gateway 及用量餘裕。Cloud Build 採 K656 建置身分及標籤的實際執行分鐘並逐筆向上取整，另保留後續建置預算。Registry 映像合計可能重複估算共用層。樣本寫入來源、盤點與時間戳。API 暫時失敗時按原間隔重試，樣本過期時預算守衛停發。費用為規劃估算，無法對帳。
-  [GKE 定價](https://cloud.google.com/kubernetes-engine/pricing)・[Compute Engine 定價](https://cloud.google.com/products/compute/pricing/general-purpose)・[Cloud Load Balancing 定價](https://cloud.google.com/load-balancing/pricing)・[Cloud Build 定價](https://cloud.google.com/build/pricing)・[Artifact Registry 定價](https://cloud.google.com/artifact-registry/pricing)
+- Gateway 預算守衛每 15 分鐘要求新 GCP 估算或費用樣本。目前 corvo-qa 帳號看不到費用匯出資料集。估算採 K656 節點上限、磁碟及 registry 映像大小，另含 GKE、Gateway 及用量餘裕。Cloud Build 採 K656 建置身分及標籤的實際執行分鐘並逐筆向上取整，另保留後續建置預算。Registry 映像合計可能重複估算共用層。未提供大小的多架構索引採各子映像的盤點值，索引中繼資料由用量餘裕涵蓋。樣本寫入來源、盤點與時間戳。API 暫時失敗時按原間隔重試，樣本過期時預算守衛停發。費用為規劃估算，無法對帳。
+  [GKE 定價](https://cloud.google.com/kubernetes-engine/pricing)・[Compute Engine 定價](https://cloud.google.com/products/compute/pricing/general-purpose)・[Cloud Load Balancing 定價](https://cloud.google.com/load-balancing/pricing)・[Cloud Build 定價](https://cloud.google.com/build/pricing)・[Artifact Registry 定價](https://cloud.google.com/artifact-registry/pricing)・[DockerImage 欄位](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.dockerImages)
 
 ## Pilot 映像變體
 

@@ -16,6 +16,7 @@ from catalog.loader import load_catalog
 from harness.adapters import AgentRequest, Answer, Trigger, make_stub
 from harness.analysis import cohen_kappa, holm, paired_t, primary, time_to_event, wilson
 from harness.broker import BareGitDrafts, Broker, Patch, ResourcePolicy, SANDBOX_REPO
+from harness.cloud_cost import registry_size_bytes
 from harness.evidence import EvidenceTools, Snapshot
 from harness.gateway import Budget, BudgetLimit, Gateway, HAIKU, SONNET, Reply, Usage
 from harness.grader import Gold, export_review, grade, judge
@@ -35,6 +36,21 @@ from harness.webhook import ingest
 from injector.catalog_cpu import CatalogCPU, CatalogCPUFault
 from injector.control import CARD_LABEL, ImageAttestation, Injector, LANE_LABEL, MANAGED_LABEL, Lane, MemoryControl
 from injector.verifier import SLOS, Verifier
+
+
+class CloudInventoryTests(unittest.TestCase):
+    def test_unmeasured_image_index_keeps_child_manifest_sizes(self):
+        images = [
+            {"metadata": {"mediaType": "application/vnd.oci.image.index.v1+json", "imageSizeBytes": "None"}},
+            {"metadata": {"mediaType": "application/vnd.oci.image.manifest.v1+json", "imageSizeBytes": "4096"}},
+            {"metadata": {"mediaType": "application/vnd.oci.image.manifest.v1+json", "imageSizeBytes": "1024"}},
+        ]
+        self.assertEqual(registry_size_bytes(images), 5120)
+
+    def test_unmeasured_image_manifest_fails_the_sample(self):
+        images = [{"metadata": {"mediaType": "application/vnd.oci.image.manifest.v1+json", "imageSizeBytes": "None"}}]
+        with self.assertRaisesRegex(ValueError, "invalid Docker image size"):
+            registry_size_bytes(images)
 
 
 class CatalogCPUObservationTests(unittest.TestCase):
