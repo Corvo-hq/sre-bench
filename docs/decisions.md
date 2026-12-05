@@ -40,6 +40,7 @@
 - 使用 Kubernetes namespace 分隔兩份 OpenTelemetry Demo 3.1.0，Helm chart 0.42.8 固定 SHA-256，執行映像鎖 OCI digest。各 lane 的 PostgreSQL、Kafka 與付款記錄各用專屬磁碟。Valkey 保存可重建的購物車狀態。
 - 付款 mock 以 trace ID 做冪等鍵，SQLite 保存付款結果。承運 mock 使用合成地址產生報價。Kafka 使用單 broker，Controller 開機時可經本 lane Service 找到自己。端點由 Gateway Host 分流。
 - 每個 lane 的 PostgreSQL 管理員和應用密碼分開隨機產生。`sre-bench-lane-db` Secret 提供 `postgres-password`、`app-password` 及 Accounting、Product Catalog 各自的 DSN。部署以 `secretKeyRef` 注入，且同步輪替既有磁碟中的 PostgreSQL 角色密碼。TCP 5432 只開給 Accounting、Product Catalog 和唯讀觀測 Pod。`pg_hba` 限制 Pod 網段的資料庫、登入角色和認證方式，遠端禁止使用管理員帳號。事件與 lifecycle Role 移除直接讀取 Pod 與 Deployment 的權限，lifecycle 改用受控 HTTPS 狀態查詢。
+- 2026-12-05，I34 第三輪的 PostgreSQL OOM 造成健康基線逾時。兩條 lane 在維護窗口的工作集為 57／66 MiB，容器 cgroup 峰值為 93.2／100.0 MiB，舊上限為 100 MiB。實測 `shared_buffers` 為 128 MiB，`work_mem` 為每個查詢執行節點 4 MiB，雜湊操作可用 8 MiB，autovacuum 最多三個 worker 各用 64 MiB。把 `astronomy-db` 的記憶體 request 設為 512 MiB、limit 設為 768 MiB，為並行查詢、維護和檔案快取預留空間，沿用 PostgreSQL 參數與 50m CPU request。兩台節點的記憶體排程用量在調整前為 52%／47%，足以容納兩個 request 的增量。
 - Lane、edge 和觀測 namespace 強制 Pod Security `baseline`。Build 和 HTTPS namespace 強制 `restricted`。
 - 固定 Locust 種子 656，各 lane 五個使用者每秒各約四個任務。任務權重為瀏覽、購物車、checkout 各 70／20／10，checkout 另有一次寫入購物車，因此 HTTP 請求速率略高於任務速率。訂單 ID 與 trace ID 用於對帳，付款 mock 只取得冪等鍵和合成收據 ID。
 - 健康門檻為 checkout 成功率至少 99%、成功 checkout p95 不超過 750 ms、入帳 p95 不超過 30 秒，並要求成功訂單、明細和承運記錄齊全及恰好一次付款。入帳時間自該筆 checkout 開始計。
