@@ -1,6 +1,7 @@
 """Controlled private payment fixture quota in front of the lane receipt store."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from os import write
 from pathlib import Path
 import re
 import time
@@ -66,7 +67,8 @@ class Payment(BaseHTTPRequestHandler):
             10, 20, 35
         ) and int(trace[-8:-1], 16) % 100 < profile["intensity"]:
             self.respond(429, b'{"error":"fixture quota exceeded"}', retry_after="1")
-            print("PAYMENT_LIMIT " + json.dumps({"trace": trace, "time": time.time()}), flush=True)
+            payload = json.dumps({"trace": trace, "time": time.time()})
+            write(1, f"PAYMENT_LIMIT {payload}\n".encode())
             return
         self.forward(body)
 
