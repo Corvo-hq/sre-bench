@@ -49,3 +49,7 @@
 ClickHouse 取樣最高 2,482m CPU。2.5 核上限在這輪觀測的 6,020 個 cgroup period 中觸發 3,671 次節流。
 
 負載後透過 Grafana 堆疊及 SigNoz 查回兩條 lane 新送出的指標、日誌與 trace。以 SigNoz 的 ClickHouse 應用身分再次查回兩筆新 trace，並確認 Alertmanager webhook 收到測試事件。
+
+### 固定 lane 節點數後的短驗證
+
+17:24–17:27（UTC+8），將 lane 池固定為兩台並重新分散應用後，兩條 lane 各跑 180 秒，均通過。各有 348 筆成功 checkout，漏單、重單和付款核對異常均為零。Checkout p95 分別為 160.556／136.486 ms。每台節點取樣九次，兩台 lane 節點 CPU 峰值為 60%／28%，觀測節點為 77%。兩台 lane 節點保持 Ready 且可排程。這次量測驗證固定節點容量，ClickHouse 資源調整後另跑兩條完整 600 秒基線。
