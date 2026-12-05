@@ -7,7 +7,7 @@ scripts/public-cases.py .orch/report-preview
 python3 -m http.server 8906 --bind 127.0.0.1 --directory .orch/report-preview
 ```
 
-[機制目錄](../report/data/mechanisms.json)來自 `sre-bench` 的 `cffba06`。[試跑快照](../report/data/pilot.json)以 `k656-pilot-report.json` 的日誌和同一 commit 的 `docs/pilot-report.md` 表格合併。資料截點取現有紀錄時間，預算樣本有自己的盤點時間。
+[機制目錄](../report/data/mechanisms.json)取自 [harness PR #2](https://github.com/Corvo-hq/sre-bench/pull/2) 的 `harness/s04-s05` 分支，固定於 commit `cffba06`。[試跑快照](../report/data/pilot.json)以 `k656-pilot-report.json` 的日誌和[同一 commit 的試跑表格](https://github.com/Corvo-hq/sre-bench/blob/cffba0617c79ae6c251912e8eb3df3d1fb6450db/docs/pilot-report.md)合併。資料截點取現有紀錄時間，預算樣本有自己的盤點時間。
 
 首頁進度以「至少一筆完整通過」計算機制數。階段圖表和題卡以實際試跑紀錄為單位，首次執行與每次補跑各計一筆。完整通過需要健康基線、注入後的機制訊號與服務超標出現在同一觀測窗、還原、恢復驗收、訂單核對和清理。四款產品的正式評分尚待實測。
 

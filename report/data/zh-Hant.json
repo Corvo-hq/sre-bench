@@ -3,6 +3,34 @@
     "configuration": "設定", "resources": "資源", "network": "網路", "dependency": "相依服務",
     "data": "資料", "deployment": "版本回歸", "cascade": "連鎖故障", "intermittent": "間歇故障", "healthy": "健康對照"
   },
+  "candidate_labels": {
+    "difficulty": {"easy": "初階", "medium": "中階", "hard": "進階", "control": "對照"},
+    "phase": {"early": "試驗前段", "middle": "試驗中段", "late": "試驗後段"},
+    "traffic": {"steady": "穩定流量", "mixed": "混合流量", "step": "流量突然升高"},
+    "condition": {
+      "peak": "尖峰情境", "steady": "穩定情境", "tenant-a": "租戶 A", "tenant-b": "租戶 B",
+      "region-a": "區域 A", "region-b": "區域 B", "partition-a": "分割區 A", "partition-b": "分割區 B",
+      "replica-a": "副本 A", "replica-b": "副本 B", "checkout-peak": "結帳尖峰", "browse-peak": "瀏覽尖峰",
+      "route-a": "路由 A", "route-b": "路由 B", "dataset-a": "資料集 A", "dataset-b": "資料集 B",
+      "routine-rollout": "例行版本發布", "near-threshold": "接近門檻", "scheduled-review": "排程審查",
+      "currency-a": "幣別 A", "currency-b": "幣別 B", "catalog-mix-a": "商品目錄組合 A", "catalog-mix-b": "商品目錄組合 B"
+    },
+    "intensity_unit": {
+      "concurrent retries": "同時重試 {value} 次", "connections": "{value} 條連線",
+      "distinct keys": "{value} 個不同鍵值", "fixture events": "{value} 筆測試事件",
+      "fixture rebalances": "{value} 次測試重分配", "messages": "{value} 則訊息",
+      "millicores": "{value} 毫核心", "milliseconds": "{value} 毫秒", "percent": "{value}%",
+      "percent boundary traffic": "邊界流量占 {value}%", "percent cache misses": "快取未命中率 {value}%",
+      "percent free target": "可用空間目標為 {value}%", "percent mixed traffic": "混合流量占 {value}%",
+      "percent of fixture cache": "占測試快取 {value}%", "percent of healthy quota": "占正常額度 {value}%",
+      "percent of requests": "占請求 {value}%", "percent retry traffic": "重試流量占 {value}%",
+      "percent skew": "偏斜比例 {value}%", "percent variant traffic": "變體流量占 {value}%",
+      "seconds": "{value} 秒", "seconds TTL": "有效期 {value} 秒",
+      "seconds between changes": "每隔 {value} 秒變更", "seconds between starts": "啟動間隔 {value} 秒",
+      "seconds idle": "閒置 {value} 秒", "seconds offset": "時間偏移 {value} 秒",
+      "seconds overlap gap": "重疊間隔 {value} 秒"
+    }
+  },
   "mechanisms": {
     "C01": ["付款等待時間太短", "縮短結帳服務等待付款回覆的時間。", "付款逾時增加，結帳未達服務目標。"],
     "C02": ["結帳流量分配失衡", "讓少量測試流量流向正在過渡的結帳版本。", "過渡版本的錯誤增加，結帳未達服務目標。"],

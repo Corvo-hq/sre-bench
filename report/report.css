@@ -101,6 +101,10 @@ meter::-moz-meter-bar { background: var(--green); border-radius: 1rem; }
 .overview-stats dt { color: var(--muted); font-size: .875rem; }
 .overview-stats dd { margin-top: .2rem; font: 800 clamp(1.9rem, 4.2vw, 2.9rem)/1.15 var(--mono); letter-spacing: -.075em; white-space: nowrap; }
 .overview-stats dd span { font: 500 .83rem/1.2 var(--sans); letter-spacing: 0; color: var(--muted); }
+.formal-summary { margin-top: .6rem; color: var(--muted); font-size: .875rem; }
+.candidate-details { margin-top: .75rem; color: var(--muted); font-size: .875rem; }
+.candidate-details summary { cursor: pointer; }
+.candidate-details p { margin-top: .4rem; }
 .section { margin-block: clamp(2.25rem, 6vw, 4.75rem); }
 .section-heading { display: flex; align-items: end; justify-content: space-between; gap: .75rem 1.5rem; margin-bottom: 1.2rem; }
 .section-heading h2, .report-detail h2 { font-size: clamp(1.6rem, 3vw, 2.35rem); font-weight: 800; line-height: 1.2; letter-spacing: -.045em; }

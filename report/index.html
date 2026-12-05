@@ -20,7 +20,7 @@
   <section id="overview" class="overview" aria-labelledby="overview-title">
     <div class="hero">
       <div class="hero-copy">
-        <p class="context"><span></span> K656 <span class="context-divider"></span> 無代理試跑</p>
+        <p class="context"><span></span> K656 <span class="context-divider"></span> 尚未接入 AI SRE 產品</p>
         <h1 id="overview-title">故障試跑報告</h1>
         <p class="intro">在合成電商上驗證故障能觸發、看得見，且能順利還原。下一階段再比較四款 AI SRE 產品的診斷與修復能力。</p>
         <p class="product-names">$names</p>
@@ -40,6 +40,7 @@
       <div><dt>獨立試跑環境</dt><dd>$lanes <span>條 lane</span></dd></div>
       <div><dt>累計試跑紀錄</dt><dd>$attempts <span>輪</span></dd></div>
     </dl>
+    $formal_summary
   </section>
 
   <section id="results" class="section" aria-labelledby="results-title">
@@ -52,7 +53,7 @@
         <canvas id="timeline-chart" aria-hidden="true" hidden></canvas>
         <details class="timeline-details" open><summary>首次通過時間</summary><ol id="timeline-points">$timeline</ol></details>
       </article>
-      <article class="panel"><h3>GCP 花費</h3><p>$cost_date</p>$cost_chart<p class="cost-note">預留額為另外估出的後續資源費用。</p></article>
+      <article class="panel"><h3>GCP 花費</h3>$cost_chart</article>
     </div>
   </section>
 
@@ -61,7 +62,7 @@
     <div class="toolbar" id="catalog-tools" hidden>
       <label>搜尋 <input type="search" id="search" placeholder="編號、題名或訊號"></label>
       <label>類別 <select id="category"><option value="">所有類別</option>$category_options</select></label>
-      <label>範圍 <select id="scope"><option value="">全部機制</option><option value="pilot">Pilot 機制</option><option value="planned">未排入 pilot</option></select></label>
+      <label>範圍 <select id="scope"><option value="">全部機制</option><option value="pilot">Pilot 機制</option><option value="planned">未排入本階段試跑</option></select></label>
     </div>
     <p id="filter-count" class="filter-count" role="status" tabindex="-1" hidden></p>
     <p id="catalog-notice" class="notice" role="status" hidden></p>

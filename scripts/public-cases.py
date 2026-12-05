@@ -69,6 +69,9 @@ def markdown_runs(markdown):
             if run_id and times:
                 runs[run_id[0]] = {"mechanism": mechanism, "lane": lane, "times": times,
                                    "last": max(times.values()), "passed": False}
+                round_label, delimiter, _ = label.partition(" · ")
+                if delimiter:
+                    runs[run_id[0]]["round_label"] = round_label
         elif match := re.match(r"^- [A-Z]\d{2} `([a-f0-9]{32})`。", line):
             run = runs.get(match[1])
             if run:
@@ -90,6 +93,8 @@ def pilot_snapshot(events, markdown):
             # The journal has exact acceptance checks. Prefer it when it records the same stages.
             if previous is None or run["times"].keys() - previous["times"].keys() or run["last"] > previous["last"]:
                 runs[run_id] = run
+            elif "round_label" in run:
+                previous["round_label"] = run["round_label"]
     cost = None
     if match := COST.search(markdown):
         as_of, accrued, reserved = match.groups()
@@ -104,6 +109,8 @@ def formal_cases(path, mechanisms):
     suite = read_json(path)
     cases = []
     for key in ("formal", "formal_healthy"):
+        if key not in suite:
+            raise ValueError(f"{path.name} is missing the {key!r} field")
         for raw in suite[key]:
             if not re.fullmatch(r"case_[a-f0-9]{32}", raw["id"]):
                 raise ValueError("Invalid formal case identifier")
@@ -149,8 +156,7 @@ def card(mechanism, runs, categories):
           <div><dt>已注入</dt><dd>{injected}</dd></div><div><dt>完整通過</dt><dd>{passed}</dd></div></dl>
           <a class="run-link" href="pilot-report.html#{code}">看 {len(runs)} 筆試跑紀錄</a>'''
     else:
-        state, status = "planned", "正式評測候選"
-        result = '<p class="card-unrun">未排入本階段試跑</p>'
+        state, status, result = "planned", "未排入本階段試跑", ""
     return f'''<article id="case-{code}" class="case-card" data-category="{category}" data-state="{state}" data-signals="{signal_ids}">
       <div class="case-top"><span class="case-id">{code}</span><span>{label}</span><span class="case-status {state}">{status}</span></div>
       <h3>{title}</h3><p class="case-en">{source_title}</p>
@@ -165,15 +171,17 @@ def run_details(by_mechanism, mechanisms):
         if not mechanism["pilot"]:
             continue
         rows = []
-        for run in by_mechanism[code]:
+        for number, run in enumerate(by_mechanism[code], 1):
             times = run["times"]
             cells = "".join(f"<td>{local_date(times[stage]) if stage in times else '—'}</td>" for stage in STAGES)
             state = "完整通過" if run["passed"] else "未完整通過"
-            rows.append(f"<tr><th scope=\"row\">{escape(run['lane'])}</th>{cells}<td>{state}</td></tr>")
-        contents = ''.join(rows) or '<tr><td colspan="8">尚未有試跑紀錄</td></tr>'
+            label = escape(run.get("round_label", ""))
+            round_name = f"第 {number} 筆 · {label}" if label else f"第 {number} 筆"
+            rows.append(f'<tr><th scope="row">{round_name}</th><td>{escape(run["lane"])}</td>{cells}<td>{state}</td></tr>')
+        contents = "".join(rows) or '<tr><td colspan="9">尚未有試跑紀錄</td></tr>'
         sections.append(f'''<section class="run-section" id="{escape(code)}"><h2>{escape(code)} · {escape(mechanism['title_zh'])}</h2>
           <div class="table-scroll" tabindex="0" role="region" aria-label="{escape(code)} 試跑紀錄"><table>
-          <thead><tr><th scope="col">Lane</th><th scope="col">基線通過</th><th scope="col">注入開始</th>
+          <thead><tr><th scope="col">輪次</th><th scope="col">Lane</th><th scope="col">基線通過</th><th scope="col">注入開始</th>
           <th scope="col">同窗超標</th><th scope="col">還原</th><th scope="col">恢復通過</th><th scope="col">清理</th>
           <th scope="col">結果</th></tr></thead><tbody>{contents}</tbody></table></div></section>''')
     return "".join(sections)
@@ -215,22 +223,28 @@ def build(output, catalog, snapshot, holdout_path):
                   zip(("基線通過", "實際注入", "完整通過"), stage_counts(runs))]
     if cost := snapshot["cost"]:
         accrued, reserved = cost["accrued_cents"], cost["reserved_cents"]
-        cost_rows = [("已發生", accrued, f"US${accrued / 100:,.2f}"), ("預估預留", reserved, f"US${reserved / 100:,.2f}")]
-        cost_chart = f'<ul class="bars cost-bars">{bars(cost_rows, max(accrued, reserved, 1))}</ul>'
-        cost_date = f'{local_date(cost["as_of"])} 盤點 · 依資源與單價估算'
+        cost_rows = [("已發生", accrued, f"US${accrued / 100:,.2f}"), ("後續預留", reserved, f"US${reserved / 100:,.2f}")]
+        cost_chart = f'''<p>{local_date(cost["as_of"])} 盤點</p>
+          <ul class="bars cost-bars">{bars(cost_rows, max(accrued, reserved, 1))}</ul>
+          <p class="cost-note">後續預留是在已發生費用之外另外估列的金額。兩筆金額均供規劃，帳務以實際帳單為準。</p>'''
     else:
-        cost_chart, cost_date = '<p class="muted">此快照沒有費用樣本。</p>', ""
+        cost_chart = '<p class="muted">此快照沒有費用樣本。</p>'
     options = "".join(f'<option value="{escape(key)}">{escape(label)}</option>' for key, label in categories.items())
     link = '<a href="#catalog" data-show-formal>瀏覽正式候選</a>' if cases else ''
+    formal_summary = ""
+    if cases:
+        candidate_count = sum(case["fault_id"] is not None for case in cases)
+        formal_summary = (f'<p class="formal-summary">正式題庫有 {candidate_count} 題候選，'
+                          f'另有 {len(cases) - candidate_count} 題健康對照。</p>')
     coverage = local_date(runs[-1]["last"]) if runs else "尚無試跑紀錄"
     values = dict(total=total, passed=passed, pct=pct, lanes=lanes, count=len(mechanisms), attempts=len(runs),
                   products=len(PRODUCTS), names=" · ".join(PRODUCTS), as_of=coverage,
                   date_iso=escape(runs[-1]["last"]) if runs else "",
                   distribution=bars(distribution, max(category_counts.values(), default=1)),
-                  stage_bars=bars(stage_rows, max(len(runs), 1)), cost_chart=cost_chart, cost_date=cost_date,
+                  stage_bars=bars(stage_rows, max(len(runs), 1)), cost_chart=cost_chart,
                   timeline=timeline(by_mechanism), category_options=options,
                   cards="".join(card(m, by_mechanism[m["id"]], categories) for m in mechanisms.values()),
-                  formal_link=link, formal_count=len(cases),
+                  formal_link=link, formal_count=len(cases), formal_summary=formal_summary,
                   products_table="".join(f'<tr><th scope="row">{name}</th><td colspan="3">待評測</td></tr>' for name in PRODUCTS))
     output.mkdir(parents=True, exist_ok=True)
     for filename, fields in (("index.html", values), ("pilot-report.html", {"runs": run_details(by_mechanism, mechanisms), "as_of": coverage})):
@@ -240,7 +254,9 @@ def build(output, catalog, snapshot, holdout_path):
         copyfile(SITE / filename, output / filename)
     write_json(output / "mechanisms.json", catalog)
     write_json(output / "formal-cases.json", {"cases": cases, "categories": categories,
-        "mechanisms": {code: {key: m[key] for key in ("title_zh", "category", "injection", "signals")}
+        "labels": zh["candidate_labels"],
+        "mechanisms": {code: {"intensity_unit": m.get("variants", {}).get("intensity_unit"),
+                             **{key: m[key] for key in ("title_zh", "category", "injection", "signals")}}
                        for code, m in mechanisms.items()} if cases else {}})
 
 

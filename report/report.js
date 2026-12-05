@@ -44,6 +44,12 @@
   const timeLabel = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
+  const dayLabel = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+  });
+  const shortDayLabel = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit',
+  });
 
   function drawTimeline() {
     if (!chartContext || !points.length) return;
@@ -60,6 +66,9 @@
     const top = 10;
     const bottom = height - 25;
     const last = points.at(-1);
+    const crossesMidnight = dayLabel.format(points[0]) !== dayLabel.format(last);
+    const tickLabel = stamp => crossesMidnight
+      ? `${shortDayLabel.format(stamp)} ${timeLabel.format(stamp)}` : timeLabel.format(stamp);
     const duration = Math.max(last - points[0], 3_600_000);
     const start = points[0] - duration * .07;
     const end = last + duration * .03;
@@ -80,9 +89,9 @@
     }
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    ctx.fillText(timeLabel.format(points[0]), left, bottom + 8);
+    ctx.fillText(tickLabel(points[0]), left, bottom + 8);
     ctx.textAlign = 'right';
-    if (points.length > 1) ctx.fillText(timeLabel.format(last), right, bottom + 8);
+    if (points.length > 1) ctx.fillText(tickLabel(last), right, bottom + 8);
     const trace = () => {
       ctx.beginPath();
       ctx.moveTo(left, y(0));
@@ -129,9 +138,6 @@
     card, haystack: normalize(`${card.textContent} ${card.dataset.signals}`),
   }));
   const pageSize = 12;
-  const difficulty = { easy: '初階', medium: '中階', hard: '進階', control: '對照' };
-  const phases = { early: '前段', middle: '中段', late: '後段' };
-  const traffic = { steady: '穩定流量', mixed: '混合流量', peak: '尖峰流量', burst: '突發流量' };
   const healthy = category.querySelector('option[value="healthy"]');
   let formalData;
   let formalRequest;
@@ -145,28 +151,24 @@
   }
 
   function formalCard(item) {
-    const { candidate, mechanism, categoryKey } = item;
+    const { candidate, mechanism, categoryKey, difficulty, config } = item;
     const card = element('article', 'case-card');
     const top = element('div', 'case-top');
     top.append(element('span', 'case-id', candidate.fault_id || 'CONTROL'),
       element('span', '', formalData.categories[categoryKey]),
-      element('span', 'case-status', difficulty[candidate.difficulty] || candidate.difficulty));
+      element('span', 'case-status', difficulty));
     const description = element('dl', 'case-description');
-    const config = [traffic[candidate.traffic] || candidate.traffic,
-      `${phases[candidate.phase] || candidate.phase}發生`, candidate.condition,
-      candidate.intensity == null ? '' : `強度 ${candidate.intensity}`].filter(Boolean).join(' · ');
-    for (const [label, value] of [
-      ['測試條件', config],
-      ['怎麼注入', mechanism?.injection || '在相同環境送出正常合成流量。'],
-      ['預期訊號', mechanism?.signals || '服務維持健康，沒有故障訊號或服務超標。'],
-    ]) {
-      const group = element('div');
-      group.append(element('dt', '', label), element('dd', '', value));
-      description.append(group);
-    }
+    const conditions = element('div');
+    conditions.append(element('dt', '', '測試條件'), element('dd', '', config));
+    description.append(conditions);
+    const details = element('details', 'candidate-details');
+    details.append(element('summary', '', mechanism ? '注入方式、預期訊號與案號' : '預期訊號與案號'));
+    if (mechanism) details.append(element('p', '', mechanism.injection));
+    details.append(element('p', '', mechanism?.signals || '服務維持健康，沒有故障訊號或服務超標。'),
+      element('p', 'case-en', candidate.id));
+    const status = mechanism ? '正式候選 · 待評測' : '健康對照 · 待評測';
     card.append(top, element('h3', '', mechanism?.title_zh || '健康對照'),
-      element('p', 'case-en', candidate.id), description,
-      element('p', 'card-unrun', '正式評測候選 · 待驗證'));
+      description, details, element('p', 'card-unrun', status));
     return card;
   }
 
@@ -174,11 +176,20 @@
     const response = await fetch('formal-cases.json');
     if (!response.ok) throw Error(`HTTP ${response.status}`);
     const data = await response.json();
+    const labels = data.labels;
     const items = data.cases.map(candidate => {
       const mechanism = data.mechanisms[candidate.fault_id];
       const categoryKey = mechanism?.category || 'healthy';
-      const haystack = normalize(`${Object.values(candidate).join(' ')} ${Object.values(mechanism || {}).join(' ')} ${data.categories[categoryKey]} ${difficulty[candidate.difficulty] || ''}`);
-      return { candidate, mechanism, categoryKey, haystack };
+      const difficulty = labels.difficulty[candidate.difficulty] || candidate.difficulty;
+      const intensityFormat = labels.intensity_unit[mechanism?.intensity_unit] || '強度 {value}';
+      const config = [
+        labels.traffic[candidate.traffic] || candidate.traffic,
+        labels.phase[candidate.phase] || candidate.phase,
+        labels.condition[candidate.condition] || candidate.condition,
+        candidate.intensity == null ? '' : intensityFormat.replace('{value}', candidate.intensity),
+      ].filter(Boolean).join(' · ');
+      const haystack = normalize(`${Object.values(candidate).join(' ')} ${Object.values(mechanism || {}).join(' ')} ${data.categories[categoryKey]} ${difficulty} ${config}`);
+      return { candidate, mechanism, categoryKey, difficulty, config, haystack };
     });
     return { ...data, items };
   }
@@ -217,13 +228,13 @@
     }
 
     if (!formalData) {
-      count.textContent = '載入正式候選…';
+      count.textContent = '載入題庫案例…';
       if (formalRequest) return;
       formalRequest = loadFormal();
       try {
         formalData = await formalRequest;
       } catch {
-        if (scope.value === 'formal') count.textContent = '無法載入正式候選。請切換範圍後再試。';
+        if (scope.value === 'formal') count.textContent = '無法載入題庫案例。請切換範圍後再試。';
         return;
       } finally {
         formalRequest = undefined;
@@ -235,14 +246,14 @@
     page = Math.min(page, Math.max(0, pages - 1));
     const offset = page * pageSize;
     formalCards.replaceChildren(...items.slice(offset, offset + pageSize).map(formalCard));
-    count.textContent = `找到 ${items.length} / ${formalData.items.length} 筆正式候選`;
+    count.textContent = `找到 ${items.length} / ${formalData.items.length} 筆題庫案例`;
     if (items.length) {
       pagination.hidden = pages <= 1;
       previous.disabled = page === 0;
       next.disabled = page >= pages - 1;
       pageLabel.textContent = `第 ${page + 1} / ${pages} 頁`;
     } else {
-      notice.textContent = '找不到符合條件的正式候選。';
+      notice.textContent = '找不到符合條件的題庫案例。';
       notice.hidden = false;
     }
   }
