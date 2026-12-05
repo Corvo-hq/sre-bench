@@ -131,7 +131,7 @@ def markdown(events, cloud_budget=None):
     complete = sum(any(passed(stages) for _, _, stages in attempts) for attempts in results.values())
     total = sum(definition["pilot"] for definition in catalog.values())
     yield ""
-    yield f"完整通過 {complete}/{total} 個機制。下表時間為 UTC，— 表示當時沒有這個階段的驗收紀錄。"
+    yield f"完整通過 {complete}/{total} 個機制。下表時間為 UTC。注入欄是開始套用故障的時間。— 表示當時沒有這個階段的驗收紀錄。"
     yield ""
     yield "| 機制 | Lane | Run | 基線 | 注入 | 機制與 SLO breach | 還原 | 恢復驗收 | 清理 |"
     yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
@@ -145,12 +145,18 @@ def markdown(events, cloud_budget=None):
             cells = [fault, lane, f"重跑 {repeat} · `{run}`" if repeat else f"`{run}`"]
             for name in ("baseline", "inject", "qualified", "restore", "recovery", "cleanup"):
                 if stage := stages.get(name):
-                    cells.append(utc(stage.get("breach_start", stage.get("confirmed_at", stage["stamp"]))))
+                    stamp = stage.get("started", stage["stamp"]) if name == "inject" else stage["stamp"]
+                    cells.append(utc(stage.get("breach_start", stage.get("confirmed_at", stamp))))
                 else:
                     failed_stage = stages.get("failed", {}).get("failed_stage")
-                    failed = failed_stage == name or (name == "qualified" and (
-                        "qualification_timeout" in stages or failed_stage == "qualify"))
-                    cells.append("未通過" if failed else "—")
+                    if name == "baseline" and failed_stage == "warmup":
+                        cells.append("暖機未通過")
+                    elif failed_stage == name or (name == "qualified" and (
+                        "qualification_timeout" in stages or failed_stage == "qualify"
+                    )):
+                        cells.append("未通過")
+                    else:
+                        cells.append("—")
             yield "| " + " | ".join(cells) + " |"
     yield ""
     yield "## 驗證摘要"
