@@ -148,6 +148,39 @@ class WorkerTests(unittest.TestCase):
         self.worker = demo.Coordinator(self.args)
         self.worker.budget_preflight = lambda: None
 
+    def test_cleanup_verifies_restored_workloads_before_closing_generation(self):
+        from harness.live import pilot, reset, variant_rollout
+
+        lane = Lane("lane-01")
+        run = uuid4().hex
+        topic = f"k656-pilot-{run}"
+        previous = {workload: "orders" for workload in reset.WORKLOADS}
+        base = variant_rollout.BASE_IMAGES[demo.WORKLOAD]
+        self.worker.journal.append(run, "demo_variant_intent", image=IMAGE, previous=base)
+        self.worker.journal.append(run, "demo_generation", topic=topic, previous=previous)
+        self.worker.control = Mock()
+        self.worker.control.read.return_value = (None, None)
+        self.worker.lifecycle = Mock()
+        self.worker.lifecycle.active_generation.return_value = run
+        self.worker.execution.fence = Mock()
+        steps = Mock()
+        steps.topic_env.return_value = (None, None, "orders")
+        steps.state.side_effect = [(None, IMAGE), (None, base)]
+        steps.health.return_value = 123
+        self.worker.lifecycle.request = steps.close
+        with patch.multiple(reset, restore=steps.restore_topic, retire_topic=steps.retire_topic,
+                            topic_env=steps.topic_env), patch.multiple(
+                variant_rollout, state=steps.state, rollout=steps.rollout), patch(
+                "harness.live.deploy.wait_ready", steps.ready), patch.object(pilot, "cleanup_health", steps.health):
+            self.worker.clean(lane, run, None, None)
+
+        self.assertEqual([call[0] for call in steps.mock_calls], [
+            "restore_topic", "retire_topic", "topic_env", "topic_env", "state", "rollout", "ready", "state",
+            "health", "close",
+        ])
+        self.assertEqual(next(event["payload"] for event in self.worker.journal.events(run)
+                              if event["kind"] == "demo_post_cleanup_health"), {"seconds": 300, "confirmed_at": 123})
+
     def test_formal_holder_blocks_demo_without_blocking_the_other_lane(self):
         self.leases["lane-01"].acquire("formal", uuid4().hex, uuid4().hex)
         request = {"actor": ACTOR, "lane": "lane-01", "expires": time.time() + 10}

@@ -154,6 +154,11 @@ class RunFence:
         self.verify_write()
         return [sys.executable, "-B", str(Path(__file__).resolve()), "--fenced-kubectl", str(self.path), *argv]
 
+    def check(self, lane):
+        if lane.namespace != self.handle.namespace:
+            raise PermissionError("Demo Lease belongs to a different lane")
+        self.verify_write()
+
     def close(self):
         self.stop.set()
         if self.monitor.ident is not None:
@@ -651,7 +656,7 @@ class Coordinator:
         deadline = time.monotonic() + 270
         while not restore.is_set() and time.monotonic() < deadline:
             log.follow()
-            confirmed = verifier.qualify(lane, self.catalog[CASE], begun, time.time())
+            confirmed = verifier.qualify(lane, self.catalog[CASE], begun, time.time(), consecutive=2)
             if confirmed is not None:
                 self.journal.append(run, "demo_qualified", breach_start=confirmed)
                 self.phase(run, "active")
@@ -676,6 +681,8 @@ class Coordinator:
         events = {row["kind"]: row["payload"] for row in self.journal.events(run)}
         if "demo_variant_intent" not in events:
             return
+        if self.lifecycle.active_generation(lane) not in (None, run):
+            raise Busy("A different generation owns the lane")
         self.phase(run, "restoring")
         fault_may_have_run = owned or "catalog_cpu_saved" in events or "demo_restore_effective" in events
         if fault_may_have_run and "demo_inject_intent" in events and "demo_recovery_verified" not in events:
@@ -712,10 +719,12 @@ class Coordinator:
                     raise RuntimeError("Fault-period Checkout orders did not reconcile")
             self.journal.append(run, "demo_recovery_verified", seconds=seconds, orders=len(orders))
         self.phase(run, "cleaning")
-        if "demo_reset_intent" in events:
-            self.lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80, owner=run)
         if generation := events.get("demo_generation"):
             reset.restore(self.control, lane, generation["topic"], generation["previous"])
+            reset.retire_topic(self.control, lane, generation["topic"])
+            if any(reset.topic_env(self.control, lane, workload)[2] != topic
+                   for workload, topic in generation["previous"].items()):
+                raise RuntimeError("Original Kafka topic environment did not return")
         if variant := events.get("demo_variant_intent"):
             current = variant_rollout.state(self.control, lane, WORKLOAD, restoring=True)[1]
             if current not in (variant["image"], variant["previous"]):
@@ -726,6 +735,11 @@ class Coordinator:
                 raise RuntimeError("Original workload digest did not return")
         if self.control.read(lane)[1] is not None:
             raise RuntimeError("Fault profile is still active after cleanup")
+        if "demo_post_cleanup_health" not in events:
+            confirmed = pilot.cleanup_health(self.control, self.lifecycle, self.execution.fence,
+                                            lane, run, self.catalog[CASE])
+            self.journal.append(run, "demo_post_cleanup_health", seconds=300, confirmed_at=confirmed)
+        self.lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80, owner=run)
 
     def dispatch(self, command):
         actor, lane, action = (command[key] for key in ("actor", "lane", "action"))

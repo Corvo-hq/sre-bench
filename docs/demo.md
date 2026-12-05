@@ -120,8 +120,8 @@ Pod 收到 SIGTERM 時會停止接單，通知各 lane 的原 run 還原並等�
 
 1. 開啟控制台，用公司信箱的 PIN 登入。
 2. 選擇 `R06` 和控制台顯示可用的 lane，點「注入」。先暖機 75 秒，再取得 600 秒連續健康基線。基線或訊號需要重等時，從點選到「注入已生效」最多約 30 分鐘。
-3. 畫面顯示「注入已生效」後，沿 Prometheus 或 SigNoz 連結查看同一個 lane 的變化。控制台顯示 harness 最新完整觀測窗的結帳成功率、結帳 p95 和 30 秒內入帳率。相同觀測窗供 Verifier 確認故障訊號與 SLO breach。確認後最多保留 180 秒。
-4. 點「還原」。還原生效後先等 30 秒穩定，再等 300 秒連續健康。訂單核對及清理通過後，畫面顯示「健康，已清理」，此時才能交還 lane。
+3. 畫面顯示「注入已生效」後，沿 Prometheus 或 SigNoz 連結查看同一個 lane 的變化。控制台顯示 harness 最新完整觀測窗的結帳成功率、結帳 p95 和 30 秒內入帳率。Verifier 要求連續兩個 15 秒窗同時出現故障訊號與 SLO breach。確認後最多保留 180 秒。
+4. 點「還原」。還原生效後先等 30 秒穩定，再等 300 秒連續健康。訂單核對、原映像與 Kafka topic 復原後，再確認 300 秒連續健康並關閉觀測世代。畫面顯示「健康，已清理」時才交還 lane。
 
 產品接線後由私有 coordinator 以 `run_id` 回傳各產品摘要，欄位為 `run_id`、`product_id`、`status`、`observed_at` 與 `summary`。產品 ID 為 `opensre`、`nuphos-claude`、`signoz-agent` 或 `holmesgpt`。狀態可為 `pending`、`running`、`completed` 或 `failed`。回應文字由控制台以純文字呈現，產品執行權限仍由 harness 管理。
 

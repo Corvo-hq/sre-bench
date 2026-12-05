@@ -297,7 +297,6 @@ resource "kubernetes_role_v1" "demo_worker" {
       "shipping",
       "sre-bench-harness-observer",
       "sre-bench-svc-d-proxy",
-      "sre-bench-payment-proxy",
       "sre-bench-publisher",
       "sre-bench-quote-proxy",
       "sre-bench-shipping-proxy",
