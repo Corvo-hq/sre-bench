@@ -42,11 +42,11 @@ clickhouse:
   resources:
     requests:
       cpu: "2"
-      memory: 3Gi
-    limits:
       memory: 6Gi
+    limits:
+      memory: 10Gi
   settings:
-    max_server_memory_usage: "5368709120"
+    max_server_memory_usage: "8589934592"
   operatorUpgradeHook:
     tolerations: *observability-tolerations
     affinity: *observability-affinity

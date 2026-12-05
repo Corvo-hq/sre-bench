@@ -53,3 +53,24 @@ ClickHouse 取樣最高 2,482m CPU。2.5 核上限在這輪觀測的 6,020 個 c
 ### 固定 lane 節點數後的短驗證
 
 17:24–17:27（UTC+8），將 lane 池固定為兩台並重新分散應用後，兩條 lane 各跑 180 秒，均通過。各有 348 筆成功 checkout，漏單、重單和付款核對異常均為零。Checkout p95 分別為 160.556／136.486 ms。每台節點取樣九次，兩台 lane 節點 CPU 峰值為 60%／28%，觀測節點為 77%。兩台 lane 節點保持 Ready 且可排程。這次量測驗證固定節點容量，ClickHouse 資源調整後另跑兩條完整 600 秒基線。
+
+### ClickHouse 資源調整後的基線
+
+2026-12-05 18:01:58–18:11:58（UTC+8），在 Helm revision 8 啟用後，兩條 lane 各重跑 600 秒，均通過。這輪作為後續延遲測試的健康基線。
+
+| 指標 | lane-01 | lane-02 |
+| --- | --- | --- |
+| Checkout 成功率 | 100%（1,160／1,160） | 100%（1,160／1,160） |
+| Checkout p95 | 178.802 ms | 136.650 ms |
+| 入帳 p95 | 0.164 秒 | 0.129 秒 |
+| 漏單、重單或付款核對異常 | 0 | 0 |
+| PostgreSQL cgroup 記憶體峰值 | 242.9 MiB | 264.4 MiB |
+| PostgreSQL OOM 或容器重啟 | 0 | 0 |
+
+雙 lane 同時負載期間，每台節點約每 20 秒取樣，共 28 筆。ClickHouse CPU 峰值為 1,895m。Prometheus 和 SigNoz 都按本輪 run ID 查回每條 lane 的 1,160 筆成功 checkout 計數。SigNoz 每條 lane 各有 61 筆累計計數樣本，從 0 到 1,160，跨約 599 秒。
+
+| 節點 | CPU p95 | CPU 峰值 |
+| --- | --- | --- |
+| `default-pool` `6nvb` | 72% | 80% |
+| `default-pool` `zxsk` | 18% | 19% |
+| `sre-bench-obs` `vzx8` | 65% | 77% |

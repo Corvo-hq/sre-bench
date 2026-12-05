@@ -65,9 +65,15 @@ PY
 
 先確認兩條 lane 共同停排，並記下既有 PVC 和節點位置。觀測 Deployment、Helm hooks 與觀測 namespace 的審查探針都使用專用觀測池。升級會重啟共享 ClickHouse，期間可能有短暫遙測缺口。保留既有 PVC，待 ClickHouse 就緒、雙管線能查回新資料後開始驗收。
 
-- 確認 ClickHouse 容器申請 2 核與 3 GiB，容器記憶體上限為 6 GiB，並查詢伺服器的 `max_server_memory_usage` 為 5 GiB。取消 CPU 配額後，cAdvisor 可能停止輸出該容器的 CFS quota 及節流時序。此時核對容器 cgroup 的 `cpu.max` 為 `max`，並比較前後兩次 `cpu.stat` 的 `nr_throttled`。有 cAdvisor 計數時，對同一容器實例用 `Δcontainer_cpu_cfs_throttled_periods_total / Δcontainer_cpu_cfs_periods_total`。
+- 確認 ClickHouse 容器申請 2 核與 6 GiB，容器記憶體上限為 10 GiB，並查詢伺服器的 `max_server_memory_usage` 為 8 GiB。取消 CPU 配額後，cAdvisor 可能停止輸出該容器的 CFS quota 及節流時序。此時核對容器 cgroup 的 `cpu.max` 為 `max`，並比較前後兩次 `cpu.stat` 的 `nr_throttled`。有 cAdvisor 計數時，對同一容器實例用 `Δcontainer_cpu_cfs_throttled_periods_total / Δcontainer_cpu_cfs_periods_total`。
 - 保留至少 30 分鐘的 Collector、兩個中央 fan-out 日誌與節點狀態。檢查寫入失敗、`code: 241`、`Dropping data`、Pod 重啟與新增的 lane `ScaleDown` 事件。這段時間同時跑兩條 lane 各 600 秒的健康基線，並記錄兩台 lane 節點及觀測節點的 CPU。
 - 以 fresh parity 探針及 SigNoz 應用身分查詢收尾，確認兩條 lane 的新資料均可查回，再交還 Harness。後續延遲實驗以這次健康基線為參照。
+
+### 2026-12-05 資源調整驗收
+
+- Helm revision 8 於 18:01:43–18:31:49（UTC+8）觀察 30 分 6 秒，包含雙 lane 並行的 600 秒基線。ClickHouse 的 `cpu.max` 為 `max 100000`，`nr_throttled` 增量為 0。移除配額後 cAdvisor 無該容器的 CFS 時序。ClickHouse cgroup 記憶體峰值 6.97 GiB，OOM 與容器重啟均為 0。[兩條 lane 基線](baseline.md#clickhouse-資源調整後的基線)
+- SigNoz Collector、兩個中央轉送器和兩個 lane Collector 均無 `Code: 241`、寫入失敗或丟棄。兩台 lane 節點均維持 Ready，autoscaler 回報 `NoCandidates`，觀察期間無新增 `ScaleDown`。兩條 lane 各 3 個 PVC 與觀測服務的 6 個 PVC 均保留相同 UID 與 PV。
+- 觀察結束後，兩個 lane 的新指標、日誌及 trace 均可在 Grafana 堆疊與 SigNoz 查回，跨 lane 查詢回空。Alertmanager webhook 收件成功，operator exporter 回傳 ClickHouse 指標，SigNoz 應用帳號也查回兩個新 trace。
 
 ### ClickHouse 直方圖函式
 
