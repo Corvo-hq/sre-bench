@@ -4,7 +4,7 @@
 
 - 專案為 `corvo-qa`，區域為 `asia-east1`，GKE Standard 控制平面位於 `asia-east1-b`。試跑採單區，以降低成本並保留 Kubernetes 網路與儲存控制。
 - 基礎網路、叢集和 lane 由可重跑的 gcloud、kubectl 和 Helm 腳本管理，以雲端標記核對所有權。Pilot 增量由 Terraform 管理，state 遷至獨立、版本化的 K656 bucket `corvo-qa-sre-bench-k656-tfstate`。CA 備份在 Secret Manager `sre-bench-k656-ca`，換機時比對憑證恢復信任根。新生 CA 使用 DNS name constraints，現行 pilot 保留原 CA 以維持已散布的信任。
-- 試跑從一台 `n2-standard-4` 起步，依 Pod requests 自動擴至兩台。區域 E2 CPU 配額僅 8，N2 配額 32，能容納兩台與升級替換。Standard 保留一台最低節點，試跑結束可刪除付費叢集。
+- 試跑原從一台 `n2-standard-4` 起步，依 Pod requests 自動擴至兩台。O1 維護把 `default-pool` 固定為兩台，另開單節點觀測池。區域 E2 CPU 配額僅 8，N2 配額 32，能容納三台與升級替換。試跑結束可刪除付費叢集。
 - 節點使用專用 VPC、無公網 IP、Cloud NAT 與專用服務帳號。管理面停用 IP endpoint，以 Google 的 DNS 端點供維運。端點允許從網際網路連線，存取仍要求 IAM 與 Kubernetes RBAC。K656 採用這項取捨，以現有操作路徑接入 pilot，未變更 VPC Service Controls。應用入口使用區域內部 L7 Gateway。
 - GCP 支援標籤的資源設定 `sre-bench=true` 及 `sre-bench-card=k656`。VPC、子網、路由器、服務帳號與自訂角色用 description 記錄所有權。Cloud NAT 以專用 router 和唯一的節點子網核對。回收時讓 Gateway controller 先回收兩個 Gateway 的代管資源並等待 forwarding rules 消失，趁叢集在線完成 Terraform destroy，再刪叢集、專用網路和這次建立的 IAM。帳務確認後手動刪 K656 預算及其 Pub/Sub 資源。
 - 預算提醒採 USD 350 的 50%、70%、85%、100%。帳務幣別為 TWD，預算額以 2026-12-04 臺銀美元即期買賣中間價 32.995 換算，取整為 TWD 11,548。提醒依 `corvo-qa` 及 `sre-bench=true` 篩選。費用目標 USD 250 另以日估和試跑期限追蹤。部分網路費無法依標籤歸屬，需另外核對。[臺銀美元歷史匯率](https://rate.bot.com.tw/xrt/quote/l6m/USD) · [Billing Budget API](https://docs.cloud.google.com/billing/docs/reference/budget/rest/v1/billingAccounts.budgets)
@@ -49,6 +49,8 @@
 
 - 2026-12-05，O1 複審量到 lane 節點 CPU 99–100%，同節點 ClickHouse 約用 2.3 核，原 request 350m 且未設上限。保留 `default-pool` 給兩條 lane，新增同區、同可用區的一台 `n2-standard-4` 專用池 `sre-bench-obs`，以 `sre-bench-role=observability:NoSchedule` 與必要的 node affinity 分流。中央 Collector、SigNoz、ClickHouse、Keeper、Prometheus、Loki、Tempo、告警與 CPU 觀測服務使用觀測池。lane 應用、lane Collector 與基線 Jobs 固定使用 lane 池。ClickHouse 申請 2 CPU、限制 2.5 CPU，依實測用量留突增空間，並為同節點的觀測元件及系統保留 CPU。隔離後的健康基線作為後續延遲比較的起點。
 - 新池沿用現有控制平面、同區資料卷與網路。2026-12-05 查價，台灣區 `n2-standard-4` 按需 USD 0.224904／小時，另加 30 GiB 標準開機磁碟，合計約增加 USD 5.45／日。兩台 lane 節點加一台觀測節點的 pilot 日估從 USD 17.30–20.48 升至 USD 22.75–25.93。14 天上緣約 USD 363，高於現行 USD 350 預算提醒額，沿用原通知與停排門檻。[Compute Engine 定價](https://cloud.google.com/products/compute/pricing/general-purpose) · [Persistent Disk 定價](https://cloud.google.com/compute/disks-image-pricing)
+- 隔離後兩條 lane 各跑 600 秒，合計 2,320 筆 checkout 全數成功。原先滿載的 lane 節點在這輪 CPU p95 為 76%，最高 79%，觀測節點最高 82%。完整的延遲、付款、入帳及記憶體結果見[隔離後基線](baseline.md#o1-節點隔離後基線)。
+- 這輪負載結束後，GKE autoscaler 以 CPU requests 計算 `zxsk` 約 26% 使用率，將 lane 池縮成一台，搬動了兩條 lane 的 Kafka。基線需保留足夠 CPU，故將 lane 池的最小和最大節點數皆設為 2。此調整維持上列兩台 lane 節點的日估。舊設定若在整日閒置時維持一台，保留第二台節點與 30 GiB 標準開機磁碟約再增加 USD 5.45／日。
 - Lane Collector 只對應本 lane 的中央 OTLP 接收器。同一筆資料在中央經 lane 標記與去識別後送往兩套後端，健康探針保留完整樣本。查詢埠限觀測 namespace，出站限 namespace 內、叢集 DNS、指定 Pod 連 API 的 TCP 443，以及 CPU 服務連專用節點網段 TCP 10250。
 - SigNoz 使用固定 Helm chart 1.0.1，保留 chart 的 ClickHouse migrator。Collector 採固定設定，部署時由 post-renderer 移除 OpAMP 參數，避免初始管理設定讓 OTLP 接收器停在空管線。SigNoz stats reporter 和 PostHog 均關閉。 [SigNoz Collector 靜態模式](https://github.com/SigNoz/signoz-otel-collector#standalone-mode)
 - Prometheus 警報使用五分鐘統計窗、最低有效樣本數及兩分鐘持續時間。Alertmanager 將事件送進內部記錄接收器，保留收到時間及原始 webhook 欄位供驗證。

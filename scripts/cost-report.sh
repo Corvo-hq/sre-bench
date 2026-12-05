@@ -11,9 +11,9 @@ Dedicated observability node with 30 GiB standard PD       $5.45
 One zonal GKE control plane                               $2.40
 One regional internal L7 Gateway allowance            $1.80–2.64
 NAT, disk and registry allowance                      $0.50–2.00
-S01 (one node, no Gateway)                            $8.30–9.80
-S02 (one to two lane nodes, one Gateway)             $10.10–17.84
-S03 (S02 plus observability node)                    $15.55–23.29
+S01 (two lane nodes, no Gateway)                    $13.70–15.20
+S02 (two lane nodes, one Gateway)                   $15.50–17.84
+S03 (S02 plus observability node)                   $20.95–23.29
 Pilot (two lane nodes, observability, two Gateways)  $22.75–25.93
 At the upper pilot estimate, 14 days are ~$363.
 Billing reports: select corvo-qa and label sre-bench=true.

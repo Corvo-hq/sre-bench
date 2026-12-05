@@ -22,3 +22,30 @@
 - Checkout 成功要求 HTTP 200 和有效的訂單 UUID。Checkout p95 取成功請求的端到端時間。
 - 入帳延遲從 checkout 開始計至 PostgreSQL 寫入訂單，並核對至少一筆明細及恰好一筆承運記錄。付款 mock 用 trace ID 核對每筆成功訂單恰好付款一次，失敗請求不應付款。
 - 可用 `scripts/baseline.sh --lane lane-01 --seconds 600` 重跑，`lane-02` 同理。JSON 輸出含 run ID、SLO、完整性計數與驗收結果。原始測試 JSON 保存在專用工作快取。
+
+## O1 節點隔離後基線
+
+2026-12-05 17:06–17:16（UTC+8），在共享觀測元件搬至 `sre-bench-obs` 後，兩條 lane 同時重跑相同的 600 秒負載，作為後續延遲比較的基線。
+
+| 指標 | lane-01 | lane-02 |
+| --- | --- | --- |
+| Checkout 成功率 | 100%（1,160／1,160） | 100%（1,160／1,160） |
+| Checkout p95 | 122.588 ms | 147.508 ms |
+| 入帳 p95 | 0.110 秒 | 0.134 秒 |
+| 漏單、重單或付款核對異常 | 0 | 0 |
+| PostgreSQL cgroup 記憶體峰值 | 189.4 MiB | 204.2 MiB |
+| PostgreSQL OOM 或容器重啟 | 0 | 0 |
+
+兩條 lane 均通過。付款核對按本輪 trace ID 查詢，讀取量隨本輪筆數增加。在隔離前的一輪，舊核對方法一次載入完整付款歷史，使付款 Pod 中的驗證程序因記憶體不足退出。
+
+兩條 lane 同時負載期間，每台節點約每 20 秒取樣，共 29 筆。驗收時三台節點皆 Ready 且無記憶體、磁碟或 PID 壓力。
+
+| 節點 | CPU p95 | CPU 峰值 |
+| --- | --- | --- |
+| `default-pool` `6nvb` | 76% | 79% |
+| `default-pool` `zxsk` | 27% | 41% |
+| `sre-bench-obs` `vzx8` | 81% | 82% |
+
+ClickHouse 取樣最高 2,482m CPU。2.5 核上限在這輪觀測的 6,020 個 cgroup period 中觸發 3,671 次節流。
+
+負載後透過 Grafana 堆疊及 SigNoz 查回兩條 lane 新送出的指標、日誌與 trace。以 SigNoz 的 ClickHouse 應用身分再次查回兩筆新 trace，並確認 Alertmanager webhook 收到測試事件。
