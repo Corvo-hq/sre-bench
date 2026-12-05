@@ -163,7 +163,7 @@ def markdown(events, cloud_budget=None):
                     if name == "baseline" and failed_stage == "warmup":
                         cells.append("暖機未通過")
                     elif failed_stage == name or (name == "qualified" and (
-                        "qualification_timeout" in stages or failed_stage == "qualify"
+                        {"qualification_timeout", "qualification_error"} & stages.keys() or failed_stage == "qualify"
                     )):
                         cells.append("未通過")
                     else:

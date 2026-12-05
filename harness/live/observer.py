@@ -93,6 +93,15 @@ def query(client, lane, operation, sql=None):
     return json.loads(result.stdout)
 
 
+def require_pg_hba_ready(client, lane):
+    try:
+        ready = query(client, lane, "sql", "SELECT to_json(sre_bench_health.pg_hba_ready());")
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        raise RuntimeError("The lane observer could not verify PostgreSQL pg_hba readiness") from error
+    if ready is not True:
+        raise RuntimeError("PostgreSQL pg_hba rules did not pass the lane readiness check")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kubeconfig", type=Path, required=True)

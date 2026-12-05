@@ -106,7 +106,14 @@ class LaneServices:
         self.snapshots = snapshots
 
     def reset(self, lane, seed, traffic, phase, key, deadline):
-        return self.lifecycle.reset(lane, seed, traffic, phase, key, deadline)
+        self.check_database(lane)
+        return self.lifecycle.reset(lane, seed, traffic, phase, key, deadline) | {"pg_hba"}
+
+    def check_database(self, lane):
+        # Observer deployment imports the lifecycle resource names from this module.
+        from .live.observer import require_pg_hba_ready
+
+        require_pg_hba_ready(self.lifecycle, lane)
 
     def cleanup(self, lane, key, deadline):
         self.lifecycle.cleanup(lane, key, deadline)

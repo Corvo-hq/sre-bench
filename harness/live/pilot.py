@@ -23,7 +23,7 @@ from .deploy import command, wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
 from .evidence import CheckoutLog, ledger, merge_samples, samples
 from .kafka_quota import KafkaQuotaFault
-from .observer import query as observe
+from .observer import query as observe, require_pg_hba_ready
 from .postgres_lock import PostgresLockFault, require_fixture
 from .probe import BUCKET
 from .reset import prepare, require_generation, restore as restore_topic
@@ -180,6 +180,7 @@ def pilot(args):
     try:
         if controls.read(lane)[1] is not None:
             raise RuntimeError("A different run owns this lane")
+        require_pg_hba_ready(controls, lane)
         wait_for_restored_workload()
         if args.fault == "T22":
             cart_cache.verify_generation_empty(controls, lane, run)
@@ -212,7 +213,7 @@ def pilot(args):
             if facts.get("dns_tls") is not True or facts.get("events") is not True or facts.get("namespace") != lane.namespace:
                 raise RuntimeError("Lane observer did not verify its private Gateway and event access")
             fresh_checks = [*fresh_checks, "dns_tls"]
-        record("reset", checks=sorted(set(reset["checks"]) | set(fresh_checks)), traffic=traffic)
+        record("reset", checks=sorted(set(reset["checks"]) | set(fresh_checks) | {"pg_hba"}), traffic=traffic)
         stage = "warmup"
         started = time.time()
         stages[stage] = started
@@ -240,11 +241,14 @@ def pilot(args):
         qualification_error = None
         try:
             stage = "qualify"
+            require_pg_hba_ready(controls, lane)
+            record("qualify_pg_hba")
             activated = until(qualify, 270)
             record("qualified", breach_start=activated)
-        except TimeoutError as error:
+        except (TimeoutError, RuntimeError) as error:
             qualification_error = error
-            record("qualification_timeout", reason=str(error))
+            event = "qualification_timeout" if isinstance(error, TimeoutError) else "qualification_error"
+            record(event, reason=str(error))
         finally:
             stage = "restore"
             injector.restore(lane, run)
