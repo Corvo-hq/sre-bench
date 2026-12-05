@@ -102,7 +102,8 @@ class Runner:
             return nullcontext()
         if self.lease_for_lane is None:
             raise ValueError("Live runner requires a pinned Kubernetes Lease per lane")
-        return writer(self.lease_for_lane(run.lane), self.journal, run.id, "formal", recovery=recovery)
+        return writer(self.lease_for_lane(run.lane), self.journal, run.id, "formal",
+                      recovery=recovery, identity=self._identity(run))
 
     @staticmethod
     def _identity(run):
@@ -211,6 +212,13 @@ class Runner:
         """Replay only compensating operations after a dead worker or failed cleanup."""
         with self.journal.transaction() as db:
             bound = self._binding(db, run.id)
+        unregistered = not bound and self.lease_for_lane is not None
+        if unregistered:
+            intent = next((event["payload"] for event in reversed(self.journal.events(run.id))
+                           if event["kind"] == "cluster_lease_intent"
+                           and event["payload"]["holder"].startswith("formal.")), {})
+            if intent.get("lane") == run.lane.name:
+                bound = {"live": True, "identity": intent.get("identity")}
         if bound.get("live") and self.lease_for_lane is not None and previous_writer_stopped is not True:
             raise RuntimeError("Confirm prior writer and children stopped before takeover")
         if bound.get("identity") != self._identity(run):
@@ -224,6 +232,13 @@ class Runner:
                 row = db.execute("SELECT run_id FROM leases WHERE lane=?", (run.lane.name,)).fetchone()
                 if (row and row["run_id"] != run.id) or (row is None and not fence):
                     raise RuntimeError("This run does not own the quarantined lane")
+            if unregistered:
+                if row or self.injector.store.read(run.lane)[1] is not None or (
+                    isinstance(self.ports, LaneServices) and self.ports.lifecycle.active_generation(run.lane) is not None
+                ):
+                    raise RuntimeError("The lane has active work beyond the Lease claim")
+                release_after_cleanup(fence, self.journal, run.id, lane=run.lane.name)
+                return
             if bound["live"]:
                 self._cleanup(run, self.injector.catalog.get(run.case.fault_id))
             else:

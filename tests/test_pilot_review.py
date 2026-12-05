@@ -7,12 +7,16 @@ import unittest
 from unittest.mock import Mock, patch
 
 from harness.evidence import Snapshot
+from harness.live.coordination import writer
+from harness.live.lane_lease import LaneLease
 from harness.live.pilot import verify_cleanup
 from harness.live import pilot_recovery, report
+from harness.runner import Case, Run, Runner
 from harness.storage import Journal
-from injector.control import Lane, attest_baseline
+from injector.control import Lane, MemoryControl, attest_baseline
 from injector.verifier import Verifier
 from test_injector import Observations
+from test_lane_lease import LeaseAPI, UID
 
 
 class ReviewedPilotTests(unittest.TestCase):
@@ -67,6 +71,24 @@ class ReviewedPilotTests(unittest.TestCase):
                 clients.assert_not_called()
             releases = [row["payload"] for row in journal.events(run) if row["kind"] == "pilot_lease_released"]
             self.assertEqual(releases, [{"source": "pilot-recovery", "lane": self.lane.name}])
+
+    def test_formal_recovery_after_claim_before_sqlite_registration(self):
+        with TemporaryDirectory() as directory:
+            journal = Journal(Path(directory) / "journal.sqlite")
+            run = Run("d" * 32, self.lane, "oracle", Case("case", 1, "symptom"))
+            lease = LaneLease(self.lane, UID, LeaseAPI().request)
+            controls = Mock(store=MemoryControl())
+            ports = Mock()
+            runner = Runner(journal, Mock(), controls, Mock(), ports, Mock(), lease_for_lane=lambda lane: lease)
+            with writer(lease, journal, run.id, "formal", identity=runner._identity(run)):
+                self.assertEqual(lease.get_status().state, "busy")
+            with self.assertRaisesRegex(RuntimeError, "Confirm prior writer"):
+                runner.recover(run)
+            runner.recover(run, previous_writer_stopped=True)
+            runner.recover(run, previous_writer_stopped=True)
+            self.assertEqual(lease.get_status().state, "idle")
+            self.assertEqual(ports.mock_calls, [])
+            controls.restore.assert_not_called()
 
     def test_smoke_binds_all_digests_and_a_full_baseline(self):
         images = {"checkout": "registry.invalid/runtime/c1@sha256:" + "a" * 64,
