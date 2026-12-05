@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 export CLOUDSDK_CORE_PROJECT=corvo-qa
-export KUBECONFIG=/home/yuankai/.cache/corvo-srebench/kubeconfig
+export SRE_BENCH_CACHE="${SRE_BENCH_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/corvo-srebench}"
+export KUBECONFIG="${SRE_BENCH_KUBECONFIG:-$SRE_BENCH_CACHE/kubeconfig}"
 project=$CLOUDSDK_CORE_PROJECT
 region=asia-east1
 zone=asia-east1-b
@@ -15,7 +16,11 @@ registry=$prefix
 node_account=$prefix-node@$project.iam.gserviceaccount.com
 marker='K656 sre-bench=true'
 labels='sre-bench=true,sre-bench-card=k656'
-cache=${KUBECONFIG%/*}/infra-cache
+cache=$SRE_BENCH_CACHE/infra-cache
+export SRE_BENCH_CONTEXT="gke_${project}_${zone}_${cluster}"
+export TF_VAR_kubeconfig="$KUBECONFIG" TF_VAR_kube_context="$SRE_BENCH_CONTEXT"
+state_bucket=$project-$prefix-tfstate
+ca_secret=$prefix-ca
 
 gc() {
     gcloud --quiet --project="$project" "$@"
@@ -33,7 +38,7 @@ lookup() {
     fi
     response=$(<"$diagnostics")
     rm -f "$diagnostics"
-    if [[ $response != *'NOT_FOUND'* && $response != *'was not found'* && $response != *'code=404,'* ]]; then
+    if [[ $response != *'NOT_FOUND'* && $response != *'was not found'* && $response != *'code=404,'* && $response != *'not found: 404.'* ]]; then
         printf '%s\n' "$response" >&2
         return 1
     fi

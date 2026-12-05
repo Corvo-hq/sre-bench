@@ -14,6 +14,9 @@ keeper:
   persistence:
     size: 3Gi
 signoz:
+  env:
+    SIGNOZ_STATSREPORTER_ENABLED: "false"
+    SIGNOZ_WEB_SETTINGS_POSTHOG_ENABLED: "false"
   resources:
     requests:
       cpu: 150m

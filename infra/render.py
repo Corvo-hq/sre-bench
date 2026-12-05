@@ -29,6 +29,12 @@ def namespace_selector(namespace):
     return {"matchLabels": {"kubernetes.io/metadata.name": namespace}}
 
 
+def secured_namespace(name, level):
+    obj = resource("v1", "Namespace", name)
+    obj["metadata"]["labels"]["pod-security.kubernetes.io/enforce"] = level
+    return obj
+
+
 def network_policy(namespace, name, pods, ingress, egress):
     return resource(
         "networking.k8s.io/v1", "NetworkPolicy", name, namespace,
@@ -153,11 +159,25 @@ def mock(namespace, name, mode):
 
 def lane_documents(lane, chart):
     ns = f"sre-bench-{lane}"
-    namespace = resource("v1", "Namespace", ns)
+    namespace = secured_namespace(ns, "baseline")
     namespace["metadata"]["labels"]["sre-bench-lane"] = lane
     yield namespace
-    yield network_policy(ns, "lane-boundary", {}, [{"from": [{"podSelector": {}}]}],
-                         [{"to": [{"podSelector": {}}]}, dns_rule()])
+    db_component = "app.kubernetes.io/component"
+    non_db = {"podSelector": {"matchExpressions": [
+        {"key": db_component, "operator": "NotIn", "values": ["astronomy-db"]}]}}
+    isolated = network_policy(ns, "lane-boundary", {}, [{"from": [{"podSelector": {}}]}],
+                              [{"to": [non_db]}, dns_rule()])
+    isolated["spec"]["podSelector"] = non_db["podSelector"]
+    yield isolated
+    db = {"podSelector": {"matchLabels": {db_component: "astronomy-db"}}}
+    app = {"podSelector": {"matchLabels": {"sre-bench-db-client": "true"}}}
+    observer = {"podSelector": {"matchLabels": {"sre-bench-observer-client": "true"}}}
+    postgres = [{"port": 5432, "protocol": "TCP"}]
+    yield network_policy(ns, "db-boundary", db["podSelector"]["matchLabels"],
+                         [{"from": [app, observer], "ports": postgres}], [dns_rule()])
+    for name, peer in (("app", app), ("observer", observer)):
+        yield network_policy(ns, f"db-client-{name}", peer["podSelector"]["matchLabels"], [],
+                             [{"to": [db], "ports": postgres}])
     # The ALB proxy and health checkers can reach only the lane's frontend.
     yield network_policy(
         ns, "gateway-frontend", {"app.kubernetes.io/component": "frontend-proxy"},
@@ -192,6 +212,8 @@ def lane_documents(lane, chart):
             spec = template["spec"]
             spec["automountServiceAccountToken"] = False
             container = spec["containers"][0]
+            if name in ("accounting", "product-catalog"):
+                template["metadata"]["labels"]["sre-bench-db-client"] = "true"
             container.setdefault("resources", {}).setdefault("requests", {}).setdefault("cpu", "50m")
             if name in ("astronomy-db", "kafka"):
                 doc["spec"]["strategy"] = {"type": "Recreate"}
@@ -232,7 +254,7 @@ def from_frontend_route(lane, ns):
 
 
 def edge_documents():
-    yield resource("v1", "Namespace", EDGE)
+    yield secured_namespace(EDGE, "baseline")
     yield resource(
         "storage.k8s.io/v1", "StorageClass", "sre-bench-pd",
         provisioner="pd.csi.storage.gke.io", volumeBindingMode="WaitForFirstConsumer",

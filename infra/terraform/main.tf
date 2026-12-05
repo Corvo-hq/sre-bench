@@ -1,6 +1,6 @@
 terraform {
   required_version = ">= 1.10, < 2.0"
-  backend "local" {}
+  backend "gcs" {}
 
   required_providers {
     kubernetes = {
@@ -40,6 +40,7 @@ resource "google_storage_bucket" "source" {
   labels                      = local.labels
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
+  force_destroy               = true
 
   lifecycle_rule {
     action {

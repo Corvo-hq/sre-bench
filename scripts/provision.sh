@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/gcp.env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/project-effects.sh"
 
 prepare() {
+    local services enabled_at=
+    services=$(gc services list --enabled --filter='config.name=compute.googleapis.com' --format='value(config.name)')
+    if [[ -z $services ]]; then
+        enabled_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    fi
     gc services enable compute.googleapis.com container.googleapis.com \
         artifactregistry.googleapis.com iam.googleapis.com cloudresourcemanager.googleapis.com
+    remove_default_network "$enabled_at"
     gc compute regions describe "$region" --format=json |
         jq -er '.quotas | map(select(.metric as $m | ["CPUS","N2_CPUS","DISKS_TOTAL_GB","IN_USE_ADDRESSES"] | index($m))) |
             .[] | "\(.metric): \(.limit - .usage) available"'
@@ -60,6 +67,8 @@ prepare() {
     else
         marked <<<"$existing"
     fi
+    gc projects add-iam-policy-binding "$project" --role=roles/container.defaultNodeServiceAccount \
+        --member="serviceAccount:$node_account" --condition=None --format=none
 }
 
 create_cluster() {

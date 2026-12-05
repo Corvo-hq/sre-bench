@@ -1,4 +1,4 @@
-"""Read only the authenticated lane's Product Catalog cgroup counters."""
+"""Serve filtered workload status and cgroup counters for authenticated K656 lanes."""
 
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import ssl
+import sys
 import time
 import urllib.request
 
@@ -14,6 +15,11 @@ CLUSTER_TLS = ssl.create_default_context(cafile=str(ACCOUNT / "ca.crt"))
 API = "https://kubernetes.default.svc"
 AUDIENCE = "sre-bench-observer"
 COUNTER = "container_cpu_cfs_throttled_periods_total"
+WORKLOADS = frozenset({
+    "frontend-proxy", "checkout", "product-catalog", "shipping", "quote", "payment",
+    "payment-mock", "accounting", "astronomy-db", "kafka", "valkey-cart",
+})
+TOKEN = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 LANES = {f"sre-bench-lane-0{index}" for index in (1, 2)}
 POD_LABEL = re.compile(r'(?:^|,)pod="(product-catalog-[a-z0-9-]+)"(?:,|$)')
 LABEL = re.compile(r'(?:^|,)(namespace|container)="([a-z0-9-]+)"')
@@ -30,7 +36,7 @@ def request(url, body=None):
 
 def caller(header):
     scheme, _, token = (header or "").partition(" ")
-    if scheme.lower() != "bearer" or not token:
+    if scheme.lower() != "bearer" or not TOKEN.fullmatch(token):
         return None
     body = json.dumps({
         "apiVersion": "authentication.k8s.io/v1", "kind": "TokenReview",
@@ -40,8 +46,9 @@ def caller(header):
     if not status.get("authenticated") or AUDIENCE not in status.get("audiences", []):
         return None
     identity = status.get("user", {}).get("username", "").split(":")
-    if len(identity) == 4 and identity[:2] == ["system", "serviceaccount"] and identity[3] == AUDIENCE:
-        return identity[2] if identity[2] in LANES else None
+    if (len(identity) == 4 and identity[:2] == ["system", "serviceaccount"]
+            and identity[2] in LANES and identity[3] in (AUDIENCE, "sre-bench-lifecycle")):
+        return identity[2], identity[3]
     return None
 
 
@@ -76,7 +83,34 @@ def counters(namespace):
     ]}
 
 
+def workload_status(namespace, name):
+    url = f"{API}/apis/apps/v1/namespaces/{namespace}/deployments/{name}"
+    deployment = json.loads(request(url))
+    metadata, spec, status = (deployment[k] for k in ("metadata", "spec", "status"))
+    containers = spec["template"]["spec"]["containers"]
+    return {
+        "metadata": {"name": name, "namespace": namespace, "generation": metadata["generation"]},
+        "spec": {
+            "replicas": spec["replicas"],
+            "template": {"spec": {"containers": [
+                {"name": container["name"], "image": container["image"]} for container in containers
+            ]}},
+        },
+        "status": {field: status.get(field, 0)
+                   for field in ("observedGeneration", "readyReplicas", "updatedReplicas")},
+    }
+
+
 class Observer(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(10)
+        try:
+            self.request.do_handshake()
+        except OSError:
+            self.close_connection = True
+            raise ConnectionError("Incomplete TLS handshake") from None
+        super().setup()
+
     def log_message(self, *_):
         pass
 
@@ -92,27 +126,39 @@ class Observer(BaseHTTPRequestHandler):
         if self.path == "/readyz":
             self.respond(200, {"ready": True})
             return
-        if self.path != "/v1/catalog-cpu":
+        cpu = self.path == "/v1/catalog-cpu"
+        prefix = "/v1/workloads/"
+        workload = self.path.removeprefix(prefix)
+        if not cpu and (not self.path.startswith(prefix) or workload not in WORKLOADS):
             self.respond(404, {"error": "Unknown endpoint"})
             return
         try:
-            namespace = caller(self.headers.get("Authorization"))
-            if namespace is None:
-                self.respond(403, {"error": "Observer identity required"})
+            identity = caller(self.headers.get("Authorization"))
+            account = AUDIENCE if cpu else "sre-bench-lifecycle"
+            if identity is None or identity[1] != account:
+                self.respond(403, {"error": "Matching lane identity required"})
                 return
-            data = counters(namespace)
+            namespace = identity[0]
+            data = counters(namespace) if cpu else workload_status(namespace, workload)
         except (OSError, RuntimeError, ValueError, KeyError):
             self.respond(503, {"error": "K656 metrics or identity service unavailable"})
             return
         self.respond(200, data)
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, address):
+        # Readiness probes and clients can leave before completing TLS.
+        if not isinstance(sys.exception(), OSError):
+            super().handle_error(request, address)
+
+
 def main():
-    http = ThreadingHTTPServer(("0.0.0.0", 8443), Observer)
+    http = Server(("0.0.0.0", 8443), Observer)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain("/tls/tls.crt", "/tls/tls.key")
-    http.socket = tls.wrap_socket(http.socket, server_side=True)
+    http.socket = tls.wrap_socket(http.socket, server_side=True, do_handshake_on_connect=False)
     http.serve_forever()
 
 

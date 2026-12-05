@@ -4,6 +4,7 @@
 import argparse
 import json
 import math
+import os
 import sys
 import subprocess
 import time
@@ -16,12 +17,9 @@ from render import LANES, LOCUST_IMAGE, ROOT, config_map, config_volume, mount
 from render import network_policy, pin_documents, resource
 from otlp import histogram, payload, point
 
-CONTEXT = "gke_corvo-qa_asia-east1-b_sre-bench-k656"
-
-
 def kube(*args, input_text=None):
     return subprocess.run(
-        ["kubectl", "--context", CONTEXT, *args], input=input_text,
+        ["kubectl", "--context", os.environ["SRE_BENCH_CONTEXT"], *args], input=input_text,
         check=True, text=True, stdout=subprocess.PIPE,
     ).stdout
 

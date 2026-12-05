@@ -17,3 +17,5 @@
 `promtool` 驗證三條 checkout／ledger 規則。現場查詢確認兩個 lane 的 checkout 次數、checkout 延遲和入帳延遲皆已送入 Prometheus。另送一筆測試告警至 Alertmanager，核對接收器的 JSON 包含該筆告警與 UTC 收件時間。測試告警驗證 Alertmanager 的傳遞，規則實際觸發留待 pilot 的受控故障驗證。
 
 兩個 `HTTPRoute` 共用 `10.187.0.4` 的 `INTERNAL_MANAGED` forwarding rule。四個專用 namespace 的 Service 均未使用 LoadBalancer 或 NodePort。
+
+2026-12-05 審查修正後，在兩個 lane 重跑雙後端探針。Prometheus／SigNoz metric、Loki／SigNoz log、Tempo／SigNoz trace、跨 lane 隔離、規則檢查與 Alertmanager webhook 均通過。一般 lane Pod 到本 lane DB 的 TCP 5432 也已收緊。新版額外用帶 Collector 標籤的 Pod 和真實觀測、lifecycle 身分核對權限，步驟見 [K656 pilot 接線](pilot-infra.md)。

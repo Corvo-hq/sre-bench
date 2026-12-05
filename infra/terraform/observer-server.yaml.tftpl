@@ -119,3 +119,10 @@
                   values: [sre-bench-lane-01, sre-bench-lane-02]
             podSelector:
               matchLabels: {sre-bench-observer-client: "true"}
+          - namespaceSelector:
+              matchExpressions:
+                - key: kubernetes.io/metadata.name
+                  operator: In
+                  values: [sre-bench-lane-01, sre-bench-lane-02]
+            podSelector:
+              matchLabels: {app: sre-bench-lifecycle}

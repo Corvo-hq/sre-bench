@@ -15,6 +15,32 @@ grafana:
 opensearch:
   enabled: false
 components:
+  astronomy-db:
+    envOverrides:
+      - name: POSTGRES_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: sre-bench-lane-db
+            key: postgres-password
+      - name: SRE_BENCH_APP_DB_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: sre-bench-lane-db
+            key: app-password
+  accounting:
+    envOverrides:
+      - name: DB_CONNECTION_STRING
+        valueFrom:
+          secretKeyRef:
+            name: sre-bench-lane-db
+            key: accounting-dsn
+  product-catalog:
+    envOverrides:
+      - name: DB_CONNECTION_STRING
+        valueFrom:
+          secretKeyRef:
+            name: sre-bench-lane-db
+            key: catalog-dsn
   agent:
     enabled: false
   chatbot:

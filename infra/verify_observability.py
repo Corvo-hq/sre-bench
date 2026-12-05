@@ -175,9 +175,9 @@ def parity(lane, check):
 
 
 def isolation(lane, other):
-    local = [("astronomy-db", 5432), ("kafka", 9092), ("valkey-cart", 6379), ("otel-collector", 4318)]
-    foreign = [(f"{name}.sre-bench-{other}.svc.cluster.local", port) for name, port in local]
-    forbidden = foreign + [(f"prometheus.{OBS}.svc.cluster.local", 9090),
+    local = [("kafka", 9092), ("valkey-cart", 6379), ("otel-collector", 4318)]
+    foreign = [(f"{name}.sre-bench-{other}.svc.cluster.local", port) for name, port in [*local, ("astronomy-db", 5432)]]
+    forbidden = foreign + [("astronomy-db", 5432), (f"prometheus.{OBS}.svc.cluster.local", 9090),
                            (f"signoz-otel-collector.{OBS}.svc.cluster.local", 4317)]
     results = json.loads(kube("-n", f"sre-bench-{lane}", "exec", "deploy/quote", "--", "python",
                               "-c", NETWORK, json.dumps(local + forbidden)))

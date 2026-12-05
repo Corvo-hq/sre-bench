@@ -1,10 +1,13 @@
 """Render the shared observation backends and namespace-scoped OTLP collectors."""
 
+import ipaddress
+import os
+
 import yaml
 
 from render import (LANES, OBS, ROOT, MOCK_IMAGE, config_map, config_volume,
-                    deployment, mount, namespace_selector, network_policy,
-                    resource, service, storage_claim, volume_claim)
+                    deployment, dns_rule, mount, namespace_selector, network_policy,
+                    secured_namespace, service, storage_claim, volume_claim)
 
 DIRECTORY = ROOT / "observability"
 COLLECTOR = "otel/opentelemetry-collector-contrib:0.149.0"
@@ -15,7 +18,7 @@ def ports(named_ports):
 
 
 def config_deployment(name, namespace, image, named_ports, filenames, command,
-                      args, cpu, memory, storage=None, fs_group=None):
+                      args, cpu, memory, storage=None, fs_group=None, memory_limit="1Gi", env=()):
     volume_mounts = [mount("config", "/config", readOnly=True)]
     volumes = [config_volume("config", name)]
     yield config_map(name, namespace, {filename: (DIRECTORY / filename).read_text()
@@ -28,7 +31,9 @@ def config_deployment(name, namespace, image, named_ports, filenames, command,
                  "ports": [{"name": port, "containerPort": number}
                            for port, number in named_ports.items()],
                  "resources": {"requests": {"cpu": cpu, "memory": memory},
-                               "limits": {"memory": "1Gi"}}}
+                               "limits": {"memory": memory_limit}}}
+    if env:
+        container["env"] = [{"name": name, "value": value} for name, value in env]
     if command:
         container["command"] = command
     workload = deployment(name, namespace, container, volumes)
@@ -78,38 +83,67 @@ def otlp_configuration(lane):
     }
 
 
-def collector_documents(lane):
-    ns = f"sre-bench-{lane}"
-    name = "otel-collector"
-    yield config_map(name, ns, {"collector.yaml": yaml.safe_dump(otlp_configuration(lane))})
-    yield deployment(name, ns, {
+def collector(name, namespace, config):
+    otlp_ports = {"grpc": 4317, "http": 4318}
+    yield config_map(name, namespace, {"collector.yaml": yaml.safe_dump(config)})
+    deployment_obj = deployment(name, namespace, {
         "image": COLLECTOR, "args": ["--config=/config/collector.yaml"],
-        "ports": [{"name": port["name"], "containerPort": port["port"]}
-                  for port in ports({"grpc": 4317, "http": 4318})],
+        "ports": [{"name": port, "containerPort": number} for port, number in otlp_ports.items()],
         "volumeMounts": [mount("config", "/config", readOnly=True)],
         "resources": {"requests": {"cpu": "100m", "memory": "128Mi"},
                       "limits": {"memory": "512Mi"}},
     }, [config_volume("config", name)])
-    yield service(name, ns, ports({"grpc": 4317, "http": 4318}))
-    # Only collectors are allowed to contact the shared backends.
-    yield network_policy(
-        ns, "collector-fanout", {"sre-bench-app": name}, [],
-        [{"to": [{"namespaceSelector": namespace_selector(OBS)}],
-          "ports": [{"port": port} for port in (4317, 9090, 3100)]}],
-    )
+    relay_label = {"sre-bench-collector-role": "receiver"}
+    deployment_obj["spec"]["template"]["metadata"]["labels"].update(relay_label)
+    yield deployment_obj
+    service_obj = service(name, namespace, ports(otlp_ports))
+    service_obj["spec"]["selector"].update(relay_label)
+    yield service_obj
+
+
+def collector_documents(lane):
+    ns = f"sre-bench-{lane}"
+    name = "otel-collector"
+    fanout = f"otel-fanout-{lane}"
+    config = otlp_configuration(lane)
+    relay = {
+        "receivers": config["receivers"],
+        "processors": {"memory_limiter": config["processors"]["memory_limiter"]},
+        "exporters": {"otlp_grpc": {"endpoint": f"{fanout}.{OBS}:4317", "tls": {"insecure": True}}},
+        "service": {"pipelines": {
+            signal: {"receivers": ["otlp"], "processors": ["memory_limiter"], "exporters": ["otlp_grpc"]}
+            for signal in config["service"]["pipelines"]
+        }},
+    }
+    yield from collector(name, ns, relay)
+    yield from collector(fanout, OBS, config)
+    ingest = [{"port": port, "protocol": "TCP"} for port in (4317, 4318)]
+    yield network_policy(ns, "collector-fanout", {"sre-bench-app": name}, [], [
+        {"to": [{"namespaceSelector": namespace_selector(OBS),
+                 "podSelector": {"matchLabels": {"sre-bench-app": fanout}}}], "ports": ingest},
+    ])
+    yield network_policy(OBS, fanout, {"sre-bench-app": fanout}, [
+        {"from": [{"namespaceSelector": namespace_selector(ns),
+                   "podSelector": {"matchLabels": {"sre-bench-app": name}}}], "ports": ingest},
+    ], [])
 
 
 def observability_documents():
-    yield resource("v1", "Namespace", OBS)
-    collector_source = {"namespaceSelector": {"matchExpressions": [
-        {"key": "sre-bench-lane", "operator": "In", "values": list(LANES)}]},
-        "podSelector": {"matchLabels": {"sre-bench-app": "otel-collector"}}}
-    yield network_policy(OBS, "backend-ingress", {}, [
-        {"from": [{"podSelector": {}}]},
-        {"from": [collector_source], "ports": [{"port": port} for port in (4317, 9090, 3100)]},
-    ], [])
-    # The shared operator needs the API server. Ingress stays restricted independently.
-    yield network_policy(OBS, "backend-egress", {}, [], [{}])
+    yield secured_namespace(OBS, "baseline")
+    yield network_policy(OBS, "backend-ingress", {}, [{"from": [{"podSelector": {}}]}], [])
+    yield network_policy(OBS, "backend-egress", {}, [], [{"to": [{"podSelector": {}}]}, dns_rule()])
+    api_ips = sorted({ipaddress.IPv4Address(ip) for ip in os.environ["SRE_BENCH_API_IPS"].split()})
+    if not api_ips or any(not ip.is_private for ip in api_ips):
+        raise ValueError("K656 requires private Kubernetes API addresses")
+    api = {"to": [{"ipBlock": {"cidr": f"{ip}/32"}} for ip in api_ips], "ports": [{"port": 443}]}
+    yield network_policy(OBS, "operator-api", {
+        "app.kubernetes.io/instance": "signoz", "app.kubernetes.io/name": "clickhouse-operator"},
+        [], [api])
+    yield network_policy(OBS, "operator-upgrade-api", {
+        "batch.kubernetes.io/job-name": "signoz-clickhouse-operator-upgrade"}, [], [api])
+    yield network_policy(OBS, "cpu-observer-api", {"sre-bench-app": "cpu-observer"}, [], [
+        api, {"to": [{"ipBlock": {"cidr": "10.187.0.0/24"}}], "ports": [{"port": 10250}]},
+    ])
     yield from config_deployment(
         "prometheus", OBS, "prom/prometheus:v3.5.0", {"http": 9090},
         ["prometheus.yaml", "rules.yaml"], None,
@@ -123,7 +157,8 @@ def observability_documents():
     )
     yield from config_deployment(
         "tempo", OBS, "grafana/tempo:2.8.2", {"http": 3200, "otlp": 4317},
-        ["tempo.yaml"], None, ["-config.file=/config/tempo.yaml"], "150m", "256Mi", "8Gi", 10001,
+        ["tempo.yaml"], None, ["-config.file=/config/tempo.yaml"], "150m", "512Mi", "8Gi", 10001,
+        memory_limit="2Gi", env=[("GOMEMLIMIT", "1400MiB")],
     )
     yield from config_deployment(
         "alertmanager", OBS, "prom/alertmanager:v0.28.1", {"http": 9093},

@@ -2,6 +2,9 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/gcp.env.sh"
 
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/project-effects.sh"
+remove_legacy_builder
+
 gc artifacts repositories describe "$registry" --location "$region" --format=json | owned
 
 gc artifacts repositories add-iam-policy-binding "$registry" --location "$region" \

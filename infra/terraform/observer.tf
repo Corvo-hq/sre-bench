@@ -65,6 +65,7 @@ output "observer" {
     service_account = "sre-bench-observer"
     token_audience  = "sre-bench-observer"
     cpu_endpoint    = "https://sre-bench-cpu.sre-bench-observability.svc:8443/v1/catalog-cpu"
+    workload_status = "https://sre-bench-cpu.sre-bench-observability.svc:8443/v1/workloads/{name}"
     db_secret       = "sre-bench-observer-db"
     ca_configmap    = "sre-bench-gateway-ca"
   }

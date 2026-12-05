@@ -1,12 +1,20 @@
+variable "kubeconfig" {
+  type = string
+}
+
+variable "kube_context" {
+  type = string
+}
+
 provider "kubernetes" {
-  config_path    = "/home/yuankai/.cache/corvo-srebench/kubeconfig"
-  config_context = "gke_corvo-qa_asia-east1-b_sre-bench-k656"
+  config_path    = var.kubeconfig
+  config_context = var.kube_context
 }
 
 resource "kubernetes_namespace_v1" "build" {
   metadata {
     name   = "sre-bench-build"
-    labels = local.labels
+    labels = merge(local.labels, { "pod-security.kubernetes.io/enforce" = "restricted" })
   }
 }
 
@@ -24,7 +32,7 @@ resource "kubernetes_service_account_v1" "submit" {
 resource "kubernetes_namespace_v1" "https" {
   metadata {
     name   = "sre-bench-https"
-    labels = local.labels
+    labels = merge(local.labels, { "pod-security.kubernetes.io/enforce" = "restricted" })
   }
 }
 

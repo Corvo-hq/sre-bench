@@ -1,28 +1,107 @@
 #!/usr/bin/env bash
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/gcp.env.sh"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source scripts/gcp.env.sh
+source scripts/project-effects.sh
 
-if [[ ${1:-} != --confirm-k656 ]]; then
+if [[ ${1:-} != --confirm-k656 || ( ${2:-} != '' && ${2:-} != --delete-registry ) || $# -gt 2 ]]; then
     printf 'Usage: %s --confirm-k656 [--delete-registry]\n' "$0" >&2
     exit 2
 fi
-if [[ ${2:-} != '' && ${2:-} != --delete-registry ]]; then
-    printf 'Unknown option: %s\n' "$2" >&2
-    exit 2
+
+delete_gateway() {
+    local namespace=$1 gateway
+    gateway=$(kubectl --context="$SRE_BENCH_CONTEXT" -n "$namespace" \
+        get gateway sre-bench --ignore-not-found -o json)
+    if [[ -n $gateway ]]; then
+        jq '{labels: .metadata.labels}' <<<"$gateway" | owned
+        kubectl --context="$SRE_BENCH_CONTEXT" -n "$namespace" \
+            delete gateway sre-bench --ignore-not-found --timeout=15m
+    fi
+}
+
+wait_for_gateways() {
+    local rules
+    for ((attempt = 0; attempt < 60; attempt++)); do
+        rules=$(gc compute forwarding-rules list --regions="$region" --format='json(name,network)')
+        if jq -e --arg network "/networks/$network" '
+            all(.[]; (((.network // "") | endswith($network)) and (.name | startswith("gkegw"))) | not)' \
+            <<<"$rules" >/dev/null; then
+            return 0
+        fi
+        sleep 10
+    done
+    printf 'K656 Gateway forwarding rules still exist. Keep the controller online and retry.\n' >&2
+    return 1
+}
+
+remove_project_binding() {
+    local account=$1 role=$2 existing policy
+    existing=$(lookup iam service-accounts describe "$account")
+    [[ -z $existing ]] || marked <<<"$existing"
+    policy=$(gc projects get-iam-policy "$project" --format=json)
+    if jq -e --arg role "$role" --arg member "serviceAccount:$account" '
+        any(.bindings[]; .role == $role and .condition == null and (.members | index($member)))' \
+        <<<"$policy" >/dev/null; then
+        [[ -n $existing ]] || { printf 'Cannot verify ownership of %s\n' "$account" >&2; return 1; }
+        gc projects remove-iam-policy-binding "$project" --role="$role" \
+            --member="serviceAccount:$account" --condition=None --format=none
+    fi
+}
+
+cluster_info=$(lookup container clusters describe "$cluster" --zone="$zone")
+state_info=$(lookup storage buckets describe "gs://$state_bucket")
+state=
+if [[ -n $state_info ]]; then
+    owned <<<"$state_info"
+    state=$(lookup storage objects describe "gs://$state_bucket/pilot/default.tfstate" --raw)
+    if [[ -n $state ]]; then
+        scripts/terraform.sh init -reconfigure
+        state=$(scripts/terraform.sh state list)
+    fi
 fi
 
-existing=$(lookup container clusters describe "$cluster" --zone="$zone")
-if [[ -n $existing ]]; then
-    owned <<<"$existing"
-    # Delete Gateway first and let its controller remove the managed load balancer.
+if [[ -n $cluster_info ]]; then
+    owned <<<"$cluster_info"
     umask 077
     gc container clusters get-credentials "$cluster" --zone="$zone" --dns-endpoint
-    context="gke_${project}_${zone}_${cluster}"
-    gateway_crd=$(kubectl --context="$context" get crd gateways.gateway.networking.k8s.io --ignore-not-found -o name)
+    gateway_crd=$(kubectl --context="$SRE_BENCH_CONTEXT" get crd gateways.gateway.networking.k8s.io --ignore-not-found -o name)
     if [[ -n $gateway_crd ]]; then
-        kubectl --context="$context" -n sre-bench-edge delete gateway \
-            -l "$labels" --ignore-not-found --timeout=15m
+        if [[ $state != *kubernetes_manifest.gateway* ]]; then
+            found=$(kubectl --context="$SRE_BENCH_CONTEXT" -n sre-bench-https get gateway sre-bench --ignore-not-found -o name)
+            [[ -z $found ]] || { printf 'Restore the K656 Terraform state before deleting the HTTPS Gateway.\n' >&2; exit 1; }
+        fi
+        delete_gateway sre-bench-https
+        delete_gateway sre-bench-edge
     fi
+elif [[ $state == *kubernetes_* ]]; then
+    printf 'K656 Terraform state still requires the GKE Kubernetes API. Recover the control plane or reconcile state before retrying.\n' >&2
+    exit 1
+fi
+wait_for_gateways
+
+remove_legacy_builder
+remove_project_binding "$prefix-build@$project.iam.gserviceaccount.com" roles/logging.logWriter
+remove_project_binding "$prefix-submit@$project.iam.gserviceaccount.com" "projects/$project/roles/sreBenchK656Submit"
+registry_info=$(lookup artifacts repositories describe "$registry" --location="$region")
+if [[ -n $registry_info ]]; then
+    owned <<<"$registry_info"
+    policy=$(gc artifacts repositories get-iam-policy "$registry" --location="$region" --format=json)
+    for entry in "$prefix-build@$project.iam.gserviceaccount.com:roles/artifactregistry.writer" \
+                 "$node_account:roles/artifactregistry.reader"; do
+        account=${entry%%:*}
+        role=${entry#*:}
+        if jq -e --arg member "serviceAccount:$account" --arg role "$role" '
+            any(.bindings[]?; .role == $role and .condition == null and (.members | index($member)))' <<<"$policy" >/dev/null; then
+            gc artifacts repositories remove-iam-policy-binding "$registry" --location="$region" \
+                --member="serviceAccount:$account" --role="$role" --format=none
+        fi
+    done
+fi
+if [[ -n $state ]]; then
+    scripts/terraform.sh destroy -input=false -auto-approve
+fi
+if [[ -n $cluster_info ]]; then
     gc container clusters delete "$cluster" --zone="$zone"
 fi
 
@@ -34,20 +113,55 @@ while IFS= read -r disk; do
     existing=$(lookup compute disks describe "$disk" --zone="$zone")
     [[ -n $existing ]] || continue
     owned <<<"$existing"
-    if jq -e '(.users // []) | length == 0' <<<"$existing" >/dev/null; then
-        gc compute disks delete "$disk" --zone="$zone"
-    else
-        printf 'K656 disk still attached: %s\n' "$disk" >&2
-        exit 1
-    fi
+    jq -e '(.users // []) | length == 0' <<<"$existing" >/dev/null
+    gc compute disks delete "$disk" --zone="$zone"
 done <<<"$leftovers"
 
-if [[ ${2:-} == --delete-registry ]]; then
-    existing=$(lookup artifacts repositories describe "$registry" --location="$region")
+if [[ -n $registry_info && ${2:-} == --delete-registry ]]; then
+    gc artifacts repositories delete "$registry" --location="$region"
+fi
+remove_project_binding "$node_account" roles/container.defaultNodeServiceAccount
+for account in "$node_account" "$prefix-build@$project.iam.gserviceaccount.com" "$prefix-submit@$project.iam.gserviceaccount.com"; do
+    existing=$(lookup iam service-accounts describe "$account")
     if [[ -n $existing ]]; then
-        owned <<<"$existing"
-        gc artifacts repositories delete "$registry" --location="$region"
+        marked <<<"$existing"
+        gc iam service-accounts delete "$account"
     fi
+done
+for role in sreBenchK656Submit sreBenchK656SourceGet; do
+    existing=$(lookup iam roles describe "$role" --project="$project")
+    if [[ -n $existing ]]; then
+        marked <<<"$existing"
+        if ! jq -e '.deleted == true' <<<"$existing" >/dev/null; then
+            gc iam roles delete "$role" --project="$project"
+        fi
+    fi
+done
+
+existing=$(lookup compute routers describe "$router" --region="$region")
+if [[ -n $existing ]]; then
+    marked <<<"$existing"
+    jq -e --arg nat "$nat" --arg subnet "/subnetworks/$subnet" '
+        all(.nats[]?; .name == $nat and .sourceSubnetworkIpRangesToNat == "LIST_OF_SUBNETWORKS"
+            and (.subnetworks | length == 1) and (.subnetworks[0].name | endswith($subnet)))' \
+        <<<"$existing" >/dev/null
+    if jq -e '(.nats // []) | length > 0' <<<"$existing" >/dev/null; then
+        gc compute routers nats delete "$nat" --router="$router" --region="$region"
+    fi
+    gc compute routers delete "$router" --region="$region"
+fi
+for name in "$proxy_subnet" "$subnet"; do
+    existing=$(lookup compute networks subnets describe "$name" --region="$region")
+    if [[ -n $existing ]]; then
+        marked <<<"$existing"
+        gc compute networks subnets delete "$name" --region="$region"
+    fi
+done
+existing=$(lookup compute networks describe "$network")
+if [[ -n $existing ]]; then
+    marked <<<"$existing"
+    gc compute networks delete "$network"
 fi
 
-printf 'The dedicated network, router and NAT have no GCP label field and are retained.\n'
+printf 'Manually delete the K656 budget and its K656 Pub/Sub topic and subscription after billing verification.\n'
+printf 'Retained the versioned state bucket and Secret Manager CA backup for recovery.\n'
