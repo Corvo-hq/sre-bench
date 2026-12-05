@@ -49,17 +49,40 @@ def dependency_signals(client, lane):
     signals = defaultdict(set)
     resets = defaultdict(set)
     shipping_versions = defaultdict(set)
-    for workload, markers in (
+    proxy_markers = (
         ("sre-bench-shipping-proxy", {"TRANSPORT": "shipping.connection_rejected"}),
         ("sre-bench-quote-proxy", {"CARRIER_LATENCY": "quote.carrier_tail", "QUOTE_RESET": "quote.hop_resets",
                                   "QUOTE_RETRY_ERROR": "quote.retryable_error",
                                   "QUOTE_ORIGIN_PRESSURE": "quote.aligned_expiry_origin_pressure"}),
-    ):
+    )
+    app_markers = (
+        ("checkout", {"PAYMENT_DEADLINE": "checkout.payment_deadline",
+                      "CHECKOUT_SHIPPING_POOL_WAIT": "checkout.shipping_pool_wait",
+                      "CHECKOUT_KAFKA_QUEUE": "checkout.worker_queue",
+                      "KAFKA_PRODUCER_THROTTLE": "kafka.producer_throttled"}),
+        ("shipping", {"SHIPPING_QUOTE_RETRY": "shipping.retry_amplification"}),
+        ("product-catalog", {"CATALOG_COMPRESSION_WAIT": "catalog.compression_contention"}),
+        ("accounting", {"ACCOUNTING_POOL_WAIT": "accounting.pool_wait"}),
+    )
+
+    def logs(workload, *, proxy=False):
+        container = () if proxy else ("-c", workload)
         try:
-            logs = cmd(client, lane, "logs", f"deployment/{workload}", EVIDENCE_LOG_LOOKBACK)
+            return cmd(client, lane, "logs", f"deployment/{workload}", *container, EVIDENCE_LOG_LOOKBACK)
         except subprocess.CalledProcessError:
-            continue
-        for line in logs.splitlines():
+            if not proxy:
+                raise
+            return ""
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        proxy_logs = {name: pool.submit(logs, name, proxy=True) for name in (
+            "sre-bench-shipping-proxy", "sre-bench-quote-proxy", "sre-bench-payment-hop-proxy",
+        )}
+        app_logs = {name: pool.submit(logs, name) for name in (
+            *dict(app_markers), "cart",
+        )}
+    for workload, markers in proxy_markers:
+        for line in proxy_logs[workload].result().splitlines():
             marker, _, payload = line.partition(" ")
             if marker == "SHIPPING_VERSION" and workload == "sre-bench-shipping-proxy":
                 event = json.loads(payload)
@@ -73,26 +96,16 @@ def dependency_signals(client, lane):
     for start, versions in shipping_versions.items():
         if {"legacy", "variant"} <= versions:
             signals[start].add("shipping.mixed_backends")
-    for workload, markers in (
-        ("checkout", {"PAYMENT_DEADLINE": "checkout.payment_deadline",
-                      "CHECKOUT_SHIPPING_POOL_WAIT": "checkout.shipping_pool_wait",
-                      "CHECKOUT_KAFKA_QUEUE": "checkout.worker_queue",
-                      "KAFKA_PRODUCER_THROTTLE": "kafka.producer_throttled"}),
-        ("shipping", {"SHIPPING_QUOTE_RETRY": "shipping.retry_amplification"}),
-        ("product-catalog", {"CATALOG_COMPRESSION_WAIT": "catalog.compression_contention"}),
-        ("accounting", {"ACCOUNTING_POOL_WAIT": "accounting.pool_wait"}),
-    ):
-        logs = cmd(client, lane, "logs", f"deployment/{workload}", "-c", workload, EVIDENCE_LOG_LOOKBACK)
-        for line in logs.splitlines():
+    for workload, markers in app_markers:
+        for line in app_logs[workload].result().splitlines():
             marker, _, content = line.partition(" ")
             if marker in markers:
                 trace, stamp = content.split()
                 start = int(stamp) // 15 * 15
                 if workload != "shipping" or any(trace in resets[window] for window in (start, start - 15)):
                     signals[start].add(markers[marker])
-    logs = cmd(client, lane, "logs", "deployment/cart", "-c", "cart", EVIDENCE_LOG_LOOKBACK)
     misses, evictions = set(), set()
-    for line in logs.splitlines():
+    for line in app_logs["cart"].result().splitlines():
         if line.startswith("CART_VERSION_MISSING "):
             _, tenant, stamp = line.split()
             misses.add((tenant, int(stamp) // 15 * 15))
@@ -103,11 +116,7 @@ def dependency_signals(client, lane):
     for tenant, start in misses:
         if {(tenant, start), (tenant, start - 15)} & evictions:
             signals[start].add("cart.version_key_evicted")
-    try:
-        logs = cmd(client, lane, "logs", "deployment/sre-bench-payment-hop-proxy", EVIDENCE_LOG_LOOKBACK)
-    except subprocess.CalledProcessError:
-        return signals
-    for line in logs.splitlines():
+    for line in proxy_logs["sre-bench-payment-hop-proxy"].result().splitlines():
         if line.startswith("PAYMENT_HOP_DELAY "):
             _, stamp, handler_ms, hop_ms = line.split()
             if int(hop_ms) - int(handler_ms) >= 150:
@@ -163,6 +172,18 @@ def observer_lock_wait(client, lane):
     ));""")
 
 
+def throttled_windows(previous, current):
+    """Attribute positive deltas only when both scrapes fall inside the same bucket."""
+    windows = set()
+    for pod, (stamp, value) in current.items():
+        if pod in previous:
+            prior_stamp, prior_value = previous[pod]
+            bucket = stamp // 15_000 * 15
+            if prior_stamp < stamp and prior_stamp // 15_000 * 15 == bucket and value > prior_value:
+                windows.add(bucket)
+    return windows
+
+
 class Evidence:
     def __init__(self, client, lane, observer=False):
         self.client = client
@@ -183,7 +204,10 @@ class Evidence:
             reported = report_result.result()
             try:
                 counters = cpu_result.result()
-                if any(value > self.cpu.get(dimensions, value) for dimensions, value in counters.items()):
+                if self.observer:
+                    for start in throttled_windows(self.cpu, counters):
+                        self.signals[start].add("catalog.cpu_throttled")
+                elif any(value > self.cpu.get(dimensions, value) for dimensions, value in counters.items()):
                     self.signals[bucket].add("catalog.cpu_throttled")
                 self.cpu = counters
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):

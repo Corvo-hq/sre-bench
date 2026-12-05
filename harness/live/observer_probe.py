@@ -25,7 +25,7 @@ def cpu():
     payload = get(CPU_ENDPOINT, "/cpu-token/token", "/ca/ca.pem")
     if payload["namespace"] != NAMESPACE or payload["metric"] != COUNTER:
         raise RuntimeError("Observer returned an unexpected namespace or metric")
-    return {item["pod"]: item["value"] for item in payload["series"]}
+    return {item["pod"]: (item["time_ms"], item["value"]) for item in payload["series"]}
 
 
 def smoke():
