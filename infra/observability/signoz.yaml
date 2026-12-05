@@ -14,6 +14,16 @@ clickhouse:
       memory: 4Gi
   persistence:
     size: 20Gi
+altinity-clickhouse-operator:
+  secret:
+    create: false
+  configs:
+    files:
+      config.yaml:
+        clickhouse:
+          access:
+            secret:
+              name: sre-bench-clickhouse-operator-auth
 keeper:
   persistence:
     size: 3Gi

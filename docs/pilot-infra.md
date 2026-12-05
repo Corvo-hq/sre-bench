@@ -86,4 +86,10 @@ scripts/terraform.sh apply "$cache/k656.tfplan"
 
 CA 私鑰與憑證備份於 corvo-qa 的 Secret Manager `sre-bench-k656-ca`。在新工作環境先執行 `scripts/ca.sh restore`，需要該 Secret 的版本存取權。`tls.sh` 發現現行叢集已有 CA 但本機缺少 `ca.pem` 時會停止。HTTPS 和狀態查詢葉憑證有效期為 90 天。輪替時保留 CA，使用 `scripts/terraform.sh plan -replace=terraform_data.tls` 建立計畫，套用後重啟 `sre-bench-observability/sre-bench-cpu` Deployment，再驗證兩個 lane。資料庫憑證及葉憑證由 Kubernetes Secret 提供，Terraform state 不儲存這些值。
 
+### 更新 PostgreSQL 設定與唯讀觀測
+
+套用包含 `sre_bench_health` 授權的 Terraform 前，先在兩個 lane 部署新版 PostgreSQL 設定並完成 DB 初始化。整批維護時可執行 `scripts/deploy.sh lanes`。已有試跑映像或資源配置時，跟 Harness 按 lane 預約空檔，僅更新該 lane 的 `postgresql-init`、`sre-bench-db-config` 和 `astronomy-db` 的 DB 設定，再執行 `scripts/lane-credentials.sh <lane-namespace> install` 及 `qualify`。沿用既有 PVC。每個 lane 通過 `qualify` 且應用健康後才交回 Harness。
+
+兩個 lane 都完成 DB 初始化後，另在共同維護時段確認 Terraform 計畫，再套用。觀測初始化會連線至兩個 lane 的 DB 並輪替觀測 TLS 憑證。套用後重啟 `sre-bench-observability/sre-bench-cpu`，確認 rollout 完成，再執行 `scripts/verify-review.sh`。若同時更新 SigNoz，在共同維護時段執行 `scripts/deploy.sh observability`，等元件就緒後執行 `scripts/verify-observability.sh`。
+
 回收前執行 `scripts/terraform.sh plan -destroy` 並檢視來源暫存物件，確認試跑結束後執行 `scripts/teardown.sh --confirm-k656`。回收保留 Cloud Build API、版本化 state bucket、CA 備份、預算及 Pub/Sub。最後一筆費用核對完成後 30 天內清理 K656 保留資源，順序見 [結案保留期限](decisions.md#k656-結案保留期限)。

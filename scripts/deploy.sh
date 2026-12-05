@@ -20,7 +20,7 @@ chart() {
 }
 
 ensure_clickhouse_secret() {
-    local namespace=sre-bench-observability name=sre-bench-clickhouse-auth existing labelled
+    local name=$1 username=$2 namespace=sre-bench-observability existing labelled
     existing=$(kube -n "$namespace" get secret "$name" --ignore-not-found -o name)
     if [[ -n $existing ]]; then
         labelled=$(kube -n "$namespace" get secrets -l "$labels" --field-selector "metadata.name=$name" -o name)
@@ -30,7 +30,7 @@ ensure_clickhouse_secret() {
         fi
         return
     fi
-    python3 - "$namespace" "$name" <<'PY' | kube create -f -
+    python3 - "$namespace" "$name" "$username" <<'PY' | kube create -f -
 import hashlib
 import json
 import secrets
@@ -44,7 +44,8 @@ print(json.dumps({
         "labels": {"sre-bench": "true", "sre-bench-card": "k656"},
     },
     "stringData": {
-        "password": password, "password_sha256_hex": hashlib.sha256(password.encode()).hexdigest(),
+        "username": sys.argv[3], "password": password,
+        "password_sha256_hex": hashlib.sha256(password.encode()).hexdigest(),
     },
 }))
 PY
@@ -85,7 +86,8 @@ case "${1:-}" in
             -o jsonpath='{.items[?(@.addressType=="IPv4")].endpoints[*].addresses[*]}')
         export SRE_BENCH_API_IPS="$SRE_BENCH_API_IPS $endpoints"
         python3 infra/render.py observability | kube apply --server-side -f -
-        ensure_clickhouse_secret
+        ensure_clickhouse_secret sre-bench-clickhouse-auth sre_bench_signoz
+        ensure_clickhouse_secret sre-bench-clickhouse-operator-auth clickhouse_operator
         helm upgrade --install signoz "$archive" --kube-context "$context" --namespace sre-bench-observability \
             --values infra/observability/signoz.yaml --post-renderer ./infra/signoz_post_render.py --timeout 15m
         ;;

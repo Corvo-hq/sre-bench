@@ -20,4 +20,4 @@
 
 2026-12-05 審查修正後，在兩個 lane 重跑雙後端探針。Prometheus／SigNoz metric、Loki／SigNoz log、Tempo／SigNoz trace、跨 lane 隔離、規則檢查與 Alertmanager webhook 均通過。一般 lane Pod 到本 lane DB 的 TCP 5432 也已收緊。新版額外用帶 Collector 標籤的 Pod 和真實觀測、lifecycle 身分核對權限，步驟見 [K656 pilot 接線](pilot-infra.md)。
 
-下次部署 SigNoz 時，`scripts/deploy.sh observability` 會先建立或沿用帶 K656 標籤的 `sre-bench-clickhouse-auth` Secret。Chart 以 `sre_bench_signoz` 連線，ClickHouse operator 和 SigNoz 元件各自引用 Secret 的雜湊與密碼欄位。既有試跑的切換安排在維護時段，升級後執行 `scripts/verify-observability.sh` 驗證雙後端讀寫。
+`scripts/deploy.sh observability` 會為 `sre_bench_signoz` 和 `clickhouse_operator` 分別建立或沿用帶 K656 標籤的 Secret `sre-bench-clickhouse-auth` 和 `sre-bench-clickhouse-operator-auth`。各自使用獨立的隨機密碼。ClickHouse operator 從自己的 Secret 讀取使用者名稱與密碼，Helm 升級會移除 chart 原先產生的 operator Secret。既有試跑的切換安排在兩個 lane 都暫停的維護時段。升級後確認 `signoz-clickhouse-operator` Deployment 就緒，並執行 `scripts/verify-observability.sh` 驗證雙後端讀寫。
