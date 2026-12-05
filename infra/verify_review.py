@@ -35,6 +35,8 @@ checks = {
     f"{prefix}/secrets/sre-bench-lane-db": 403,
     f"{prefix}/secrets": 403,
     f"{prefix}/pods": 403,
+    f"{prefix}/pods/{os.environ['DB_POD']}": 403,
+    f"{apps}/deployments": 403,
     f"{apps}/deployments/astronomy-db": 403,
     f"{apps}/deployments/accounting": 403,
     f"{apps}/deployments/product-catalog": 403,
@@ -162,6 +164,10 @@ def main():
     for lane, other in (LANES, LANES[::-1]):
         ns = f"sre-bench-{lane}"
         print(ns, flush=True)
+        db_pod = kube("-n", ns, "get", "pods", "-l", "app.kubernetes.io/component=astronomy-db",
+                      "-o", "jsonpath={.items[0].metadata.name}").strip()
+        if not db_pod:
+            raise RuntimeError(f"{ns}: no astronomy-db Pod to verify")
         for account, labels in (
             ("sre-bench-observer", {"sre-bench-observer-client": "true"}),
             ("sre-bench-lifecycle", {"app": "sre-bench-lifecycle"}),
@@ -169,7 +175,7 @@ def main():
             probe(ns, account, labels, "python:3.13.9-alpine", ["python", "-c", API_PROBE],
                   [ca, identity], [{"name": volume, "mountPath": f"/{volume}", "readOnly": True}
                                    for volume in ("ca", "identity")],
-                  account=account, env={"NAMESPACE": ns, "ACCOUNT": account})
+                  account=account, env={"NAMESPACE": ns, "ACCOUNT": account, "DB_POD": db_pod})
         probe(ns, "sql", {"sre-bench-observer-client": "true"}, "postgres:18.4", ["bash", "-c", SQL_PROBE],
               [db], [{"name": "db", "mountPath": "/db", "readOnly": True}])
         probe(ns, "collector", {"sre-bench-app": "otel-collector", "sre-bench-collector-role": "probe"},

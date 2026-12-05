@@ -54,7 +54,7 @@ CPU 查詢服務需要叢集層級 `nodes/metrics` 的 `get`，以及列出節�
 
 ## Lifecycle 狀態查詢
 
-在各 lane 的 lifecycle Pod 設定 `serviceAccountName: sre-bench-lifecycle` 和 `app: sre-bench-lifecycle`。以與 CPU 查詢相同的 CA 及 projected token 設定呼叫 `GET https://sre-bench-cpu.sre-bench-observability.svc:8443/v1/workloads/<deployment>`。服務依 token 固定 lane，只回傳允許名單中 Deployment 的 `metadata.name`、`metadata.namespace`、`metadata.generation`、`spec.replicas`、容器名稱與映像，以及 `status.observedGeneration`、`status.readyReplicas`、`status.updatedReplicas`。Harness 保持 lifecycle Role 只讀 Events，並用此介面核對 `astronomy-db` replica 就緒，或用前端健康與訂單探針核對 DB 可用性。
+在各 lane 的 lifecycle Pod 設定 `serviceAccountName: sre-bench-lifecycle` 和 `app: sre-bench-lifecycle`。以與 CPU 查詢相同的 CA 及 projected token 設定呼叫 `GET https://sre-bench-cpu.sre-bench-observability.svc:8443/v1/workloads/<deployment>`。服務依 token 固定 lane，只回傳允許名單中 Deployment 的 `metadata.name`、`metadata.namespace`、`metadata.generation`、`spec.replicas`、容器名稱與映像，以及 `status.observedGeneration`、`status.readyReplicas`、`status.updatedReplicas`。Harness 的 lifecycle Role 只操作指定的控制 ConfigMap，並用此介面核對 `astronomy-db` replica 就緒，或用前端健康與訂單探針核對 DB 可用性。
 
 ## 預算守衛
 
