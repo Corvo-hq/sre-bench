@@ -2,6 +2,7 @@
 """Join the K656 harness coordinator from the same host as its queue and journal."""
 import argparse
 from contextlib import ExitStack, closing
+from datetime import datetime, timezone
 import fcntl
 import json
 from pathlib import Path
@@ -106,6 +107,23 @@ class Coordinator:
             prior = json.loads(previous["payload"])
             return {"phase": prior["state"], "run_id": previous["run_id"], "case_id": CASE, "supported": [CASE]}
         return {"phase": "idle", "supported": [CASE]}
+
+    def slo(self, lane):
+        from injector.control import Lane
+
+        windows = self.control.observations(Lane(lane))
+        empty = {"success": None, "checkout": None, "ledger": None, "time": None}
+        if not windows:
+            return empty
+        window = windows[-1]
+        if not 0 <= time.time() - window["end"] <= 120:
+            return empty
+        counts = window["counts"]
+        measured = set(window["measured"])
+        success = 100 * counts["orders"] / counts["checkout"] if "checkout" in measured else None
+        ledger = 100 * counts["ledger_on_time"] / counts["orders"] if "ledger" in measured else None
+        return {"success": success, "checkout": counts["checkout_p95_ms"] if "checkout" in measured else None,
+                "ledger": ledger, "time": datetime.fromtimestamp(window["end"], timezone.utc).isoformat()}
 
     def phase(self, run, phase):
         with self.journal.transaction() as db:
@@ -430,6 +448,8 @@ class Coordinator:
         actor = actor.lower()
         if action == "state":
             return 200, self.status(lane, actor)
+        if action == "slo":
+            return 200, self.slo(lane)
         if action == "inject" and command.get("case_id") != CASE:
             return 422, {"error": "此案例沒有已驗證的現場執行組合"}
         try:

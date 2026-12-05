@@ -49,7 +49,7 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
    ```
 
    更新既有 Secret 時，以 `create secret … --dry-run=client -o json | kubectl replace -f -` 經管道傳輸，勿把輸出存入日誌。Secret 和本機暫存均不進 Git 或 Terraform state。
-3. 沿用 [公開入口](public-access.md) 的 `k656/public` backend、Access IdP、現有五站開關與管理員驗證。先執行 `scripts/public-cloudflare.py check-dns --demo-only --inputs "$config"`。套用 `expose_demo=true` 和 `publish_demo=false`，等待 `deployment/demo-console` Ready，檢查 Access 設定及隧道 JWT audience。這一步只接 Prometheus 查詢，API 頁的 lane 網路規則隨發布建立。Demo Pod 使用觀測池 50m CPU request 和 64Mi 記憶體 request，先核對觀測節點容量及既有 12 核配額。
+3. 沿用 [公開入口](public-access.md) 的 `k656/public` backend、Access IdP、現有五站開關與管理員驗證。先執行 `scripts/public-cloudflare.py check-dns --demo-only --inputs "$config"`。套用 `expose_demo=true` 和 `publish_demo=false`，等待 `deployment/demo-console` Ready，檢查 Access 設定及隧道 JWT audience。API 頁的 lane 網路規則隨發布建立。Demo Pod 使用觀測池 50m CPU request 和 64Mi 記憶體 request，先核對觀測節點容量及既有 12 核配額。
 4. 與 harness 確認 Demo 窗口後，套用 `publish_demo=true` 與 `full_signoz=true`。核對計畫只更動 K656。以 Access 帳號登入，再用 owner 指定的 SigNoz 管理員帳號登入完整 UI。管理員密碼從 [公開入口](public-access.md) 的 Secret 指令直接送往剪貼簿。代理阻擋註冊頁和註冊 API，既有原生帳號及角色仍由 SigNoz 驗證。開啟 Dashboards 與 Traces Explorer 核對 session 及查詢，確認網路面板未出現 429。
 5. 逐站確認匿名 `/` 與 API 路徑回 302 到核准的 Access team。確認公司信箱 PIN 登入、外部信箱被拒、完整 SigNoz UI 可登入而註冊回 404、案例數為 36 公開機制加 432 Holdout 和 144 替補。從 API 頁操作兩個 lane，核對選定 lane 與真實回應。
 6. 啟動下節的 worker。用控制台選 `R06` 和一條 lane，驗證 benchmark 租約有效時回「benchmark 使用中」。在取得同一把租約後跑完注入、觀測、還原、健康與清理。截圖與錄影存到 `$SRE_BENCH_CACHE/demo-evidence`，避免收錄 PIN、Cookie 或管理員密碼。
@@ -85,7 +85,7 @@ Kubernetes Pod stdout 記錄收到的操作、HTTP 結果、已驗證的 Access 
 
 1. 在核准窗口開啟控制台，用公司信箱的 PIN 登入。
 2. 選擇 `R06` 和 harness 交給你的 lane，點「注入」。先暖機 75 秒，再取得 600 秒連續健康基線。基線或訊號需要重等時，從點選到「注入已生效」最多約 30 分鐘。
-3. 畫面顯示「注入已生效」後，沿 Prometheus 或 SigNoz 連結查看同一個 lane 的變化。控制台用獨立 Verifier 確認故障訊號與 SLO breach。確認後最多保留 180 秒。
+3. 畫面顯示「注入已生效」後，沿 Prometheus 或 SigNoz 連結查看同一個 lane 的變化。控制台顯示 harness 最新完整觀測窗的結帳成功率、結帳 p95 和 30 秒內入帳率。相同觀測窗供 Verifier 確認故障訊號與 SLO breach。確認後最多保留 180 秒。
 4. 點「還原」。還原生效後先等 30 秒穩定，再等 300 秒連續健康。訂單核對及清理通過後，畫面顯示「健康，已清理」，此時才能交還 lane。
 
 產品接線後由私有 coordinator 以 `run_id` 回傳各產品摘要，欄位為 `run_id`、`product_id`、`status`、`observed_at` 與 `summary`。產品 ID 為 `opensre`、`nuphos-claude`、`signoz-agent` 或 `holmesgpt`。狀態可為 `pending`、`running`、`completed` 或 `failed`。回應文字由控制台以純文字呈現，產品執行權限仍由 harness 管理。

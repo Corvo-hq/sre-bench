@@ -76,8 +76,7 @@ locals {
           caller    = local.demo
         } if var.publish_demo
       ]
-    ]) : target.key => target },
-    { "demo-prometheus" = merge(local.origins_network["prometheus"], { caller = local.demo }) }
+    ]) : target.key => target }
   )
 }
 

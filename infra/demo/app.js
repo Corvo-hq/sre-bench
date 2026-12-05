@@ -132,18 +132,18 @@ async function consolePage(config) {
         const lane = element("run-lane").value;
         if (config.links.prometheus) {
             const query = new URL("/api/v1/query", config.links.prometheus);
-            query.searchParams.set("query", `sum(increase(srebench_checkout_requests_total{srebench_lane="${lane}"}[5m]))`);
+            query.searchParams.set("query", `histogram_quantile(0.95, sum by (le) (rate(rpc_server_call_duration_seconds_bucket{srebench_lane="${lane}",service_name="product-catalog"}[5m])))`);
             element("metrics").href = query;
         }
         try {
             const snapshot = await request(`/api/slo?lane=${lane}`);
             if (element("run-lane").value !== lane) return;
-            element("slo-at").textContent = new Date(snapshot.time).toLocaleTimeString("zh-TW");
+            element("slo-at").textContent = snapshot.time ? new Date(snapshot.time).toLocaleTimeString("zh-TW") : "";
             element("slo").replaceChildren();
             for (const [title, value, unit, target] of [
                 ["結帳成功率", snapshot.success, "%", "≥ 99%"],
                 ["結帳 p95", snapshot.checkout, " ms", "≤ 750 ms"],
-                ["入帳 p95", snapshot.ledger, " s", "≤ 30 s"],
+                ["30 秒內入帳率", snapshot.ledger, "%", "≥ 95%"],
             ]) {
                 const metric = node("div", "", "metric");
                 metric.append(node("span", title), node("strong", value === null ? "無樣本" : `${value.toFixed(1)}${unit}`), node("small", target));

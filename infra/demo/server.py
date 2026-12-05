@@ -3,13 +3,12 @@
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import math
 import os
 from pathlib import Path
 import re
 import subprocess
 from threading import BoundedSemaphore, Thread
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import jwt
@@ -86,27 +85,6 @@ def api_operation(service, lane, user_input):
     return json.loads(result.stdout or b"{}")
 
 
-def slo_snapshot(lane):
-    metric = f'srebench_lane="{lane}"'
-    checkout = f'srebench_checkout_requests_total{{{metric}}}'
-    failed = f'srebench_checkout_requests_total{{{metric},outcome="error"}}'
-    latency = f'srebench_checkout_duration_seconds_bucket{{{metric},outcome="success"}}'
-    ledger = f'srebench_ledger_delay_seconds_bucket{{{metric}}}'
-    expressions = {
-        "success": f"(1 - (sum(increase({failed}[5m])) or vector(0)) / sum(increase({checkout}[5m]))) * 100",
-        "checkout": f"histogram_quantile(0.95, sum by (le) (rate({latency}[5m]))) * 1000",
-        "ledger": f"histogram_quantile(0.95, sum by (le) (rate({ledger}[5m])))",
-    }
-    snapshot = {}
-    for name, expression in expressions.items():
-        query = urlencode({"query": expression})
-        with HTTP.open(f"http://prometheus.sre-bench-observability.svc.cluster.local:9090/api/v1/query?{query}", timeout=2) as response:
-            results = json.loads(response.read(MAX_OUTPUT))["data"]["result"]
-        value = float(results[0]["value"][1]) if results else math.nan
-        snapshot[name] = value if math.isfinite(value) else None
-    return {**snapshot, "time": datetime.now(timezone.utc).isoformat()}
-
-
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
@@ -173,30 +151,13 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
         parsed = urlsplit(self.path)
-        if parsed.path == "/api/run/state" and service == "demo":
+        telemetry_action = {"/api/run/state": "state", "/api/slo": "slo"}.get(parsed.path)
+        if telemetry_action and service == "demo":
             lanes = parse_qs(parsed.query).get("lane", [])
             if len(lanes) != 1 or lanes[0] not in LANES:
                 self.reply(400, {"error": "請選擇 lane"})
                 return
-            self.reply(*self.worker_request("state", actor, lanes[0]))
-            return
-        if parsed.path == "/api/slo" and service == "demo":
-            lanes = parse_qs(parsed.query).get("lane", [])
-            if len(lanes) != 1 or lanes[0] not in LANES:
-                self.reply(400, {"error": "請選擇 lane"})
-                return
-            lane = lanes[0]
-            if not CALLS.acquire(blocking=False):
-                self.reply(429, {"error": "觀測查詢忙碌"})
-                return
-            try:
-                snapshot = slo_snapshot(lane)
-            except (OSError, KeyError, ValueError):
-                self.reply(502, {"error": "目前無法讀取 Prometheus"})
-            else:
-                self.reply(200, snapshot)
-            finally:
-                CALLS.release()
+            self.reply(*self.worker_request(telemetry_action, actor, lanes[0]))
             return
         if self.path == "/api/catalogue" and service == "demo":
             try:
