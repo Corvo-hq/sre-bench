@@ -151,6 +151,8 @@ def markdown(events):
             for phase, label in (("warmup", "暖機"), ("stabilized", "還原穩定")):
                 if stage := stages.get(phase):
                     facts.append(f"{label}觀測通過於 {utc(stage['confirmed_at'])}")
+            if healthy := stages.get("recovery_healthy"):
+                facts.append(f"還原後連續健康 {healthy['seconds']} 秒，確認於 {utc(healthy['confirmed_at'])}")
             if effective := stages.get("restore_effective"):
                 elapsed = effective["confirmed_at"] - stages["restore"]["stamp"]
                 facts.append(f"從還原設定到確認工作負載已套用約 {max(0, round(elapsed))} 秒")
@@ -178,7 +180,8 @@ def markdown(events):
                     residual = sum(not signals.isdisjoint(item["signals"]) for item in propagating)
                     if residual:
                         facts.append(f"還原設定寫入後、生效前仍有 {residual} 個窗帶機制訊號")
-                if "recovery_started" in stages and (recovery := stages.get("recovery")):
+                recovery = stages.get("recovery_healthy") or stages.get("recovery")
+                if "recovery_started" in stages and recovery:
                     recovering = [item for item in observed if stages["recovery_started"]["start"] <= item["start"]
                                   and item["end"] <= recovery["confirmed_at"]]
                     facts.extend(window_diagnostics(recovering, "還原後"))
