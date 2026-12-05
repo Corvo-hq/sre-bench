@@ -1,7 +1,7 @@
 """Private carrier fixture with a region-specific response latency tail."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from os import close
+from os import close, write
 from pathlib import Path
 import re
 from socket import SOL_SOCKET, SO_LINGER
@@ -32,6 +32,12 @@ def current():
         return json.loads(PROFILE.read_bytes()) or {}
     except (ValueError, OSError):
         return {}
+
+
+def record_event(marker, **fields):
+    # Threaded handlers must write the marker, payload and newline together.
+    payload = json.dumps({"time": time.time(), **fields})
+    write(1, f"{marker} {payload}\n".encode())
 
 
 class Carrier(BaseHTTPRequestHandler):
@@ -84,8 +90,7 @@ class Carrier(BaseHTTPRequestHandler):
                 with CACHE_LOCK:
                     CACHE[key] = (deadline, data)
             if aligned and waited >= 0.15:
-                print("QUOTE_ORIGIN_PRESSURE " + json.dumps({"time": time.time(), "seconds": waited,
-                      "region": region}), flush=True)
+                record_event("QUOTE_ORIGIN_PRESSURE", seconds=waited, region=region)
             return code, data
         finally:
             ORIGIN_SLOT.release()
@@ -126,7 +131,7 @@ class Carrier(BaseHTTPRequestHandler):
             self.connection.setsockopt(SOL_SOCKET, SO_LINGER, pack("ii", 1, 0))
             self.close_connection = True
             close(self.connection.detach())
-            print("QUOTE_RESET " + json.dumps({"time": time.time(), "trace": trace[3:35]}), flush=True)
+            record_event("QUOTE_RESET", trace=trace[3:35])
             return
         trace_id = trace[3:35]
         if (match and settings.get("profile") == "quote-retry-cascade"
@@ -135,7 +140,7 @@ class Carrier(BaseHTTPRequestHandler):
                 and int(trace_id[-8:], 16) % 100 < settings["intensity"]):
             # Model a slow carrier failure before Shipping spends a slot on its retry.
             time.sleep(0.45)
-            print("QUOTE_RETRY_ERROR " + json.dumps({"time": time.time(), "trace": trace_id}), flush=True)
+            record_event("QUOTE_RETRY_ERROR", trace=trace_id)
             self.respond(503, b"temporarily unavailable")
             return
         if match and trace_id[8:12] == "6535":
@@ -149,8 +154,7 @@ class Carrier(BaseHTTPRequestHandler):
             time.sleep(settings["intensity"] / 1000)
             elapsed = time.monotonic() - started
             if elapsed >= 0.25:
-                print("CARRIER_LATENCY " + json.dumps({"time": time.time(), "seconds": elapsed,
-                      "region": REGIONS[match[1]]}), flush=True)
+                record_event("CARRIER_LATENCY", seconds=elapsed, region=REGIONS[match[1]])
         self.respond(code, data)
 
 
