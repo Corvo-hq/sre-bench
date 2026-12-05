@@ -133,7 +133,8 @@ class Carrier(BaseHTTPRequestHandler):
                 and settings.get("condition") == REGIONS[match[1]]
                 and settings.get("intensity") in (10, 20, 35)
                 and int(trace_id[-8:], 16) % 100 < settings["intensity"]):
-            time.sleep(0.17)
+            # Model a slow carrier failure before Shipping spends a slot on its retry.
+            time.sleep(0.45)
             print("QUOTE_RETRY_ERROR " + json.dumps({"time": time.time(), "trace": trace_id}), flush=True)
             self.respond(503, b"temporarily unavailable")
             return
