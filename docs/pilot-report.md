@@ -4,7 +4,7 @@
 
 新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。各輪的 `dns_tls` 記錄代表該次以 lane 內觀測 Pod 驗證私有 Gateway 網域、CA 與 `/api/products` 回應。
 
-GCP 費用採資源清單及單價估算。2026-12-05T14:11:13+00:00 樣本已發生金額約 USD 28.10，預留金額約 USD 39.34。盤點共 3 個節點、15 個磁碟、0.636 GiB Registry 映像及 49 個 Cloud Build 分鐘。估算方法見 [lane 契約](contracts.md)。
+GCP 費用採資源清單及單價估算。2026-12-05T14:16:19+00:00 樣本已發生金額約 USD 28.22，預留金額約 USD 39.34。盤點共 3 個節點、15 個磁碟、0.636 GiB Registry 映像及 49 個 Cloud Build 分鐘。估算方法見 [lane 契約](contracts.md)。
 
 ## 健康基線重跑
 
@@ -26,7 +26,7 @@ GCP 費用採資源清單及單價估算。2026-12-05T14:11:13+00:00 樣本已�
 - N12 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 3 輪，完整通過 3 輪。
 - T22 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 3 輪，完整通過 1 輪。
 - V24 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 3 輪，完整通過 3 輪。
-- V28 已清理 2/3 個編號輪次，基線通過 1 輪，實際注入 1 輪，完整通過 1 輪。
+- V28 已清理 2/3 個編號輪次，基線通過 2 輪，實際注入 2 輪，完整通過 2 輪。
 - K30 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 2 輪，完整通過 0 輪。
 - K31 已清理 3/3 個編號輪次，基線通過 1 輪，實際注入 1 輪，完整通過 0 輪。
 - I34 已清理 3/3 個編號輪次，基線通過 3 輪，實際注入 3 輪，完整通過 2 輪。
@@ -89,6 +89,7 @@ GCP 費用採資源清單及單價估算。2026-12-05T14:11:13+00:00 樣本已�
 | V24 | lane-02 | 重跑 3 · `b2e168dd1e534988a6fd10d46581ef50` | 2026-12-05T05:11:15+00:00 | 2026-12-05T05:11:59+00:00 | 2026-12-05T05:13:00+00:00 | 2026-12-05T05:14:02+00:00 | 2026-12-05T05:21:15+00:00 | 2026-12-05T05:22:17+00:00 |
 | V28 | lane-01 | 重跑 1 · `f022d4f61d274112844f26da84098fab` | 2026-12-05T03:50:15+00:00 | 2026-12-05T03:50:59+00:00 | 2026-12-05T03:52:15+00:00 | 2026-12-05T03:53:19+00:00 | 2026-12-05T04:03:15+00:00 | 2026-12-05T04:04:18+00:00 |
 | V28 | lane-01 | 重跑 2 · `b234c70973334779b5a9f33288aec2a4` | 未通過 | — | — | — | — | 2026-12-05T06:11:14+00:00 |
+| V28 | lane-01 | 重跑 2 · 補跑 1 · `9004d74f126945e18b83f7e7dd1f88a9` | 2026-12-05T14:15:30+00:00 | 2026-12-05T14:16:17+00:00 | 2026-12-05T14:17:00+00:00 | 2026-12-05T14:18:00+00:00 | 2026-12-05T14:24:30+00:00 | 2026-12-05T14:25:34+00:00 |
 | K30 | lane-02 | 重跑 1 · `c9f31e7a25ca43fc9f5ba5bb52b37559` | 2026-12-05T02:28:15+00:00 | 2026-12-05T02:29:03+00:00 | 2026-12-05T02:29:45+00:00 | 2026-12-05T02:31:56+00:00 | 未通過 | 2026-12-05T02:40:05+00:00 |
 | K30 | lane-02 | 重跑 2 · `c22653bbab1a48cba67c38c80b3c07b0` | 2026-12-05T04:19:45+00:00 | 未通過 | — | — | — | 2026-12-05T04:22:50+00:00 |
 | K30 | lane-02 | 重跑 3 · `869e6463938a4ad6b039d3e3df7c52e7` | 2026-12-05T06:01:45+00:00 | 2026-12-05T06:02:32+00:00 | 2026-12-05T06:03:15+00:00 | 2026-12-05T06:05:29+00:00 | 未通過 | 2026-12-05T06:14:08+00:00 |
@@ -202,3 +203,4 @@ GCP 費用採資源清單及單價估算。2026-12-05T14:11:13+00:00 樣本已�
 - T22 `50924be7b8394cfa9ce1047f9506aa72`。條件 `tenant-a`、強度 `98`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/cart-version@sha256:df9d7c06b59454b9711489974ae3d36463010794099a276ae1a3194cfd3659a5`。reset 通過 `cart_version_caches`、`database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `steady`。暖機觀測通過於 2026-12-05T07:38:30+00:00。還原穩定觀測通過於 2026-12-05T07:52:15+00:00。還原後連續健康 300 秒，確認於 2026-12-05T07:58:15+00:00。從還原設定到確認工作負載已套用約 7 秒。暖機期間收集到 7 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原後收集到 20 個完整觀測窗。5 個完整注入窗中，3 個含機制訊號，3 個出現 `checkout` breach，3 個同時出現兩者。注入期間 `checkout` p95 介於 165.5 至 202.1 ms。核對 207 筆 Checkout 訂單，0 筆缺失或重複。逐筆核對使用執行期間持續讀取的 Checkout 紀錄。第三輪採每 20 秒最多一次的限量壓力波。07:50:06.124 UTC 注入後，07:50:30 UTC 起算的完整窗同時出現原生 Cart 淘汰與 Checkout breach。當輪共有三個符合條件的完整窗。07:51:40.874 UTC 確認還原生效，07:58:15 UTC 確認連續 300 秒健康。故障期間 207 筆成功 Checkout 逐筆核對，Shipping 與訂單明細皆恰好一筆。
 - V28 `f022d4f61d274112844f26da84098fab`。條件 `region-a`、強度 `30`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/shipping-quote-retry@sha256:c75727086f490b354047292b72aab4fdc91e14234d2f33fb56d639fbc3f6d94f`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-date`。暖機觀測通過於 2026-12-05T03:39:30+00:00。還原穩定觀測通過於 2026-12-05T03:54:15+00:00。還原後連續健康 300 秒，確認於 2026-12-05T04:03:15+00:00。從還原設定到確認工作負載已套用約 12 秒。暖機期間收集到 7 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原後收集到 32 個完整觀測窗。還原後的 SLO breach 分布為 `checkout` 1 個、`payment` 1 個。還原後的 `checkout` breach 窗 p95 最高為 165.1 ms。9 個完整注入窗中，3 個含機制訊號，3 個出現 `shipping` breach，3 個同時出現兩者。注入期間 `shipping` p95 介於 21.6 至 51.3 ms。核對 360 筆 Checkout 訂單，0 筆缺失或重複。逐筆核對使用執行期間持續讀取的 Checkout 紀錄。
 - V28 `b234c70973334779b5a9f33288aec2a4`。條件 `region-a`、強度 `30`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/shipping-quote-retry@sha256:c75727086f490b354047292b72aab4fdc91e14234d2f33fb56d639fbc3f6d94f`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-date`。暖機觀測通過於 2026-12-05T05:50:15+00:00。暖機期間收集到 8 個完整觀測窗。05:58:45、06:08:45 UTC 的無故障基線窗各有一筆 Checkout HTTP 500，成功率均為 29/30。SigNoz 在兩筆合成 trace 的 Checkout 至 Shipping HTTP POST 都記錄 EOF，兩次相隔 600.483 秒。Shipping Pod 沒有重啟。Shipping Service 指向 harness TCP 代理，原程式會在連線存活 600 秒後中止轉送，即使正在傳輸。驗證器沿用 99% 成功率及連續 600 秒基線門檻。這輪未注入並完成清理，補跑將使用只在閒置 600 秒才關閉連線的代理。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 77 個完整觀測窗。基線的 SLO breach 分布為 `checkout` 2 個。基線的 `checkout` breach 窗 p95 最高為 155.7 ms。
+- V28 `9004d74f126945e18b83f7e7dd1f88a9`。條件 `region-a`、強度 `30`。基線使用映像 `asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/shipping-quote-retry@sha256:c75727086f490b354047292b72aab4fdc91e14234d2f33fb56d639fbc3f6d94f`。reset 通過 `database`、`dns_tls`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`pg_hba`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-date`。暖機觀測通過於 2026-12-05T14:04:30+00:00。還原穩定觀測通過於 2026-12-05T14:18:45+00:00。還原後連續健康 300 秒，確認於 2026-12-05T14:24:30+00:00。從還原設定到確認工作負載已套用約 6 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原後收集到 20 個完整觀測窗。6 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 13.6 至 22.9 ms。核對 240 筆 Checkout 訂單，0 筆缺失或重複。逐筆核對使用執行期間持續讀取的 Checkout 紀錄。
