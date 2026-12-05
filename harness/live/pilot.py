@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from catalog.loader import load_catalog
 from injector.catalog_cpu import CatalogCPUClient, CatalogCPUFault
-from injector.control import ImageAttestation, Injector, KubeConfigMaps, Lane
+from injector.control import Injector, KubeConfigMaps, Lane, attest_baseline
 from injector.verifier import Verifier
 
 from harness.gateway import Budget
@@ -19,15 +19,17 @@ from harness.storage import Journal
 
 from . import cart_cache, shipping_legacy
 from .api import OBSERVER_EVIDENCE
+from .coordination import lease_for, local_locks, release_after_cleanup, writer
+from .lane_lease import LeaseBusy
 from .deploy import command, wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
 from .evidence import CheckoutLog, catalog_cpu_samples, ledger, merge_samples, samples
 from .kafka_quota import KafkaQuotaFault
 from .observer import query as observe, require_pg_hba_ready
-from .postgres_lock import PostgresLockFault, require_fixture
+from . import postgres_lock
 from .probe import BUCKET
-from .reset import prepare, require_generation, restore as restore_topic
-from .variant_rollout import READER, matches, profile_cleared, rollout, state
+from .reset import prepare, require_generation, restore as restore_topic, retire_topic, topic_env
+from .variant_rollout import BASE_IMAGES, READER, matches, profile_cleared, rollout, state
 
 SUPPORTED = {"C01", "C04", "R06", "D16", "R10", "N11", "N12", "D17", "T21", "T22",
              "V24", "V28", "K30", "K31", "I34", "I35"}
@@ -72,6 +74,26 @@ def fault_orders(reported, observed, run, started, recovered):
 
 
 def pilot(args):
+    journal = Journal(args.journal.resolve())
+    run = uuid4().hex
+    Budget(journal).preflight()
+    with writer(lease_for(args), journal, run, "pilot") as fence:
+        with local_locks(fence, journal.path.parent / f"k656-queue-{args.lane.name}.lock",
+                         journal.path.parent / f"{args.lane.name}.lock"):
+            return run_pilot(args, journal, run, fence)
+
+
+def clients(args, journal):
+    controls = KubeConfigMaps(args.kubeconfig, args.context, writable=True)
+    lifecycle = KubeLifecycle(args.kubeconfig, args.context, writable=True)
+    driver = CatalogCPUFault(CatalogCPUClient(args.kubeconfig, args.context), journal)
+    injector = Injector(controls, load_catalog(), {"catalog-cpu-cap": driver,
+                                                   "kafka-producer-cap": KafkaQuotaFault(controls),
+                                                   "ledger-row-hold": postgres_lock.PostgresLockFault(controls)})
+    return controls, lifecycle, injector
+
+
+def run_pilot(args, journal, run, fence):
     lane = args.lane
     if args.catalog_cpu_observer and (args.fault != "R06" or not args.observer):
         raise ValueError("The Catalog CPU observer image is only used for an observed R06 pilot")
@@ -80,17 +102,10 @@ def pilot(args):
     variants = mechanism["variants"]
     if args.condition not in variants["conditions"] or args.intensity not in variants["intensity"]:
         raise ValueError("Variant is outside the catalog")
-    journal = Journal(args.journal)
     budget = Budget(journal)
-    budget.preflight()
-    controls = KubeConfigMaps(args.kubeconfig, args.context, writable=True)
-    lifecycle = KubeLifecycle(args.kubeconfig, args.context, writable=True)
-    driver = CatalogCPUFault(CatalogCPUClient(args.kubeconfig, args.context), journal)
-    injector = Injector(controls, catalog, {"catalog-cpu-cap": driver,
-                                           "kafka-producer-cap": KafkaQuotaFault(controls),
-                                           "ledger-row-hold": PostgresLockFault(controls)})
-    if args.fault == "T21":
-        require_fixture(controls, lane)
+    controls, lifecycle, injector = clients(args, journal)
+    if controls.read(lane)[1] is not None or lifecycle.active_generation(lane):
+        raise RuntimeError("Existing profile or lifecycle generation requires recovery")
     if args.fault == "T22":
         for cache in cart_cache.NAMES.values():
             wait_ready(controls, lane, cache)
@@ -114,11 +129,18 @@ def pilot(args):
             staged[route.key] = proxy_image(controls, lane, route)
         return staged
 
-    images = variant_images()
+    planned = dict(args.image or ())
+    if len(planned) != len(args.image or ()) or set(planned) != set(workloads):
+        raise ValueError("Pass exactly one --image WORKLOAD=DIGEST per required workload")
+    images = dict(planned)
+    if route and route.script is None:
+        images[route.key] = proxy_image(controls, lane, route)
     if any(not matches(image, "catalog-cpu-observer" if args.catalog_cpu_observer else workload)
            for workload, image in images.items()):
-        raise RuntimeError("Stage all required built variant images before the baseline")
-    run = uuid4().hex
+        raise RuntimeError("Use owned, role-specific immutable image digests")
+    for workload, original in BASE_IMAGES.items():
+        if state(controls, lane, workload)[1] != original:
+            raise RuntimeError("A workload is not on its pinned baseline image")
     verifier = Verifier(KubeConfigMaps(args.kubeconfig, args.context), generation=run)
     stages = {}
 
@@ -131,12 +153,14 @@ def pilot(args):
         db.execute("INSERT INTO leases VALUES(?,?,?)", (lane.name, run, time.time() + 3600))
         journal.record(db, run, "pilot_lease_acquired", lane=lane.name, mechanism=args.fault,
                        variant_images=images, condition=args.condition, intensity=args.intensity,
-                       repeat=args.repeat, campaign=args.campaign)
+                       repeat=args.repeat, campaign=args.campaign, workflow="observed-v3",
+                       workloads=list(workloads))
     stage = "reset"
     cleanup_ok = False
     topic = None
     previous = None
     legacy_started = False
+    postgres_started = False
     cart_generation_prepared = False
     checkout_log = None
     profile_mounts = [(workload, "/sre-bench", READER) for workload in workloads]
@@ -156,8 +180,16 @@ def pilot(args):
         record("reset_generation", kafka_topic=topic, previous=previous)
 
     def qualify():
+        check_active()
         checkout_log.follow()
-        return verifier.qualify(lane, mechanism, started, time.time())
+        return verifier.qualify(lane, mechanism, started, time.time(), consecutive=2)
+
+    def check_active():
+        fence.check(lane)
+        with journal.transaction() as db:
+            lease = db.execute("SELECT run_id,expires FROM leases WHERE lane=?", (lane.name,)).fetchone()
+        if lease is None or lease["run_id"] != run or time.time() >= lease["expires"]:
+            raise RuntimeError("Pilot journal ownership expired or changed")
 
     def check_workload_generation():
         require_generation(controls, lane, topic)
@@ -169,6 +201,7 @@ def pilot(args):
 
         def observation():
             nonlocal next_state_check
+            check_active()
             if time.monotonic() >= next_state_check:
                 check_workload_generation()
                 next_state_check = time.monotonic() + 30
@@ -181,6 +214,15 @@ def pilot(args):
         return confirmed
 
     try:
+        check_active()
+        if args.fault == "T21":
+            postgres_started = True
+            record("postgres_fixture_intent")
+            postgres_lock.install(controls, lane)
+        for workload, digest in planned.items():
+            rollout(controls, lane, workload, digest)
+        if variant_images() != images:
+            raise RuntimeError("Staged image digests do not match the declared images")
         if controls.read(lane)[1] is not None:
             raise RuntimeError("A different run owns this lane")
         require_pg_hba_ready(controls, lane)
@@ -188,10 +230,12 @@ def pilot(args):
         if args.fault == "T22":
             cart_cache.verify_generation_empty(controls, lane, run)
             cart_generation_prepared = True
+            record("cart_fixture_intent")
         if args.fault == "V24":
             install_proxy(controls, lane, route)
             wait_ready(controls, lane, route.proxy)
             legacy_started = True
+            record("legacy_fixture_intent")
             shipping_legacy.install(controls, lane)
             record("legacy_shipping_smoke")
         catalog_traffic = {"browse-peak": "browse-step" if args.step_traffic else "browse-peak",
@@ -245,7 +289,9 @@ def pilot(args):
         check_workload_generation()
         started = time.time()
         stages[stage] = started
-        attestation = ImageAttestation(next(iter(images.values())), built=True, healthy_smoke=True) if images else None
+        check_active()
+        baseline = next(event["payload"] for event in journal.events(run) if event["kind"] == "baseline")
+        attestation = attest_baseline(images, baseline) if images else None
         traffic_variant = "step" if traffic.endswith(("-step", "-burst")) else "steady"
         injector.inject(lane, run, args.fault, args.condition, args.intensity, attestation, traffic=traffic_variant)
         record("inject", started=started)
@@ -262,6 +308,7 @@ def pilot(args):
             record(event, reason=str(error))
         finally:
             stage = "restore"
+            fence.begin_restore()
             injector.restore(lane, run)
             record("restore")
             wait_for_restored_workload()
@@ -306,6 +353,7 @@ def pilot(args):
         return 1
     finally:
         try:
+            fence.begin_restore()
             with journal.transaction() as db:
                 current_lease = db.execute("SELECT run_id FROM leases WHERE lane=?", (lane.name,)).fetchone()
             if current_lease is None or current_lease["run_id"] != run:
@@ -317,23 +365,18 @@ def pilot(args):
                 raise RuntimeError("A different profile now owns the lane")
             if "inject" in stages:
                 wait_for_restored_workload()
-            lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80, owner=run)
-            if topic:
-                restore_topic(controls, lane, topic, previous)
-            for workload in workloads:
-                rollout(controls, lane, workload)
-            if cart_generation_prepared:
-                cart_cache.clear_generation(controls, lane, run)
-            if legacy_started:
-                shipping_legacy.remove(controls, lane)
-            record("cleanup")
+            archive_observations(journal, controls, lane, run, "pilot-runner")
+
+            def confirm_cleanup():
+                confirmed = cleanup_health(controls, lifecycle, fence, lane, run, mechanism)
+                archive_observations(journal, controls, lane, run, "pilot-runner")
+                record("post_cleanup_health", source="pilot-runner", confirmed_at=confirmed, seconds=300)
+
+            verify_cleanup(controls, lifecycle, lane, run, workloads, topic, previous,
+                           cart_generation_prepared, legacy_started, postgres=postgres_started,
+                           finish_health=confirm_cleanup)
+            record("cleanup", source="pilot-runner")
             cleanup_ok = True
-            windows = []
-            if stages:
-                lower_bound = min(stages.values())
-                windows = [window for window in controls.observations(lane)
-                           if window["end"] >= lower_bound and window.get("generation") == run]
-            journal.append(run, "pilot_observations", windows=windows)
         except (OSError, RuntimeError, ValueError, KeyError, KeyboardInterrupt, subprocess.SubprocessError) as error:
             record("cleanup_error", reason=str(error), lane_restored=cleanup_ok)
             if not cleanup_ok:
@@ -343,17 +386,82 @@ def pilot(args):
                 if cleanup_ok:
                     with journal.transaction() as db:
                         db.execute("DELETE FROM leases WHERE lane=? AND run_id=?", (lane.name, run))
-                        journal.record(db, run, "pilot_lease_released", lane=lane.name)
+                    release_after_cleanup(fence, journal, run, lane=lane.name)
+                    record("pilot_lease_released", source="pilot-runner")
             finally:
                 if checkout_log is not None:
                     checkout_log.close()
     return 0
 
 
+def archive_observations(journal, controls, lane, run, source):
+    windows = {row["start"]: row for event in journal.events(run)
+               if event["kind"] == "pilot_observations" for row in event["payload"]["windows"]}
+    windows.update({row["start"]: row for row in controls.observations(lane) if row.get("generation") == run})
+    journal.append(run, "pilot_observations", windows=[windows[key] for key in sorted(windows)], source=source)
+
+
+def cleanup_health(controls, lifecycle, fence, lane, run, mechanism):
+    generation = lifecycle.active_generation(lane)
+    if generation is None:
+        lifecycle.request(lane, "reset", f"{run}:recovery", time.time() + 80, traffic="steady", generation=run)
+    elif generation != run:
+        raise RuntimeError("Another generation owns the lane")
+    since = time.time()
+    verifier = Verifier(controls, generation=run)
+
+    def healthy():
+        fence.check(lane)
+        return verifier.healthy_since(lane, since, time.time(), 300, mechanism)
+
+    return until(healthy, RECOVERY_OBSERVATION_TIMEOUT)
+
+
+def verify_cleanup(controls, lifecycle, lane, run, workloads, topic, previous, cart, legacy, *,
+                   postgres=False, finish_health):
+    if lifecycle.active_generation(lane) not in (None, run) or controls.read(lane)[1] is not None:
+        raise RuntimeError("Cleanup requires the restored profile and the original generation")
+    if topic:
+        if not topic.endswith("-" + run):
+            raise RuntimeError("Kafka rollback topic belongs to a different run")
+        restore_topic(controls, lane, topic, previous)
+        retire_topic(controls, lane, topic)
+    for workload in workloads:
+        rollout(controls, lane, workload)
+    if cart:
+        cart_cache.clear_generation(controls, lane, run)
+        cart_cache.verify_generation_empty(controls, lane, run)
+    if legacy:
+        shipping_legacy.remove(controls, lane)
+    if postgres:
+        postgres_lock.remove(controls, lane, run)
+    for workload, digest in BASE_IMAGES.items():
+        wait_ready(controls, lane, workload)
+        if state(controls, lane, workload)[1] != digest:
+            raise RuntimeError(f"{workload} did not return to the pinned baseline digest")
+    if topic and any(topic_env(controls, lane, workload)[2] != value for workload, value in previous.items()):
+        raise RuntimeError("Kafka topic environment was not restored")
+    finish_health()
+    status = lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80, owner=run)
+    if (status is not None and status.get("generation")) or lifecycle.active_generation(lane):
+        raise RuntimeError("Lifecycle did not close the generation")
+    if controls.read(lane)[1] is not None:
+        raise RuntimeError("The lane profile is still active")
+
+
+def image_arg(text):
+    workload, sep, digest = text.partition("=")
+    if not sep or workload not in BASE_IMAGES or not digest:
+        raise argparse.ArgumentTypeError("Use WORKLOAD=IMAGE@sha256:DIGEST")
+    return workload, digest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kubeconfig", type=Path, required=True)
     parser.add_argument("--context", required=True)
+    parser.add_argument("--lease-uid", required=True)
+    parser.add_argument("--image", type=image_arg, action="append")
     parser.add_argument("journal", type=Path)
     parser.add_argument("lane", type=Lane)
     parser.add_argument("fault", choices=sorted(SUPPORTED))
@@ -372,7 +480,10 @@ def main():
         raise KeyboardInterrupt("Pilot interrupted")
 
     signal.signal(signal.SIGTERM, interrupt)
-    raise SystemExit(pilot(args))
+    try:
+        raise SystemExit(pilot(args))
+    except LeaseBusy:
+        parser.exit(75, "Lane is busy or awaiting recovery\n")
 
 
 if __name__ == "__main__":

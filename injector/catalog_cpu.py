@@ -35,7 +35,14 @@ class CatalogCPUClient:
         self.dry_run = dry_run
 
     def _run(self, *args) -> str:
-        result = subprocess.run([*self.command, *args], capture_output=True, text=True, timeout=20)
+        argv = [*self.command, *args]
+        if "patch" in args:
+            from .fence import run_write
+
+            lane = Lane(args[args.index("--namespace") + 1].removeprefix("sre-bench-"))
+            result = run_write(lane, argv, timeout=20)
+        else:
+            result = subprocess.run(argv, capture_output=True, text=True, timeout=20)
         if result.returncode:
             raise RuntimeError("K656 Catalog endpoint rejected the operation")
         return result.stdout

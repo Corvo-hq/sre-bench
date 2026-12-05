@@ -135,11 +135,8 @@ class Broker:
 class KubeRemediation(KubeConfigMaps):
     """Broker-only identity. Admission and RBAC must enforce the same field policy."""
     kinds = frozenset({"deployment", "configmap"})
-    protected = frozenset({"sre-bench-fault-control", "sre-bench-observations",
-                           "sre-bench-lifecycle-request", "sre-bench-lifecycle-status"})
-
     def _allow(self, kind, name):
-        if kind not in self.kinds or not RESOURCE_NAME.fullmatch(name) or name in self.protected:
+        if kind not in self.kinds or not RESOURCE_NAME.fullmatch(name) or name.startswith("sre-bench-"):
             raise PermissionError("Unsupported remediation resource")
 
     def read(self, lane, kind, name):

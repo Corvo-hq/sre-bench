@@ -27,7 +27,7 @@ class KubeLifecycle(KubeConfigMaps):
         data = obj.setdefault("data", {})
         previous = json.loads(data.get("request.json", "null"))
         if owner is not None and command == "cleanup" and (
-            previous is None or previous["key"] not in {f"{owner}:reset", f"{owner}:cleanup"}
+            previous is None or previous["key"] not in {f"{owner}:reset", f"{owner}:recovery", f"{owner}:cleanup"}
         ):
             return None
         same_key = previous is not None and previous["key"] == key
@@ -52,8 +52,15 @@ class KubeLifecycle(KubeConfigMaps):
             time.sleep(min(2, max(0, deadline - time.time())))
         raise TimeoutError("Lane lifecycle controller did not report completion")
 
+    def active_generation(self, lane):
+        obj = self._get(lane, LIFECYCLE_STATUS)
+        payload = json.loads(obj.get("data", {}).get("status.json", "null"))
+        return payload and payload.get("generation")
+
     def reset(self, lane, seed, traffic, phase, key, deadline):
-        return set(self.request(lane, "reset", key, deadline, seed=seed, traffic=traffic, phase=phase)["checks"])
+        run = key.removesuffix(":reset")
+        return set(self.request(lane, "reset", key, deadline, seed=seed, traffic=traffic,
+                                phase=phase, generation=run)["checks"])
 
     def cleanup(self, lane, key, deadline):
         self.request(lane, "cleanup", key, deadline)
@@ -106,6 +113,8 @@ class LaneServices:
         self.snapshots = snapshots
 
     def reset(self, lane, seed, traffic, phase, key, deadline):
+        if self.lifecycle.active_generation(lane):
+            raise RuntimeError("Lane lifecycle generation requires recovery")
         self.check_database(lane)
         return self.lifecycle.reset(lane, seed, traffic, phase, key, deadline) | {"pg_hba"}
 
@@ -115,8 +124,45 @@ class LaneServices:
 
         require_pg_hba_ready(self.lifecycle, lane)
 
+    def prepare(self, lane, run_id, journal, *, quota_fixture=False):
+        from .live.observer import query
+        from .live.reset import prepare
+
+        def record(topic, previous):
+            journal.append(run_id, "reset_generation", kafka_topic=topic, previous=previous)
+
+        self.check_database(lane)
+        facts = query(self.lifecycle, lane, "smoke")
+        if facts.get("dns_tls") is not True or facts.get("namespace") != lane.namespace:
+            raise RuntimeError("Ready lane observer and Gateway are required")
+        _, _, checks = prepare(self.lifecycle, lane, run_id, journal.path.parent / "k656-workspaces", record,
+                               quota_fixture=quota_fixture)
+        return set(checks) | {"dns_tls"}
+
+    def image_digests(self, lane, workloads):
+        from .live.variant_rollout import state
+
+        return {workload: state(self.lifecycle, lane, workload)[1] for workload in workloads}
+
+    def ensure_cleanup_generation(self, lane, run_id, deadline):
+        generation = self.lifecycle.active_generation(lane)
+        if generation is None:
+            self.lifecycle.request(lane, "reset", f"{run_id}:recovery", deadline, traffic="steady", generation=run_id)
+        elif generation != run_id:
+            raise RuntimeError("Another generation owns the lane")
+
+    def cleanup_plan(self, lane, run, events, healthy):
+        from .live.pilot import verify_cleanup
+
+        records = {row["kind"]: row["payload"] for row in events}
+        plan = records.get("reset_generation", {})
+        images = records.get("staging_intent", {}).get("images", {})
+        verify_cleanup(self.lifecycle, self.lifecycle, lane, run, images, plan.get("kafka_topic"),
+                       plan.get("previous"), False, False, postgres="postgres_fixture_intent" in records,
+                       finish_health=healthy)
+
     def cleanup(self, lane, key, deadline):
-        self.lifecycle.cleanup(lane, key, deadline)
+        self.lifecycle.request(lane, "cleanup", key, deadline, owner=key.removesuffix(":cleanup"))
 
     def capture(self, lane, start, end, deadline):
         return self.snapshots.capture(lane, start, end, deadline)

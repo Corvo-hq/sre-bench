@@ -9,10 +9,44 @@ import sqlite3
 from catalog.loader import load_catalog
 from injector.verifier import SLOS
 
-BASELINE_RETESTS = ("R06", "I35", "R10")
-INFRA_RETESTS = ("C01", "C04", "N11", "N12", "T22", "V24", "V28", "K30", "K31", "I34")
-POST_MAINTENANCE_RETESTS = ("R06", "K30", "K31")
 REQUIRED_STAGES = {"baseline", "inject", "qualified", "restore", "recovery", "cleanup", "pilot_lease_released"}
+CURRENT_STAGES = {"warmup", "restore_effective", "stabilized", "recovery_healthy", "qualify_pg_hba"}
+CURRENT_RESET = {"dns_tls", "payment_namespace", "pg_hba"}
+REVIEW_HEAD = "8d031386820a2fe1bc4af1c04931113a9d3b12bc"
+REVIEW_LAST_ATTEMPT = "d6554465"
+
+# Classify from machine-recorded events only. Historical free text is never public evidence.
+INFRA_ERRORS = {
+    "Cloud budget update is missing or stale": "cloud_budget_stale",
+    "Kafka offset read timed out after two attempts": "kafka_offset_timeout",
+    "Kafka producer quota read timed out after two attempts": "kafka_admin_timeout",
+    "Lane observer sql query failed": "observer_sql_unavailable",
+    "Lane lifecycle controller did not report completion": "lifecycle_timeout",
+    "Lane ConfigMap operation failed": "kubernetes_api_failure",
+}
+MANUAL_EVENTS = {"fault_order_diagnosis", "pilot_diagnosis", "pilot_operator_note"}
+
+
+def failure_code(event):
+    reason = event.get("reason", "")
+    if reason in INFRA_ERRORS:
+        return INFRA_ERRORS[reason]
+    if "gke-gcloud-auth-plugin" in reason and "Reauthentication failed" in reason:
+        return "gcp_authentication"
+    if reason.startswith("Command '['kubectl'") and "timed out" in reason:
+        return "kubernetes_command_timeout"
+    return None
+
+
+def workflow(stages):
+    lease = stages["pilot_lease_acquired"]
+    if lease.get("workflow") == "observed-v3":
+        return "observed-v3"
+    if "warmup_started" in stages or CURRENT_RESET <= set(stages.get("reset", {}).get("checks", ())):
+        return "observed-v2"
+    if "reset" in stages or "inject" in stages:
+        return "legacy"
+    return "unknown"
 
 
 def utc(value):
@@ -47,7 +81,8 @@ def summarize(events):
             run[kind] = stage
     by_mechanism = defaultdict(list)
     for run_id, stages in runs.items():
-        lease = stages["pilot_lease_acquired"]
+        if not (lease := stages.get("pilot_lease_acquired")):
+            continue
         by_mechanism[lease["mechanism"]].append((run_id, lease["lane"], stages))
     return by_mechanism
 
@@ -75,33 +110,99 @@ def window_diagnostics(windows, phase, signals=()):
 
 
 def passed(stages):
+    version = workflow(stages) if "pilot_lease_acquired" in stages else "unknown"
+    if version == "observed-v3" and (
+        not CURRENT_STAGES <= stages.keys() or not CURRENT_RESET <= set(stages.get("reset", {}).get("checks", ()))
+        or any(stages.get(key, {}).get("source") != "pilot-runner"
+               for key in ("cleanup", "post_cleanup_health", "pilot_observations", "pilot_lease_released"))
+    ):
+        return False
     return (REQUIRED_STAGES <= stages.keys()
-            and not {"failed", "cleanup_error"}.intersection(stages)
+            and not {"failed", "cleanup_error", "pilot_recovered"}.intersection(stages)
             and stages.get("fault_orders_reconciled", {}).get("missing_or_duplicate") == 0
             and bool(stages.get("pilot_observations", {}).get("windows")))
 
 
-def repeat_summary(results, mechanisms, campaign=None):
-    for fault in mechanisms:
-        closed = set()
-        baselines = set()
-        injected = set()
-        confirmed = set()
-        for _, _, stages in results.get(fault, []):
+def outcome(stages):
+    if passed(stages):
+        return "passed"
+    if "pilot_lease_released" not in stages and not {"failed", "cleanup_error", "pilot_recovered"} & stages.keys():
+        return "unfinished"
+    if any(failure_code(stages.get(key, {})) for key in ("failed", "cleanup_error")):
+        return "harness"
+    if "pilot_recovered" in stages:
+        return "harness"
+    return "verification"
+
+
+def counts(attempts):
+    stages = [row[2] for row in attempts]
+    return {
+        "attempted": len(stages),
+        "injected": sum("inject" in stage for stage in stages),
+        "qualified": sum("qualified" in stage for stage in stages),
+        "passed": sum(passed(stage) for stage in stages),
+        **{label: sum(outcome(stage) == label for stage in stages)
+           for label in ("harness", "verification", "unfinished")},
+    }
+
+
+def reviewed_counts(events):
+    last = next((row["seq"] for row in events if row["kind"] == "pilot_lease_acquired"
+                 and row["run_id"].startswith(REVIEW_LAST_ATTEMPT)), None)
+    if last is None:
+        return None
+    # The reviewed snapshot includes C01's cleanup after its last acquisition.
+    run_ids = {row["run_id"] for row in events if row["kind"] == "pilot_lease_acquired" and row["seq"] <= last}
+    if len(run_ids) != 82:
+        return None
+    rows = summarize(row for row in events if row["run_id"] in run_ids)
+    return counts([row for group in rows.values() for row in group])
+
+
+def repeat_summary(results):
+    for fault, runs in sorted(results.items()):
+        campaigns = defaultdict(list)
+        for row in runs:
+            lease = row[2]["pilot_lease_acquired"]
+            if repeat := lease.get("repeat"):
+                campaigns[lease.get("campaign"), repeat].append(row)
+        for (campaign, repeat), attempts in campaigns.items():
+            summary = counts(attempts)
+            yield (f"- {fault} · {campaign or '初始排程'} · 第 {repeat} 輪共有 {summary['attempted']} 筆嘗試，"
+                   f"實際注入 {summary['injected']} 筆，完整通過 {summary['passed']} 筆。")
+
+
+def cooccurring(stages, spec):
+    if "inject" not in stages or "pilot_observations" not in stages:
+        return None
+    started = stages["inject"]["started"]
+    end = stages.get("restore", {}).get("stamp", float("inf"))
+    signals = set(spec["signals"])
+    observed = [row for row in stages["pilot_observations"]["windows"]
+                if started <= row["start"] and row["end"] <= end]
+    pairs = sum(signals <= set(row["signals"]) and spec["slo"] in row["breached"] for row in observed)
+    return {"matched": pairs, "windows": len(observed)}
+
+
+def site_snapshot(events, cloud_budget):
+    catalog = load_catalog()
+    runs = []
+    for fault, attempts in summarize(events).items():
+        for _, lane, stages in attempts:
             lease = stages["pilot_lease_acquired"]
-            repeat = lease.get("repeat")
-            if not repeat or lease.get("campaign") != campaign:
-                continue
-            if "baseline" in stages:
-                baselines.add(repeat)
-            if "inject" in stages:
-                injected.add(repeat)
-            if "pilot_lease_released" in stages and "cleanup" in stages:
-                closed.add(repeat)
-            if passed(stages):
-                confirmed.add(repeat)
-        yield (f"- {fault} 已清理 {len(closed)}/3 個編號輪次，基線通過 {len(baselines)} 輪，"
-               f"實際注入 {len(injected)} 輪，完整通過 {len(confirmed)} 輪。")
+            times = {name: utc(stage.get("started", stage.get("breach_start", stage.get("confirmed_at", stage["stamp"]))))
+                     for name in ("baseline", "inject", "qualified", "restore", "recovery", "cleanup")
+                     if (stage := stages.get(name))}
+            runs.append({"mechanism": fault, "lane": lane, "times": times, "last": utc(lease["stamp"]),
+                         "passed": passed(stages), "outcome": outcome(stages), "workflow": workflow(stages),
+                         "cooccurring": cooccurring(stages, catalog[fault]["verifier"]),
+                         "round": lease.get("repeat"), "campaign": lease.get("campaign")})
+    cost = None
+    if cloud_budget and cloud_budget.get("source") == "gcp_resource_inventory_estimate":
+        cost = {"as_of": utc(cloud_budget["sampled_at"]), "accrued_cents": round(cloud_budget["accrued"] / 10_000),
+                "reserved_cents": round(cloud_budget["reserved"] / 10_000)}
+    return {"runs": sorted(runs, key=lambda run: run["last"]), "cost": cost, "reviewed": reviewed_counts(events)}
 
 
 def markdown(events, cloud_budget=None):
@@ -109,9 +210,9 @@ def markdown(events, cloud_budget=None):
     catalog = load_catalog()
     yield "# K656 真實 lane 無 agent pilot 報告"
     yield ""
-    yield "基線要求四項 SLO 連續健康 600 秒。資格驗證要求目錄中的機制訊號和指定 SLO breach 同時出現在同一個已完成的觀測窗。還原後要求 300 秒健康窗及訂單逐筆核對。完整通過也要求釋放 lane 租約並保存觀測窗。"
+    yield "基線要求四項 SLO 連續健康 600 秒。資格驗證以目錄中的機制訊號和指定 SLO breach 共現為準。observed-v2 每個 episode 至少一個 15 秒窗，observed-v3 每個 episode 至少兩個連續 15 秒窗。還原後要求 300 秒健康窗及訂單逐筆核對。observed-v3 在資源還原後再驗 300 秒，通過才關閉世代、釋放 lane。"
     yield ""
-    yield "新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。各輪的 `dns_tls` 記錄代表該次以 lane 內觀測 Pod 驗證私有 Gateway 網域、CA 與 `/api/products` 回應。"
+    yield "新版 reset 檢查 Deployment 就緒、服務連線、合成 SQL／付款／Valkey 世代尚未使用、Kafka 測試 topic 的起始 offset，以及該輪的空白私有 workspace。各輪的 `dns_tls` 記錄代表該次以 lane 內觀測 Pod 驗證私有 Gateway 網域、CA 與 `/api/products` 回應。"
     if cloud_budget and cloud_budget.get("source") == "gcp_resource_inventory_estimate":
         inventory = cloud_budget["inventory"]
         yield ""
@@ -120,44 +221,50 @@ def markdown(events, cloud_budget=None):
                f"盤點共 {inventory['node_count']} 個節點、{inventory['visible_disks']} 個磁碟、"
                f"{inventory['registry_gib']:.3f} GiB Registry 映像及 {inventory['build_minutes']} 個 Cloud Build 分鐘。"
                "估算方法見 [lane 契約](contracts.md)。")
-    if any(stages["pilot_lease_acquired"].get("repeat") for fault in BASELINE_RETESTS
-           for _, _, stages in results.get(fault, [])):
-        yield ""
-        yield "## 健康基線重跑"
-        yield ""
-        yield "舊版 R06 的 `checkout-peak` 基線有 11 個超標窗，每窗均有未回傳有效訂單的 Checkout，當時沒有 Catalog 限流訊號。I35 舊版首輪的 49 個超標窗均為配送 p95 超過 250 ms，當時沒有集中過期訊號。兩條 lane 均查無 HPA，付款 fixture 曾因 OOM 重啟。舊版發布器每窗讀取付款歷史，新版使用當窗 trace ID 唯讀查詢，並獨立排程探測流量。R10 舊版記錄中，清空控制 ConfigMap 後仍有 4 個配送拒絕連線觀測窗。"
-        yield ""
-        yield "每輪使用正式流量確認 75 秒暖機後，另開 600 秒健康基線。代理需讀到空設定，Catalog 需完成 rollout，才開始確認 30 秒穩定窗，再另開 300 秒恢復窗。四項 SLO、最低樣本數及所需機制發作次數沿用原值。"
-        yield ""
-        yield from repeat_summary(results, BASELINE_RETESTS)
     yield ""
-    yield "## Infra 接線後三輪驗收"
+    yield "## 逐次總計"
     yield ""
-    if any(stages["pilot_lease_acquired"].get("campaign") == "post-maintenance"
-           for fault in ("K30", "K31") for _, _, stages in results.get(fault, [])):
-        yield "此處保留初次排程的結果。K30 和 K31 的後續三輪驗收列在維護後補跑。"
-        yield ""
-    yield from repeat_summary(results, INFRA_RETESTS)
-    if any(stages["pilot_lease_acquired"].get("campaign") == "post-maintenance"
-           for fault in POST_MAINTENANCE_RETESTS for _, _, stages in results.get(fault, [])):
-        yield ""
-        yield "## 維護後補跑"
-        yield ""
-        yield "每個機制補跑三輪。逐輪檢查新部署的 `pg_hba` 規則，驗收沿用上述基線、同窗故障與 SLO、恢復及清理條件。"
-        yield ""
-        yield from repeat_summary(results, POST_MAINTENANCE_RETESTS, "post-maintenance")
-    complete = sum(any(passed(stages) for _, _, stages in attempts) for attempts in results.values())
-    total = sum(definition["pilot"] for definition in catalog.values())
+    attempts = [row for runs in results.values() for row in runs]
+    overall = counts(attempts)
+    total = overall["attempted"]
+    rate = 100 * overall["passed"] / total if total else 0
+    covered = sum(any(passed(stages) for _, _, stages in runs) for runs in results.values())
+    planned = sum(definition["pilot"] for definition in catalog.values())
+    yield (f"**完整通過 {overall['passed']}/{total} 次（{rate:.1f}%）**。實際注入 {overall['injected']} 次，"
+           f"資格通過 {overall['qualified']} 次。{covered}/{planned} 個機制曾至少一次完整通過。")
     yield ""
-    yield f"完整通過 {complete}/{total} 個機制。下表時間為 UTC。注入欄是開始套用故障的時間。— 表示當時沒有這個階段的驗收紀錄。"
+    yield "每次取得 pilot 租約計一次，包括未注入和補跑。下表另列各流程的分母。舊流程與未確認流程的紀錄保留供稽核。"
+    if reviewed := reviewed_counts(events):
+        rate = 100 * reviewed["passed"] / reviewed["attempted"]
+        yield ""
+        yield (f"Opus 受審版 `{REVIEW_HEAD[:7]}` 完整通過 "
+               f"**{reviewed['passed']}/{reviewed['attempted']} 次（{rate:.1f}%）**，"
+               f"實際注入 {reviewed['injected']} 次，資格通過 {reviewed['qualified']} 次。")
     yield ""
-    yield "| 機制 | Lane | Run | 基線 | 注入 | 機制與 SLO breach | 還原 | 恢復驗收 | 清理 |"
-    yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    yield "| 範圍 | 嘗試 | 實際注入 | 資格通過 | 完整通過 | 識別為 harness 中斷 | 機制或判定未通過 | 尚未結束 |"
+    yield "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+    fields = ("attempted", "injected", "qualified", "passed", "harness", "verification", "unfinished")
+    groups = [("全部", attempts)]
+    groups.extend((version, [row for row in attempts if workflow(row[2]) == version])
+                  for version in ("legacy", "unknown", "observed-v2", "observed-v3"))
+    groups.extend((fault, results.get(fault, [])) for fault in sorted(catalog) if catalog[fault]["pilot"])
+    for label, rows in groups:
+        totals = counts(rows)
+        yield "| " + " | ".join([label, *(str(totals[field]) for field in fields)]) + " |"
+    yield ""
+    yield "## 編號輪次"
+    yield ""
+    yield from repeat_summary(results)
+    yield ""
+    yield "## 逐次紀錄"
+    yield ""
+    yield "時間為 UTC。— 表示沒有該階段驗收紀錄。方法及重跑事前規則見 [pilot 協定](pilot-protocol.md)。"
+    yield ""
+    yield "| 機制 | Lane | Run | 基線 | 注入 | 機制與 SLO breach | 還原 | 恢復驗收 | 清理 | 流程 | 同窗／注入窗 | 結果 |"
+    yield "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- |"
     for fault, definition in catalog.items():
         if not definition["pilot"]:
             continue
-        if fault not in results:
-            yield f"| {fault} | — | 未執行 | — | — | — | — | — | — |"
         attempts_by_round = defaultdict(int)
         for run, lane, stages in results.get(fault, []):
             lease = stages["pilot_lease_acquired"]
@@ -186,6 +293,10 @@ def markdown(events, cloud_budget=None):
                         cells.append("未通過")
                     else:
                         cells.append("—")
+            pair = cooccurring(stages, definition["verifier"])
+            cells += [workflow(stages), f"{pair['matched']}/{pair['windows']}" if pair else "—",
+                      {"passed": "完整通過", "harness": "harness 中斷", "verification": "機制或判定未通過",
+                       "unfinished": "尚未結束"}[outcome(stages)]]
             yield "| " + " | ".join(cells) + " |"
     yield ""
     yield "## 驗證摘要"
@@ -219,7 +330,7 @@ def markdown(events, cloud_budget=None):
                           and item["end"] <= stages["baseline_started"]["start"]]
                 facts.extend(window_diagnostics(warmup, "暖機期間"))
                 baseline_end = stages.get("inject", {}).get("started")
-                if baseline_end is not None:
+                if baseline_end is not None and "baseline" in stages:
                     verified_end = stages["baseline"]["confirmed_at"]
                     baseline = [item for item in observed if stages["baseline_started"]["start"] <= item["start"]
                                 and item["end"] <= verified_end]
@@ -258,22 +369,11 @@ def markdown(events, cloud_budget=None):
                     facts.append("逐筆核對使用執行期間持續讀取的 Checkout 紀錄")
                 elif ledger.get("checkout_source") == "follow_and_recent":
                     facts.append("逐筆核對合併執行期間與近期的 Checkout 紀錄")
-            for key in ("fault_order_diagnosis", "pilot_diagnosis"):
-                if diagnosis := stages.get(key):
-                    facts.extend(finding.rstrip("。") for finding in diagnosis["findings"])
+            if any(key in stages for key in MANUAL_EVENTS):
+                facts.append("另有人工作業註記，原文存於受限 journal，未用於判定")
             if failure := stages.get("failed"):
-                reason = failure["reason"]
-                if "Reauthentication failed" in reason and "gke-gcloud-auth-plugin" in reason:
-                    reason = "GCP authentication requires interactive reauthentication"
-                if failure["failed_stage"] == "reset" and "timed out" in reason:
-                    if "kafka-get-offsets.sh" in reason:
-                        reason = "Kafka offset read timed out"
-                    if "kafka-topics.sh" in reason and "--create" in reason:
-                        reason = "Kafka topic creation timed out"
-                if (fault == "K30" and failure["failed_stage"] == "inject"
-                        and all(term in reason for term in ("kafka-configs.sh", "--describe", "timed out"))):
-                    reason = "Kafka producer quota read timed out"
-                facts.append(f"`{failure['failed_stage']}` 失敗，原因為 `{reason}`")
+                code = failure_code(failure) or "required_stage_failed"
+                facts.append(f"`{failure['failed_stage']}` 失敗，分類 `{code}`")
                 bounds = {
                     "warmup": ("warmup_started", "暖機"),
                     "baseline": ("baseline_started" if "baseline_started" in stages else "reset", "基線"),
@@ -287,18 +387,15 @@ def markdown(events, cloud_budget=None):
                                   and window["end"] <= failure["stamp"]]
                         facts.extend(window_diagnostics(period, phase, signals))
             if cleanup_error := stages.get("cleanup_error"):
-                reason = cleanup_error["reason"]
-                if "exec deploy/kafka --" in reason and "exit code 137" in reason:
-                    reason = "Kafka administration process exited with code 137"
-                facts.append(f"清理期間回報 `{reason}`")
+                code = failure_code(cleanup_error) or "cleanup_verification_failed"
+                facts.append(f"清理期間回報 `{code}`")
                 cleanup = stages.get("cleanup", {})
                 if cleanup.get("resumed") and "pilot_lease_released" in stages:
                     facts.append(f"後續確認清理完成並釋放租約（{utc(cleanup['stamp'])}）")
             if retired_topic := stages.get("kafka_test_topic_removed"):
                 facts.append(f"已確認當輪 Kafka 測試 topic `{retired_topic['topic']}` 移除")
-            for additional in stages.get("additional_failures", []):
-                if not any(additional["reason"] in fact for fact in facts):
-                    facts.append(f"另一次執行中止原因為 `{additional['reason']}`")
+            if stages.get("additional_failures"):
+                facts.append(f"另有 {len(stages['additional_failures'])} 筆失敗事件")
             if facts:
                 yield f"- {fault} `{run}`。" + "。".join(facts) + "。"
 
@@ -306,11 +403,15 @@ def markdown(events, cloud_budget=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("journal", type=Path)
-    parser.add_argument("--json", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="Private raw pilot events")
+    output.add_argument("--site-snapshot", action="store_true", help="Normalized public report data")
     args = parser.parse_args()
     events = read(args.journal)
     if args.json:
         print(json.dumps(events, ensure_ascii=False, indent=2))
+    elif args.site_snapshot:
+        print(json.dumps(site_snapshot(events, read_cloud_budget(args.journal)), ensure_ascii=False, indent=2))
     else:
         print("\n".join(markdown(events, read_cloud_budget(args.journal))))
 

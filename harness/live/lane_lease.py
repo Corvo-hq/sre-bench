@@ -188,6 +188,10 @@ class LeaseHandle:
         self._stopped = False
         self._lock = Lock()
 
+    @property
+    def stopped(self):
+        return self._stopped
+
     def _check_deadline(self):
         if self._stopped or self.lease.monotonic() - self._acknowledged_since >= RENEW_DEADLINE:
             self._stopped = True

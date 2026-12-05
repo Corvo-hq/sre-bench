@@ -16,8 +16,8 @@ BASE_IMAGES = {
     "accounting": "ghcr.io/open-telemetry/demo:3.1.0-accounting@sha256:bfd9d13ac58a4eb5eb5130aa9ac1920686e2214030f4f2ab8bf178121879fcd9",
     "cart": "ghcr.io/open-telemetry/demo:3.1.0-cart@sha256:17c881cf29af5032e47d3dbd677afb132cbde66aad6355c7c2af8a6dbfc80581",
 }
-VOLUME = "sre-bench-variant-profile"
-READER = "sre-bench-profile-reader"
+VOLUME = "sre-bench-runtime-config"
+READER = "sre-bench-runtime-sync"
 
 
 def profile_reader(volume, directory):
@@ -53,7 +53,7 @@ def state(client, lane, workload, *, restoring=False):
             '{.metadata.resourceVersion}{"|"}{.spec.replicas}{"|"}{.spec.template.spec.containers[*].name}{"|"}'
             '{.spec.template.spec.containers[0].image}{"|"}{.spec.template.spec.volumes}{"|"}'
             '{.spec.template.spec.containers[0].volumeMounts}{"|"}'
-            '{.spec.template.spec.containers[?(@.name=="sre-bench-profile-reader")].image}')
+            '{.spec.template.spec.containers[?(@.name=="sre-bench-runtime-sync")].image}')
     namespace, owned, card, lane_name, version, replicas, names, image, volumes, mounts, reader_image = command(
         client, lane, ["get", "deployment", workload, "-o", path]
     ).split("|")

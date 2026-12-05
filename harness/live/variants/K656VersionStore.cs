@@ -18,9 +18,9 @@ internal sealed class K656VersionStore
     private const long PressureIntervalMs = 20_000;
     // The isolated version caches expose INFO for native eviction evidence.
     private static readonly Lazy<Task<ConnectionMultiplexer>> TenantA =
-        new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-version-a:6379,connectTimeout=2000,allowAdmin=true"));
+        new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-a:6379,connectTimeout=2000,allowAdmin=true"));
     private static readonly Lazy<Task<ConnectionMultiplexer>> TenantB =
-        new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-version-b:6379,connectTimeout=2000,allowAdmin=true"));
+        new(() => ConnectionMultiplexer.ConnectAsync("sre-bench-cart-b:6379,connectTimeout=2000,allowAdmin=true"));
     private readonly object _gate = new();
     private string _pressureRun = "";
     private int _pressurePulses;

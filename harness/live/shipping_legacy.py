@@ -9,7 +9,7 @@ SELECTOR = {"app": LEGACY_ORIGIN}
 def manifests(lane):
     metadata = {"name": LEGACY_ORIGIN, "namespace": lane.namespace, "labels": labels(lane)}
     environment = {"SHIPPING_PORT": "8080", "QUOTE_ADDR": "http://quote:8080", "FLAGD_HOST": "flagd",
-                   "FLAGD_PORT": "8013", "IPV6_ENABLED": "false", "OTEL_SERVICE_NAME": "shipping-legacy",
+                   "FLAGD_PORT": "8013", "IPV6_ENABLED": "false", "OTEL_SERVICE_NAME": "shipping",
                    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318",
                    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf"}
     container = {
@@ -60,7 +60,7 @@ from urllib.request import Request, urlopen
 body = {"address": {"streetAddress": "1 Benchmark Way", "city": "Taipei", "state": "Taipei",
                     "country": "TWN", "zipCode": "100"},
         "items": [{"productId": "0PUK6V6EV0", "quantity": 1}]}
-request = Request("http://sre-bench-shipping-legacy:8080/get-quote", data=json.dumps(body).encode(),
+request = Request("http://sre-bench-shipping-b:8080/get-quote", data=json.dumps(body).encode(),
                   headers={"Content-Type": "application/json"})
 with urlopen(request, timeout=4) as response:
     cost = json.load(response)["cost_usd"]

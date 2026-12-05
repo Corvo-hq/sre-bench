@@ -18,7 +18,7 @@ variable "demo_worker_release" {
       alltrue([for uid in values(var.demo_worker_release.lane_lease_uids) :
         can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", uid))
       ]),
-      can(regex("^asia-east1-docker\\.pkg\\.dev/corvo-qa/sre-bench-k656/catalog-cpu-observer@sha256:[0-9a-f]{64}$", var.demo_worker_release.r06_image)),
+      can(regex("^asia-east1-docker\\.pkg\\.dev/corvo-qa/sre-bench-k656/runtime/c7@sha256:[0-9a-f]{64}$", var.demo_worker_release.r06_image)),
     ])
     error_message = "Lane operations require the harness SHA, provisioned Lease UIDs and digest-pinned K656 worker and R06 images."
   }
@@ -281,7 +281,7 @@ resource "kubernetes_role_v1" "demo_worker" {
     api_groups = [""]
     resources  = ["configmaps"]
     resource_names = [
-      "sre-bench-fault-control",
+      "sre-bench-runtime-state",
       "sre-bench-lifecycle-request",
     ]
     verbs = ["get", "update"]

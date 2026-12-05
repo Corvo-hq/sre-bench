@@ -8,7 +8,7 @@ import urllib.request
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 LANE = os.environ.get("LANE")
 NAMESPACE = f"sre-bench-{LANE}"
-CONTROL = "sre-bench-fault-control"
+CONTROL = "sre-bench-runtime-state"
 REQUEST = "sre-bench-lifecycle-request"
 STATUS = "sre-bench-lifecycle-status"
 OBSERVATIONS = "sre-bench-observations"

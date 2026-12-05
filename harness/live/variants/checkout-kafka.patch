@@ -5,7 +5,7 @@
 @@ -420 +421,16 @@
 -		cs.sendToPostProcessor(ctx, orderResult)
 +		traceID := trace.SpanContextFromContext(ctx).TraceID().String()
-+		if strings.HasPrefix(kafka.Topic, "k656-pilot-k30-") &&
++		if strings.HasPrefix(kafka.Topic, "k656-pilot-b-") &&
 +			(strings.HasPrefix(traceID, "6546560a") || strings.HasPrefix(traceID, "6546560b")) {
 +			bytes, err := proto.Marshal(orderResult)
 +			if err != nil {

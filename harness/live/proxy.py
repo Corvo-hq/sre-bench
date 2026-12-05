@@ -78,9 +78,9 @@ def manifests(lane, route, image):
         }, **body}
 
     ports = [{"port": 8080, "targetPort": 8080}]
-    volumes = [{"name": "fault", "configMap": {"name": CONTROL,
+    volumes = [{"name": "runtime-config", "configMap": {"name": CONTROL,
                 "items": [{"key": "profile.json", "path": "profile.json"}]}}]
-    mounts = [{"name": "fault", "mountPath": "/fault", "readOnly": True}]
+    mounts = [{"name": "runtime-config", "mountPath": "/fault", "readOnly": True}]
     resources = []
     container = {"name": route.proxy, "image": image or IMAGE}
     digest = image
@@ -110,7 +110,7 @@ def manifests(lane, route, image):
                             "volumeMounts": mounts,
                         "resources": {"requests": {"cpu": "25m", "memory": "32Mi"},
                                       "limits": {"cpu": "200m", "memory": "96Mi"}},
-                    }] + ([] if route.script else [profile_reader("fault", "/fault")]),
+                    }] + ([] if route.script else [profile_reader("runtime-config", "/fault")]),
                         "volumes": volumes,
                 },
             },
