@@ -12,7 +12,7 @@
 
 - R06 已清理 3/3 輪，基線通過 3 輪，完整通過 0 輪。
 - I35 已清理 3/3 輪，基線通過 3 輪，完整通過 3 輪。
-- R10 已清理 3/3 輪，基線通過 3 輪，完整通過 2 輪。
+- R10 已清理 3/3 輪，基線通過 3 輪，完整通過 3 輪。
 
 ## Infra 接線後三輪驗收
 
@@ -45,7 +45,7 @@
 | R10 | lane-01 | 重跑 1 · `7ec181cc01a54ff5930861b0f90eb339` | 2026-12-04T23:21:00+00:00 | 2026-12-04T23:21:54+00:00 | 2026-12-04T23:22:00+00:00 | 2026-12-04T23:23:06+00:00 | 2026-12-04T23:29:45+00:00 | 2026-12-04T23:30:51+00:00 |
 | R10 | lane-01 | 重跑 2 · `de0e1639dde24c9b85221256f44c1151` | — | — | — | — | — | 2026-12-04T23:59:44+00:00 |
 | R10 | lane-01 | 重跑 3 · `eaa60cc8182d4998bcef851772425939` | 2026-12-05T00:40:45+00:00 | 2026-12-05T00:41:39+00:00 | 2026-12-05T00:42:45+00:00 | 2026-12-05T00:43:53+00:00 | 2026-12-05T00:51:00+00:00 | 2026-12-05T00:52:16+00:00 |
-| R10 | lane-01 | 重跑 2 · `4d5c23fbd3c740a7b9c52acb31347ab9` | 2026-12-05T01:05:30+00:00 | 2026-12-05T01:06:19+00:00 | — | — | — | — |
+| R10 | lane-01 | 重跑 2 · `4d5c23fbd3c740a7b9c52acb31347ab9` | 2026-12-05T01:05:30+00:00 | 2026-12-05T01:06:19+00:00 | 2026-12-05T01:06:45+00:00 | 2026-12-05T01:07:48+00:00 | 2026-12-05T01:14:45+00:00 | 2026-12-05T01:15:55+00:00 |
 | N11 | — | 未執行 | — | — | — | — | — | — |
 | N12 | — | 未執行 | — | — | — | — | — | — |
 | D16 | lane-02 | `2bf7ce9bac324fe69f96756e34e3d1b8` | 2026-12-04T20:37:30+00:00 | 2026-12-04T20:38:15+00:00 | 2026-12-04T20:39:30+00:00 | 2026-12-04T20:40:32+00:00 | 未通過 | 2026-12-04T20:49:40+00:00 |
@@ -83,7 +83,7 @@
 - R10 `7ec181cc01a54ff5930861b0f90eb339`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-peak`。暖機觀測通過於 2026-12-04T23:10:00+00:00。還原穩定觀測通過於 2026-12-04T23:23:45+00:00。從還原設定到確認工作負載已套用約 3 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原後收集到 20 個完整觀測窗。4 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 20.2 至 37.8 ms。核對 180 筆 Checkout 訂單，0 筆缺失或重複。
 - R10 `de0e1639dde24c9b85221256f44c1151`。條件 `peak`、強度 `4`。`reset` 失敗，原因為 `Kafka offset read timed out after 30 seconds`。
 - R10 `eaa60cc8182d4998bcef851772425939`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-peak`。暖機觀測通過於 2026-12-05T00:29:45+00:00。還原穩定觀測通過於 2026-12-05T00:45:00+00:00。從還原設定到確認工作負載已套用約 32 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原設定寫入後、生效前仍有 1 個窗帶機制訊號。還原後收集到 20 個完整觀測窗。8 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 18 至 48.4 ms。核對 359 筆 Checkout 訂單，0 筆缺失或重複。
-- R10 `4d5c23fbd3c740a7b9c52acb31347ab9`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-peak`。暖機觀測通過於 2026-12-05T00:54:30+00:00。
+- R10 `4d5c23fbd3c740a7b9c52acb31347ab9`。條件 `peak`、強度 `4`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`payment_namespace`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。流量設定為 `shipping-peak`。暖機觀測通過於 2026-12-05T00:54:30+00:00。還原穩定觀測通過於 2026-12-05T01:08:45+00:00。從還原設定到確認工作負載已套用約 26 秒。暖機期間收集到 8 個完整觀測窗。基線起算至驗收時間收集到 40 個完整觀測窗。還原後收集到 20 個完整觀測窗。5 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 15.7 至 22.8 ms。核對 240 筆 Checkout 訂單，0 筆缺失或重複。
 - D17 `1a49fe61246047c093e19dafd7e1558d`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。6 個完整注入窗中，4 個含機制訊號，4 個出現 `shipping` breach，4 個同時出現兩者。注入期間 `shipping` p95 介於 12.2 至 666.7 ms。核對 239 筆 Checkout 訂單，0 筆缺失或重複。
 - I35 `e5798a653ff642869b9b31509c81f44a`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 51 個完整觀測窗。基線的 SLO breach 分布為 `checkout` 1 個、`payment` 1 個、`shipping` 49 個。基線的 SLO 量測缺口 分布為 `payment` 1 個。基線的 `checkout` breach 窗 p95 最高為 1081.8 ms。基線的 `shipping` breach 窗 p95 最高為 1134.8 ms。
 - I35 `fa5cb6430ea0469c9bbbbe13305d4f37`。條件 `region-a`、強度 `40`。reset 通過 `database`、`kafka`、`manifest`、`mocks`、`probe_namespace`、`service_connectivity`、`valkey`、`workspace`。`baseline` 失敗，原因為 `Independent verifier did not confirm the required window`。基線收集到 50 個完整觀測窗。基線的 SLO breach 分布為 `shipping` 1 個。基線的 `shipping` breach 窗 p95 最高為 272.6 ms。
