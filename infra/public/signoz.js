@@ -66,7 +66,7 @@ async function showTrace(id) {
 async function showRecent() {
     try {
         const response = await request("/api/traces/recent");
-        const rows = response.data.results[0]?.rows ?? [];
+        const rows = response.data.data.results[0]?.rows ?? [];
         traces.replaceChildren();
         const seen = new Set();
         for (const { data } of rows) {
