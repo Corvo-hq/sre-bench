@@ -27,6 +27,13 @@ def read(path):
     return [dict(row) | {"payload": json.loads(row["payload"])} for row in rows]
 
 
+def read_cloud_budget(path):
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        row = db.execute("""SELECT payload FROM events
+            WHERE run_id='' AND kind='cloud_budget' ORDER BY seq DESC LIMIT 1""").fetchone()
+    return json.loads(row[0]) if row else None
+
+
 def summarize(events):
     runs = defaultdict(dict)
     for row in events:
@@ -44,7 +51,7 @@ def summarize(events):
     return by_mechanism
 
 
-def window_diagnostics(windows, phase):
+def window_diagnostics(windows, phase, signals=()):
     if not windows:
         return []
     facts = [f"{phase}收集到 {len(windows)} 個完整觀測窗"]
@@ -54,6 +61,10 @@ def window_diagnostics(windows, phase):
         affected = "、".join(f"`{slo}` {count} 個" for slo, count in sorted(counts.items()) if count)
         if affected:
             facts.append(f"{phase}的 {description} 分布為 {affected}")
+    signal_counts = {signal: sum(signal in window["signals"] for window in windows) for signal in signals}
+    seen_signals = "、".join(f"`{signal}` {count} 個" for signal, count in sorted(signal_counts.items()) if count)
+    if seen_signals:
+        facts.append(f"{phase}觀測到 {seen_signals}")
     for slo in ("checkout", "shipping"):
         points = [window.get("counts", {}).get(f"{slo}_p95_ms") for window in windows if slo in window["breached"]]
         measured = [point for point in points if point is not None]
@@ -87,7 +98,7 @@ def repeat_summary(results, mechanisms):
         yield f"- {fault} 已清理 {len(closed)}/3 輪，基線通過 {len(baselines)} 輪，完整通過 {len(confirmed)} 輪。"
 
 
-def markdown(events):
+def markdown(events, cloud_budget=None):
     results = summarize(events)
     catalog = load_catalog()
     yield "# K656 真實 lane 無 agent pilot 報告"
@@ -95,6 +106,14 @@ def markdown(events):
     yield "基線要求四項 SLO 連續健康 600 秒。資格驗證要求目錄中的機制訊號和指定 SLO breach 同時出現在同一個已完成的觀測窗。還原後要求 300 秒健康窗及訂單逐筆核對。完整通過也要求釋放 lane 租約並保存觀測窗。"
     yield ""
     yield "新版 reset 檢查 Deployment、服務連線、合成交易世代、空 Kafka topic 和 offset、空 Valkey keyspace、付款 fixture 與私有 workspace。各輪的 `dns_tls` 記錄代表該次以 lane 內觀測 Pod 驗證私有 Gateway 網域、CA 與 `/api/products` 回應。"
+    if cloud_budget and cloud_budget.get("source") == "gcp_resource_inventory_estimate":
+        inventory = cloud_budget["inventory"]
+        yield ""
+        yield (f"GCP 費用採資源清單及單價估算。{utc(cloud_budget['sampled_at'])} 樣本已發生金額約 "
+               f"USD {cloud_budget['accrued'] / 1_000_000:.2f}，預留金額約 USD {cloud_budget['reserved'] / 1_000_000:.2f}。"
+               f"盤點共 {inventory['node_count']} 個節點、{inventory['visible_disks']} 個磁碟、"
+               f"{inventory['registry_gib']:.3f} GiB Registry 映像及 {inventory['build_minutes']} 個 Cloud Build 分鐘。"
+               "估算方法見 [lane 契約](contracts.md)。")
     if any(stages["pilot_lease_acquired"].get("repeat") for fault in BASELINE_RETESTS
            for _, _, stages in results.get(fault, [])):
         yield ""
@@ -218,7 +237,7 @@ def markdown(events):
                     if begin in stages:
                         period = [window for window in observed if stages[begin]["stamp"] <= window["start"]
                                   and window["end"] <= failure["stamp"]]
-                        facts.extend(window_diagnostics(period, phase))
+                        facts.extend(window_diagnostics(period, phase, signals))
             if cleanup_error := stages.get("cleanup_error"):
                 facts.append(f"清理期間回報 `{cleanup_error['reason']}`")
             for additional in stages.get("additional_failures", []):
@@ -237,7 +256,7 @@ def main():
     if args.json:
         print(json.dumps(events, ensure_ascii=False, indent=2))
     else:
-        print("\n".join(markdown(events)))
+        print("\n".join(markdown(events, read_cloud_budget(args.journal))))
 
 
 if __name__ == "__main__":
