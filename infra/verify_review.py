@@ -4,7 +4,7 @@ import json
 import uuid
 
 from baseline import kube
-from render import GKE_POOL_LABEL, LABELS, LANE_POOL, LANES, OBS, ROOT, place_on_observability_pool
+from render import LABELS, LANES, OBS, ROOT, place_on_lane_pool, place_on_observability_pool
 
 IMAGES = json.loads((ROOT / "images.json").read_text())
 API_PROBE = r"""
@@ -152,7 +152,7 @@ def probe(namespace, name, labels, image, command, volumes=(), mounts=(), accoun
     if namespace == OBS:
         place_on_observability_pool(spec)
     else:
-        spec["nodeSelector"] = {GKE_POOL_LABEL: LANE_POOL}
+        place_on_lane_pool(spec, namespace)
     if account:
         spec["serviceAccountName"] = account
     kube("create", "-f", "-", input_text=json.dumps({

@@ -28,14 +28,23 @@ spec:
           JSONPatch{
             op: "add",
             path: "/spec/nodeSelector/" + jsonpatch.escapeKey("cloud.google.com/gke-nodepool"),
-            value: "default-pool"
+            value: request.namespace
           },
           JSONPatch{
             op: "add",
-            path: "/spec/nodeSelector/" + jsonpatch.escapeKey("sre-bench.node-restriction.kubernetes.io/lane"),
+            path: "/spec/nodeSelector/" + jsonpatch.escapeKey("node-restriction.kubernetes.io/sre-bench-lane"),
             value: request.namespace
           }
-        ]
+        ] + (has(object.spec.tolerations) ? [] : [
+          JSONPatch{op: "add", path: "/spec/tolerations", value: []}
+        ]) + (has(object.spec.tolerations) && object.spec.tolerations.exists(t,
+          t.key == "sre-bench-lane" && t.operator == "Equal" &&
+          t.value == request.namespace && t.effect == "NoSchedule"
+        ) ? [] : [
+          JSONPatch{op: "add", path: "/spec/tolerations/-", value: Object.spec.tolerations{
+            key: "sre-bench-lane", operator: "Equal", value: request.namespace, effect: "NoSchedule"
+          }}
+        ])
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding
@@ -69,11 +78,15 @@ spec:
       (!has(object.spec.nodeName) || object.spec.nodeName == "") &&
       object.spec.schedulerName == "default-scheduler" &&
       has(object.spec.nodeSelector) &&
-      "sre-bench.node-restriction.kubernetes.io/lane" in object.spec.nodeSelector &&
-      object.spec.nodeSelector["sre-bench.node-restriction.kubernetes.io/lane"] == request.namespace &&
+      "node-restriction.kubernetes.io/sre-bench-lane" in object.spec.nodeSelector &&
+      object.spec.nodeSelector["node-restriction.kubernetes.io/sre-bench-lane"] == request.namespace &&
       "cloud.google.com/gke-nodepool" in object.spec.nodeSelector &&
-      object.spec.nodeSelector["cloud.google.com/gke-nodepool"] == "default-pool"
-    message: K656 lane Pods must use their assigned lane node through the default scheduler.
+      object.spec.nodeSelector["cloud.google.com/gke-nodepool"] == request.namespace &&
+      has(object.spec.tolerations) && object.spec.tolerations.exists(t,
+        t.key == "sre-bench-lane" && t.operator == "Equal" &&
+        t.value == request.namespace && t.effect == "NoSchedule"
+      )
+    message: K656 lane Pods must use their dedicated lane pool through the default scheduler.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

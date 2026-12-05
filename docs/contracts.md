@@ -19,14 +19,28 @@ Lane 元件用掛載的 ServiceAccount 身分存取 `https://kubernetes.default.
 
 ### Lane 節點隔離
 
-固定使用現有的兩台 lane 節點，各綁一個 namespace。Kubernetes 1.36 的 admission policy 會為兩個 namespace 中的新 Pod 加入節點選擇條件，涵蓋應用、harness 元件、Jobs 和探針。使用預設排程器，由 namespace 指派節點。
+`sre-bench-lane-01`、`sre-bench-lane-02` 各使用一個同名 GKE 節點池，固定一台 `n2-standard-4`。GKE 節點池設定 `node-restriction.kubernetes.io/sre-bench-lane=<namespace>` 和 `sre-bench-lane=<namespace>:NoSchedule`，替換節點會繼承。Kubernetes 1.36 的 admission policy 對兩個 lane namespace 的新 Pod 加入同名池和 lane selector 及對應 toleration，包括 harness、Jobs 和探針。共用的 kube-dns、metrics-server 和 konnectivity 使用沒有 taint 的 `sre-bench-system`；node-local-dns 在各節點就近提供快取。
 
-1. 先取得 harness 的雙 lane 停排窗口，等待試跑及一次性 Jobs 結束。保存兩條 lane 的 PVC UID／PV。執行 `scripts/lane-placement.sh --plan`，確認兩台 Ready 節點各配一個 lane，並核對各 lane 和同節點系統 Pod 的 requests 能容納在節點的 allocatable 內。
-2. 窗口內執行 `scripts/lane-placement.sh --apply`。以兩個 namespace 的 Pod create server dry-run 檢查 `spec.nodeSelector["sre-bench.node-restriction.kubernetes.io/lane"]`，預期各為自己的 namespace。有其他 Pod selector 時應保留。確認指定 `spec.nodeName` 的 Pod 被拒絕，且在 lane 以外的 namespace 測試沒有新增 selector。
-3. 逐 lane 重啟有舊 Pod 的 Deployment 和 StatefulSet，等各自 rollout Ready。通知 harness 重新建立它管理的常駐 Pod。重新建立必要的裸 Pod 前先和其擁有者確認。保留 PVC，確認 UID／PV 相同。
-4. 執行 `scripts/lane-placement.sh --verify`。兩條 lane 分別在不同的節點，每個非已完成 Pod 都須帶正確 selector 且坐落在指定節點。並行跑兩條 600 秒健康基線，核對各節點 CPU 和 `scripts/verify-observability.sh` 結果，再交還 harness。
+新建環境使用 `scripts/provision.sh cluster` 和 `scripts/deploy.sh lanes`。前者建立節點池，後者安裝 admission 並進行 Pod create server dry-run，等待應用就緒後回收暫用的 `default-pool`。既有環境在 harness 確認兩條 lane 都停排後遷移：
 
-GKE 換機後，新節點沒有 lane 標籤。對應 lane 的 Pod 會等候，避免排去另一條 lane。等替代節點 Ready 後用 `--plan` 檢查分配，再用 `--apply` 補標籤。存活的節點保留原來的 lane。若需回退，在同一停排窗口先移除 `sre-bench-k656-lane-placement` 的 Validating 與 Mutating bindings，再移除 policies 及兩個節點的 lane 標籤。之後重建受影響的工作負載並重驗健康。
+1. 等試跑及一次性 Jobs 結束，記錄兩條 lane 的 PVC UID／PV。用 `scripts/lane-placement.sh --plan` 核對節點池、現有 Pod 分布、節點可分配量及替換所需配額。
+2. 執行 `scripts/provision.sh lane-pools`。為即將啟動的試跑或正式跑設定維護排除，指令見下節。執行 `scripts/lane-placement.sh --apply`，腳本在兩個 namespace 以 server dry-run 分別驗證新 Pod 的 selector 和 toleration，以及拒絕直接指定節點。
+3. 逐 lane 對有舊 Pod 的 Deployment 和 StatefulSet 執行 rollout restart 並等 Ready，保留原本的 images、設定及 PVC。由 harness 重新建立其常駐裸 Pod。核對 PVC UID／PV。
+4. 執行 `scripts/lane-placement.sh --retire-default`。腳本檢查舊池只剩 DaemonSet、共用系統副本或已完成的 Pod，再 cordon 和 drain。待共用系統副本和 kube-dns 移到系統池且 Ready 才刪舊池。若 drain 或就緒檢查失敗，保留舊池，必要時用 `kubectl uncordon` 解除舊節點的 cordon 並修復共用服務。
+5. 執行 `scripts/lane-placement.sh --verify`。從兩個 lane 的 `deploy/quote` 分別用 `python -c 'import socket; socket.getaddrinfo("kubernetes.default.svc.cluster.local", 443)'` 測 DNS。並行重跑兩條 600 秒健康基線，核對節點 CPU 與 `scripts/verify-observability.sh`，確認兩套遙測和查詢皆恢復後交還 harness。
+
+在回收舊池前，要回退可在同一停排窗口解除舊節點 cordon，移除 `sre-bench-k656-lane-placement` 的 Validating 與 Mutating bindings 及 policies，將受影響的 template 還原至原本的 selector 和 toleration，再重建 Pod 並驗證健康。已回收舊池時，先以相同 K656 標籤和原有節點帳號重建同區的兩台 `n2-standard-4` 舊池並等 Ready，再還原工作負載。
+
+#### GKE 維護窗口
+
+每日維護時段為台北時間 02:00–06:00。每次開跑前依核准的 UTC 起訖填入下列參數，`phase` 使用 `pilot` 或 `official`：
+
+```sh
+scripts/maintenance.sh set "$phase" "$start_utc" "$end_utc"
+scripts/maintenance.sh verify "$phase" "$start_utc" "$end_utc"
+```
+
+GKE 必須回報 `NO_MINOR_OR_NODE_UPGRADES` 且涵蓋完整時窗。若同名排除的時間不足，先調整並查核 K656 的排除，再放行開跑。維護排除期間 GKE 仍可自動修復、做控制平面修補及執行必要的緊急維護。受影響的 lane 先停排，標記與中斷重疊的測試結果無效。替換節點 Ready 後重驗 placement、DNS、基線及遙測，再恢復排程。共用服務中斷時兩條 lane 都走此程序。
 
 ## 遙測
 
