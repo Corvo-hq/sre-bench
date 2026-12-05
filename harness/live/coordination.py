@@ -133,7 +133,7 @@ def release_after_cleanup(fence, journal, run_id, **payload):
 
 
 @contextmanager
-def writer(lease, journal, run_id, role, *, recovery=False):
+def writer(lease, journal, run_id, role, *, recovery=False, identity=None):
     """The journal keeps claim intent even when the API outcome is ambiguous."""
     owner = uuid4().hex
     if recovery:
@@ -155,7 +155,7 @@ def writer(lease, journal, run_id, role, *, recovery=False):
                               previous_transition=status.transition, previous_writer_stopped=True)
     else:
         journal.append(run_id, "cluster_lease_intent", uid=lease.uid,
-                       holder=f"{role}.{run_id}.{owner}", lane=lease.lane.name)
+                       holder=f"{role}.{run_id}.{owner}", lane=lease.lane.name, identity=identity)
         handle = lease.acquire(role, run_id, owner)
     journal.append(run_id, "cluster_lease_claim", uid=handle.uid, holder=handle.holder_identity,
                    transition=handle.transition, lane=lease.lane.name)
