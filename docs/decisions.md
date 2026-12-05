@@ -78,3 +78,4 @@
 - R06 的 lane executor 直接調整 Catalog CPU limit，保存原值並用 UID 與 resourceVersion 驗證變更。`browse-peak` 可提高瀏覽流量，`checkout-peak` 平均每秒六次 Checkout，將同批的三次請求平滑安排在同一個半秒內。第一輪真實試跑已觀察到 CPU 限流並完成還原，Checkout 維持在 SLO 內。
 - R06 的兩條 lane 都保留 Catalog 的 50m CPU request。150m Checkout 尖峰的三輪皆觀測到內核限流，也通過原定十分鐘基線。限流和 Checkout 超標未在同一觀測窗出現。補驗採用 60m CPU cap 與既有的每秒 40 次請求瀏覽尖峰，沿用同一個 Checkout SLO、基線和恢復要求。Executor 會拒絕低於或等於 lane request 的 cap。
 - N11 首輪的 500 ms 設定已觸發付款 hop 延遲，驗證期間的 Checkout p95 仍在 750 ms 以內。目錄與付款代理增加 700 ms 設定作為補驗，保留原有強度及同窗驗收條件。新代理依固定 digest 重新通過正常流量基線後才套用此設定。
+- C04 與 N11 的首輪在恢復後遇到唯讀入帳查詢錯誤。`accounting.shipping` 的主鍵是配送追蹤 ID。查詢計畫顯示舊版按 Checkout 訂單各跑一次配送全表掃描。改以同一批訂單彙總配送筆數，只掃描一次配送表。入帳時間、配送與商品筆數仍逐筆核對，觀測身分和五秒 SQL 逾時保留。
