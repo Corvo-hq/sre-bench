@@ -76,12 +76,14 @@ def repeat_summary(results, mechanisms):
         confirmed = set()
         for _, _, stages in results.get(fault, []):
             repeat = stages["pilot_lease_acquired"].get("repeat")
-            if repeat and "pilot_lease_released" in stages and "cleanup" in stages:
+            if not repeat:
+                continue
+            if "baseline" in stages:
+                baselines.add(repeat)
+            if "pilot_lease_released" in stages and "cleanup" in stages:
                 closed.add(repeat)
-                if "baseline" in stages:
-                    baselines.add(repeat)
-                if passed(stages):
-                    confirmed.add(repeat)
+            if passed(stages):
+                confirmed.add(repeat)
         yield f"- {fault} 已清理 {len(closed)}/3 輪，基線通過 {len(baselines)} 輪，完整通過 {len(confirmed)} 輪。"
 
 
@@ -98,7 +100,7 @@ def markdown(events):
         yield ""
         yield "## 健康基線重跑"
         yield ""
-        yield "舊版 R06 的 Checkout 超標延續至暖機後，I35 的配送超標也出現在無注入訊號的正常流量窗。兩條 lane 均查無 HPA，付款 fixture 曾因 OOM 重啟。舊版發布器每窗讀取付款歷史，新版使用當窗 trace ID 唯讀查詢，並獨立排程探測流量。R10 舊版記錄中，清空控制 ConfigMap 後仍有 4 個配送拒絕連線觀測窗。"
+        yield "舊版 R06 的 `checkout-peak` 基線有 11 個超標窗，每窗均有未回傳有效訂單的 Checkout，當時沒有 Catalog 限流訊號。I35 舊版首輪的 49 個超標窗均為配送 p95 超過 250 ms，當時沒有集中過期訊號。兩條 lane 均查無 HPA，付款 fixture 曾因 OOM 重啟。舊版發布器每窗讀取付款歷史，新版使用當窗 trace ID 唯讀查詢，並獨立排程探測流量。R10 舊版記錄中，清空控制 ConfigMap 後仍有 4 個配送拒絕連線觀測窗。"
         yield ""
         yield "每輪使用正式流量確認 75 秒暖機後，另開 600 秒健康基線。代理需讀到空設定，Catalog 需完成 rollout，才開始確認 30 秒穩定窗，再另開 300 秒恢復窗。四項 SLO、最低樣本數及所需機制發作次數沿用原值。"
         yield ""
