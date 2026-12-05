@@ -225,6 +225,10 @@ def markdown(events, cloud_budget=None):
                     facts.append(f"注入期間 `{slo}` p95 介於 {min(timings):g} 至 {max(timings):g} ms")
             if ledger := stages.get("fault_orders_reconciled"):
                 facts.append(f"核對 {ledger['count']} 筆 Checkout 訂單，{ledger['missing_or_duplicate']} 筆缺失或重複")
+                if ledger.get("checkout_source") == "follow":
+                    facts.append("逐筆核對使用執行期間持續讀取的 Checkout 紀錄")
+                elif ledger.get("checkout_source") == "follow_and_recent":
+                    facts.append("逐筆核對合併執行期間與近期的 Checkout 紀錄")
             if diagnosis := stages.get("fault_order_diagnosis"):
                 facts.extend(diagnosis["findings"])
             if failure := stages.get("failed"):
