@@ -106,4 +106,5 @@ Gateway namespace 保存 DB 密碼與 TLS 簽發 CA。叢集內 runner 在獨立
 - N11 首輪的 500 ms 設定已觸發付款 hop 延遲，驗證期間的 Checkout p95 仍在 750 ms 以內。目錄與付款代理增加 700 ms 設定作為補驗，保留原有強度及同窗驗收條件。新代理依固定 digest 重新通過正常流量基線後才套用此設定。
 - C04 與 N11 的首輪在恢復後遇到唯讀入帳查詢錯誤。`accounting.shipping` 的主鍵是配送追蹤 ID。查詢計畫顯示舊版按 Checkout 訂單各跑一次配送全表掃描。改以同一批訂單彙總配送筆數，只掃描一次配送表。入帳時間、配送與商品筆數仍逐筆核對，觀測身分和五秒 SQL 逾時保留。
 - K31 的六筆 Checkout 突發在無故障時已塞住兩槽及四槽的配送連線池，兩次暖機皆觀察到 pool wait。後續使用 `checkout-retry-burst`，每半秒送三筆 Checkout，讓四槽池有空間承接上一批的請求。注入期間實際 Quote 503 在 450 ms 後回應，以觀察重試是否跨突發占用槽位。Quote 錯誤比例、Shipping 重試策略、連線槽等待訊號及 Checkout SLO 沿用原判定，三個階段統一使用同一流量和 digest。
+- ClickHouse 維護後的 K31 首輪有 15 個完整注入窗確認 Quote 503、Shipping 重試及 Checkout／Shipping SLO breach，未觀察到 Checkout 配送連線池等待。下一次補驗準備將目標 Quote 的 503 延遲至 650 ms。同一請求的兩次嘗試預計跨越兩個 500 ms 的流量間隔，讓下一批請求有機會等候已被占用的配送槽。無故障流量仍走原代理路徑，恢復、資格判定與 SLO 門檻沿用原設定。此校準須在真實 lane 通過基線與完整驗收。
 - V28 第二輪在無故障基線出現兩次 Checkout 到 Shipping 的 HTTP EOF，相隔約 600.5 秒。當時 Shipping Service 指向 harness 的 TCP 代理，代理在連線存活 600 秒後強制結束轉送。現由任何方向的資料刷新同一個 600 秒閒置計時，連線數上限與故障設定沿用原值。基線仍要求 600 秒連續達標。
