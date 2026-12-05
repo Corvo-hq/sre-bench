@@ -23,9 +23,11 @@ scripts/baseline.sh --lane lane-02 --seconds 600
 scripts/verify-observability.sh
 ```
 
-兩個 lane 可平行驗證。Namespace、入口、告警與遙測欄位見[共同契約](docs/contracts.md)，實測見[健康基線](docs/baseline.md)與[觀測驗收](docs/observability.md)。依 [K656 pilot 接線](docs/pilot-infra.md)部署 Cloud Build、私有 HTTPS 與唯讀觀測後，執行 `scripts/verify-review.sh` 驗證 lane 的實際身分及網路權限。
+`scripts/deploy.sh observability` 會先建立並等待專用觀測節點池。兩個 lane 可平行驗證。Namespace、入口、告警與遙測欄位見[共同契約](docs/contracts.md)，實測見[健康基線](docs/baseline.md)與[觀測驗收](docs/observability.md)。依 [K656 pilot 接線](docs/pilot-infra.md)部署 Cloud Build、私有 HTTPS 與唯讀觀測後，執行 `scripts/verify-review.sh` 驗證 lane 的實際身分及網路權限。
 
-試跑結束後，先審閱 Terraform destroy 計畫，再執行 `scripts/teardown.sh --confirm-k656`。腳本會先回收兩個 Gateway 和 Terraform 管理的資源，再刪叢集及專用的網路、帳號和 IAM。加 `--delete-registry` 可刪除專用 Registry。最後一筆費用核對完成後 30 天內清理保留資源，見 [結案保留期限](docs/decisions.md#k656-結案保留期限)。
+公開入口依 [K656 公開入口](docs/public-access.md)分階段發布與回收。試跑資料與本機預覽方式見[報告建置](docs/report-site.md)。
+
+試跑結束後，先回收已發布的公開入口，再審閱 Terraform destroy 計畫，再執行 `scripts/teardown.sh --confirm-k656`。腳本會先回收兩個 Gateway 和 Terraform 管理的資源，再刪叢集及專用的網路、帳號和 IAM。加 `--delete-registry` 可刪除專用 Registry。最後一筆費用核對完成後 30 天內清理保留資源，見 [結案保留期限](docs/decisions.md#k656-結案保留期限)。
 
 ## Harness 本機驗證
 

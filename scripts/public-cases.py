@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""Build the static K656 report from a reviewed snapshot or updated local inputs."""
+
+import argparse
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from html import escape
+import json
+from pathlib import Path
+import re
+from shutil import copyfile
+from string import Template
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = ROOT / "report"
+TAIPEI = timezone(timedelta(hours=8))
+STAGES = ("baseline", "inject", "qualified", "restore", "recovery", "cleanup")
+PRODUCTS = ("OpenSRE", "Nuphos", "SigNoz", "HolmesGPT")
+RUN_ID = re.compile(r"[a-f0-9]{32}")
+COST = re.compile(r"([\dT:+-]+) 樣本已發生金額約 USD ([\d.]+)，預留金額約 USD ([\d.]+)")
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path, value, *, indent=None):
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=indent) + "\n", encoding="utf-8")
+
+
+def utc(stamp):
+    return datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds")
+
+
+def journal_runs(events):
+    by_run = defaultdict(dict)
+    for event in sorted(events, key=lambda event: event["seq"]):
+        by_run[event["run_id"]][event["kind"]] = event["payload"] | {"stamp": event["stamp"]}
+    runs = {}
+    for run_id, stages in by_run.items():
+        lease = stages.get("pilot_lease_acquired")
+        if lease is None:
+            continue
+        times = {}
+        for stage in STAGES:
+            if stage in stages:
+                event = stages[stage]
+                times[stage] = utc(event.get("started", event.get("confirmed_at", event.get("breach_start", event["stamp"]))))
+        passed = (set(STAGES) <= stages.keys() and "pilot_lease_released" in stages
+                  and not {"failed", "cleanup_error"} & stages.keys()
+                  and stages.get("fault_orders_reconciled", {}).get("missing_or_duplicate") == 0
+                  and bool(stages.get("pilot_observations", {}).get("windows")))
+        runs[run_id] = {"mechanism": lease["mechanism"], "lane": lease["lane"], "times": times,
+                        "last": utc(max(stage["stamp"] for stage in stages.values())), "passed": passed}
+    return runs
+
+
+def markdown_runs(markdown):
+    """Read the published report table and its per-run reconciliation evidence."""
+    runs = {}
+    for line in markdown.splitlines():
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if line.startswith("| ") and len(cells) == 9 and re.fullmatch(r"lane-\d{2}", cells[1]):
+            mechanism, lane, label, *values = cells
+            run_id = RUN_ID.search(label)
+            times = {stage: value for stage, value in zip(STAGES, values)
+                     if re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", value)}
+            if run_id and times:
+                runs[run_id[0]] = {"mechanism": mechanism, "lane": lane, "times": times,
+                                   "last": max(times.values()), "passed": False}
+                round_label, delimiter, _ = label.partition(" · ")
+                if delimiter:
+                    runs[run_id[0]]["round_label"] = round_label
+        elif match := re.match(r"^- [A-Z]\d{2} `([a-f0-9]{32})`。", line):
+            run = runs.get(match[1])
+            if run:
+                run["passed"] = (set(STAGES) <= run["times"].keys()
+                                 and bool(re.search(r"核對 \d+ 筆 Checkout 訂單，0 筆缺失或重複", line))
+                                 and bool(re.search(r"\d+ 個完整注入窗中", line))
+                                 and not re.search(r"失敗，原因為|清理期間回報|另一次執行中止", line))
+    expected = re.search(r"^完整通過 (\d+)/(\d+) 個機制。", markdown, re.MULTILINE)
+    if not runs or (expected and len({run["mechanism"] for run in runs.values() if run["passed"]}) != int(expected[1])):
+        raise ValueError("The pilot Markdown table and its confirmed mechanism total do not agree")
+    return runs
+
+
+def pilot_snapshot(events, markdown):
+    runs = journal_runs(events)
+    if markdown:
+        for run_id, run in markdown_runs(markdown).items():
+            previous = runs.get(run_id)
+            # The journal has exact acceptance checks. Prefer it when it records the same stages.
+            if previous is None or run["times"].keys() - previous["times"].keys() or run["last"] > previous["last"]:
+                runs[run_id] = run
+            elif "round_label" in run:
+                previous["round_label"] = run["round_label"]
+    cost = None
+    if match := COST.search(markdown):
+        as_of, accrued, reserved = match.groups()
+        cost = {"as_of": as_of, "accrued_cents": int(Decimal(accrued) * 100),
+                "reserved_cents": int(Decimal(reserved) * 100)}
+    return {"runs": sorted(runs.values(), key=lambda run: run["last"]), "cost": cost}
+
+
+def formal_cases(path, mechanisms):
+    if not path:
+        return []
+    suite = read_json(path)
+    cases = []
+    for key in ("formal", "formal_healthy"):
+        if key not in suite:
+            raise ValueError(f"{path.name} is missing the {key!r} field")
+        for raw in suite[key]:
+            if not re.fullmatch(r"case_[a-f0-9]{32}", raw["id"]):
+                raise ValueError("Invalid formal case identifier")
+            fault = raw["fault_id"]
+            if (key == "formal" and fault not in mechanisms) or (key == "formal_healthy" and fault is not None):
+                raise ValueError("A formal case does not match the mechanism catalog")
+            # The report needs the candidate identity and configuration only.
+            cases.append({field: raw[field] for field in
+                          ("id", "fault_id", "difficulty", "traffic", "phase", "condition", "intensity") if field in raw})
+    return sorted(cases, key=lambda case: (case["fault_id"] or "ZZZ", case["id"]))
+
+
+def local_date(value):
+    return datetime.fromisoformat(value).astimezone(TAIPEI).strftime("%Y/%m/%d %H:%M")
+
+
+def stage_counts(runs):
+    return (sum("baseline" in run["times"] for run in runs),
+            sum("inject" in run["times"] for run in runs),
+            sum(run["passed"] for run in runs))
+
+
+def bars(rows, maximum):
+    return "".join(
+        f'<li><span>{escape(label)}</span><meter min="0" max="{maximum}" value="{value}" '
+        f'aria-label="{escape(label)}"></meter><b>{escape(display)}</b></li>'
+        for label, value, display in rows
+    )
+
+
+def card(mechanism, runs, categories):
+    code = escape(mechanism["id"])
+    title = escape(mechanism["title_zh"])
+    source_title = escape(mechanism["title"])
+    signal_ids = escape(" ".join(mechanism["verifier"]["signals"]))
+    category = escape(mechanism["category"])
+    label = escape(categories[mechanism["category"]])
+    if mechanism["pilot"]:
+        state = "passed" if any(run["passed"] for run in runs) else "pending"
+        status = "已通過 pilot" if state == "passed" else "待通過 pilot"
+        baseline, injected, passed = stage_counts(runs)
+        result = f'''<dl class="card-counts"><div><dt>基線通過</dt><dd>{baseline}</dd></div>
+          <div><dt>已注入</dt><dd>{injected}</dd></div><div><dt>完整通過</dt><dd>{passed}</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#{code}">看 {len(runs)} 筆試跑紀錄</a>'''
+    else:
+        state, status, result = "planned", "未排入本階段試跑", ""
+    return f'''<article id="case-{code}" class="case-card" data-category="{category}" data-state="{state}" data-signals="{signal_ids}">
+      <div class="case-top"><span class="case-id">{code}</span><span>{label}</span><span class="case-status {state}">{status}</span></div>
+      <h3>{title}</h3><p class="case-en">{source_title}</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>{escape(mechanism['injection'])}</dd></div>
+        <div><dt>預期訊號</dt><dd>{escape(mechanism['signals'])}</dd></div></dl>
+      {result}</article>'''
+
+
+def run_details(by_mechanism, mechanisms):
+    sections = []
+    for code, mechanism in mechanisms.items():
+        if not mechanism["pilot"]:
+            continue
+        rows = []
+        for number, run in enumerate(by_mechanism[code], 1):
+            times = run["times"]
+            cells = "".join(f"<td>{local_date(times[stage]) if stage in times else '—'}</td>" for stage in STAGES)
+            state = "完整通過" if run["passed"] else "未完整通過"
+            label = escape(run.get("round_label", ""))
+            round_name = f"第 {number} 筆 · {label}" if label else f"第 {number} 筆"
+            rows.append(f'<tr><th scope="row">{round_name}</th><td>{escape(run["lane"])}</td>{cells}<td>{state}</td></tr>')
+        contents = "".join(rows) or '<tr><td colspan="9">尚未有試跑紀錄</td></tr>'
+        sections.append(f'''<section class="run-section" id="{escape(code)}"><h2>{escape(code)} · {escape(mechanism['title_zh'])}</h2>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="{escape(code)} 試跑紀錄"><table>
+          <thead><tr><th scope="col">輪次</th><th scope="col">Lane</th><th scope="col">基線通過</th><th scope="col">注入開始</th>
+          <th scope="col">同窗超標</th><th scope="col">還原</th><th scope="col">恢復通過</th><th scope="col">清理</th>
+          <th scope="col">結果</th></tr></thead><tbody>{contents}</tbody></table></div></section>''')
+    return "".join(sections)
+
+
+def timeline(by_mechanism):
+    first_passes = sorted(min(run["last"] for run in runs if run["passed"])
+                          for runs in by_mechanism.values() if any(run["passed"] for run in runs))
+    marks = []
+    for number, stamp in enumerate(first_passes, 1):
+        marks.append(f'<li data-stamp="{escape(stamp)}"><time datetime="{escape(stamp)}">'
+                     f'{local_date(stamp)}</time><b>{number} 題</b></li>')
+    return "".join(marks)
+
+
+def build(output, catalog, snapshot, holdout_path):
+    zh = read_json(SITE / "data" / "zh-Hant.json")
+    categories = zh["categories"]
+    mechanisms = {}
+    for raw in catalog["mechanisms"]:
+        title, injection, signals = zh["mechanisms"].get(raw["id"], (
+            raw["title"], " ".join(raw["inject"]["steps"]), ", ".join(raw["verifier"]["signals"]),
+        ))
+        mechanisms[raw["id"]] = {**raw, "title_zh": title, "injection": injection, "signals": signals}
+    cases = formal_cases(holdout_path, mechanisms)
+    runs = snapshot["runs"]
+    by_mechanism = defaultdict(list)
+    for run in runs:
+        if not re.fullmatch(r"lane-\d{2}", run["lane"]) or run["mechanism"] not in mechanisms or not mechanisms[run["mechanism"]]["pilot"]:
+            raise ValueError("A pilot run does not match the mechanism catalog or lane contract")
+        by_mechanism[run["mechanism"]].append(run)
+    total = sum(item["pilot"] for item in mechanisms.values())
+    passed = sum(any(run["passed"] for run in group) for group in by_mechanism.values())
+    lanes = len({run["lane"] for run in runs})
+    pct = round(100 * passed / max(total, 1))
+    category_counts = Counter(item["category"] for item in mechanisms.values())
+    distribution = [(categories[key], count, str(count)) for key, count in category_counts.items()]
+    stage_rows = [(label, count, f"{count}/{len(runs)}") for label, count in
+                  zip(("基線通過", "實際注入", "完整通過"), stage_counts(runs))]
+    if cost := snapshot["cost"]:
+        accrued, reserved = cost["accrued_cents"], cost["reserved_cents"]
+        cost_rows = [("已發生", accrued, f"US${accrued / 100:,.2f}"), ("後續預留", reserved, f"US${reserved / 100:,.2f}")]
+        cost_chart = f'''<p>{local_date(cost["as_of"])} 盤點</p>
+          <ul class="bars cost-bars">{bars(cost_rows, max(accrued, reserved, 1))}</ul>
+          <p class="cost-note">後續預留是在已發生費用之外另外估列的金額。兩筆金額均供規劃，帳務以實際帳單為準。</p>'''
+    else:
+        cost_chart = '<p class="muted">此快照沒有費用樣本。</p>'
+    options = "".join(f'<option value="{escape(key)}">{escape(label)}</option>' for key, label in categories.items())
+    link = '<a href="#catalog" data-show-formal>瀏覽正式候選</a>' if cases else ''
+    formal_summary = ""
+    if cases:
+        candidate_count = sum(case["fault_id"] is not None for case in cases)
+        formal_summary = (f'<p class="formal-summary">正式題庫有 {candidate_count} 題候選，'
+                          f'另有 {len(cases) - candidate_count} 題健康對照。</p>')
+    coverage = local_date(runs[-1]["last"]) if runs else "尚無試跑紀錄"
+    values = dict(total=total, passed=passed, pct=pct, lanes=lanes, count=len(mechanisms), attempts=len(runs),
+                  products=len(PRODUCTS), names=" · ".join(PRODUCTS), as_of=coverage,
+                  date_iso=escape(runs[-1]["last"]) if runs else "",
+                  distribution=bars(distribution, max(category_counts.values(), default=1)),
+                  stage_bars=bars(stage_rows, max(len(runs), 1)), cost_chart=cost_chart,
+                  timeline=timeline(by_mechanism), category_options=options,
+                  cards="".join(card(m, by_mechanism[m["id"]], categories) for m in mechanisms.values()),
+                  formal_link=link, formal_count=len(cases), formal_summary=formal_summary,
+                  products_table="".join(f'<tr><th scope="row">{name}</th><td colspan="3">待評測</td></tr>' for name in PRODUCTS))
+    output.mkdir(parents=True, exist_ok=True)
+    for filename, fields in (("index.html", values), ("pilot-report.html", {"runs": run_details(by_mechanism, mechanisms), "as_of": coverage})):
+        rendered = Template((SITE / filename).read_text(encoding="utf-8")).substitute(fields)
+        (output / filename).write_text(rendered, encoding="utf-8")
+    for filename in ("report.css", "report.js"):
+        copyfile(SITE / filename, output / filename)
+    write_json(output / "mechanisms.json", catalog)
+    write_json(output / "formal-cases.json", {"cases": cases, "categories": categories,
+        "labels": zh["candidate_labels"],
+        "mechanisms": {code: {"intensity_unit": m.get("variants", {}).get("intensity_unit"),
+                             **{key: m[key] for key in ("title_zh", "category", "injection", "signals")}}
+                       for code, m in mechanisms.items()} if cases else {}})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--catalog", type=Path, default=SITE / "data" / "mechanisms.json")
+    parser.add_argument("--pilot-json", type=Path)
+    parser.add_argument("--pilot-markdown", type=Path)
+    parser.add_argument("--holdout", type=Path, help="Optional local suite.json for the Access-protected site")
+    parser.add_argument("--write-pilot-snapshot", type=Path, help="Save the normalized pilot-only JSON for review")
+    args = parser.parse_args()
+    try:
+        catalog = read_json(args.catalog)
+        if args.pilot_json or args.pilot_markdown:
+            events = read_json(args.pilot_json) if args.pilot_json else []
+            markdown = args.pilot_markdown.read_text(encoding="utf-8") if args.pilot_markdown else ""
+            snapshot = pilot_snapshot(events, markdown)
+        else:
+            snapshot = read_json(SITE / "data" / "pilot.json")
+        build(args.output, catalog, snapshot, args.holdout)
+        if args.write_pilot_snapshot:
+            write_json(args.write_pilot_snapshot, snapshot, indent=2)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        parser.exit(1, f"Cannot build the report: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

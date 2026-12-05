@@ -79,6 +79,7 @@ case "${1:-}" in
         ;;
     observability)
         kube get namespace sre-bench-lane-01 sre-bench-lane-02 -o name
+        bash scripts/provision.sh observability-pool
         archive=$(chart signoz 1.0.1 caaf58a55b3ce56e93ce5558d9ec2d8b111b643325f3cf8b7de35575ba7af699 \
             https://github.com/SigNoz/charts/releases/download)
         SRE_BENCH_API_IPS=$(kube -n default get service kubernetes -o jsonpath='{.spec.clusterIP}')

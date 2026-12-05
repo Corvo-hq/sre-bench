@@ -1,0 +1,46 @@
+{
+  "ad": {
+    "title": "Ad", "port": 8080, "method": "oteldemo.AdService/GetAds",
+    "input": {"contextKeys": ["telescopes"]}
+  },
+  "cart": {
+    "title": "Cart", "port": 8080, "method": "oteldemo.CartService/GetCart",
+    "input": {}, "fixed": {"userId": "sre-bench-demo-readonly"}
+  },
+  "checkout": {
+    "title": "Checkout", "port": 8080, "method": "oteldemo.CheckoutService/PlaceOrder",
+    "requiresLease": true
+  },
+  "currency": {
+    "title": "Currency", "port": 8080, "method": "oteldemo.CurrencyService/Convert",
+    "input": {"from": {"currencyCode": "USD", "units": "10", "nanos": 0}, "toCode": "EUR"}
+  },
+  "email": {
+    "title": "Email", "port": 8080, "method": "POST /send_order_confirmation",
+    "requiresLease": true
+  },
+  "image-provider": {
+    "title": "Image Provider", "port": 8081, "path": "/status",
+    "input": {}
+  },
+  "payment": {
+    "title": "Payment", "port": 8080, "method": "oteldemo.PaymentService/Charge",
+    "requiresLease": true
+  },
+  "product-catalog": {
+    "title": "Product Catalog", "port": 8080, "method": "oteldemo.ProductCatalogService/SearchProducts",
+    "input": {"query": "telescope"}
+  },
+  "quote": {
+    "title": "Quote", "port": 8080, "path": "/getquote", "http": "POST",
+    "input": {"numberOfItems": 2}
+  },
+  "recommendation": {
+    "title": "Recommendation", "port": 8080, "method": "oteldemo.RecommendationService/ListRecommendations",
+    "input": {"productIds": ["OLJCESPC7Z"]}, "fixed": {"userId": "sre-bench-demo-readonly"}
+  },
+  "shipping": {
+    "title": "Shipping", "port": 8080, "path": "/get-quote", "http": "POST",
+    "input": {"address": {"streetAddress": "100 K656 Pilot Way", "city": "Mountain View", "state": "CA", "country": "US", "zipCode": "94043"}, "items": [{"productId": "OLJCESPC7Z", "quantity": 1}]}
+  }
+}

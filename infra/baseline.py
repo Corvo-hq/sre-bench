@@ -9,7 +9,6 @@ import sys
 import subprocess
 import time
 import uuid
-from collections import Counter
 
 import yaml
 
@@ -36,6 +35,24 @@ def sql(namespace, query):
 
 def quantile(values, fraction):
     return round(sorted(values)[math.ceil(len(values) * fraction) - 1], 3) if values else None
+
+
+def payment_receipt_counts(namespace, rows):
+    trace_ids = sorted({row["trace_id"] for row in rows})
+    # Keep verification bounded by this run, even after many runs on the same PVC.
+    query = '''
+import json
+import sqlite3
+import sys
+
+with sqlite3.connect("file:/data/payment.sqlite3?mode=ro", uri=True) as db:
+    query = "SELECT COUNT(*) FROM payments WHERE trace_id = ?"
+    counts = {trace_id: db.execute(query, (trace_id,)).fetchone()[0]
+              for trace_id in json.load(sys.stdin)}
+print(json.dumps(counts))
+'''
+    return json.loads(kube("-n", namespace, "exec", "-i", "deploy/payment-mock", "--",
+                           "python", "-c", query, input_text=json.dumps(trace_ids)))
 
 
 def generate_load(namespace, lane, address, seconds, run):
@@ -148,11 +165,7 @@ def verify_orders(ns, lane, seconds, run, rows):
     # UUID validation prevents untrusted HTTP values from becoming SQL fragments.
     ids = [str(uuid.UUID(row["order_id"])) for row in successes]
     ledger = ledger_rows(ns, successes)
-    transactions = json.loads(kube(
-        "-n", ns, "exec", "deploy/payment-mock", "--", "python", "-c",
-        "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/transactions').read().decode())",
-    ))
-    payment_counts = Counter(tx[0] for tx in transactions)
+    payment_counts = payment_receipt_counts(ns, rows)
     ledger_delays = completed_delays(successes, ledger)
     duplicate_orders = len(ids) - len(set(ids))
     checkout_rate = len(successes) / len(rows)

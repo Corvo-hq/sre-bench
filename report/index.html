@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="SRE Bench 在合成電商環境驗證故障注入、監測訊號與恢復的試跑報告。">
+  <title>SRE Bench｜故障試跑報告</title>
+  <link rel="stylesheet" href="report.css">
+  <script src="report.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要內容</a>
+<header class="site-header"><div class="container header-inner">
+  <a class="brand" href="./" aria-label="SRE Bench 首頁"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span> SRE Bench</a>
+  <nav aria-label="報告章節"><a href="#overview">試跑總覽</a><a href="#catalog">題目目錄</a><a href="#comparison">產品比較</a></nav>
+  <button class="theme-toggle" type="button" aria-label="切換深色模式" aria-pressed="false" hidden>深色</button>
+</div></header>
+<main id="main" class="container">
+  <section id="overview" class="overview" aria-labelledby="overview-title">
+    <div class="hero">
+      <div class="hero-copy">
+        <p class="context"><span></span> K656 <span class="context-divider"></span> 尚未接入 AI SRE 產品</p>
+        <h1 id="overview-title">故障試跑報告</h1>
+        <p class="intro">在合成電商上驗證故障能觸發、看得見，且能順利還原。下一階段再比較四款 AI SRE 產品的診斷與修復能力。</p>
+        <p class="product-names">$names</p>
+        <a class="primary-link" href="#catalog">探索故障題目 <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="progress-panel">
+        <div class="progress-top"><span>試跑進度</span><span class="progress-dot" aria-hidden="true"></span></div>
+        <div class="progress-value"><strong>$passed</strong><span>/ $total</span></div>
+        <p>個 pilot 機制至少一輪完整通過</p>
+        <meter aria-label="至少一輪完整通過的 pilot 機制比例" min="0" max="100" value="$pct"></meter>
+        <div class="progress-bottom"><span>$pct% 通過</span><time datetime="$date_iso">$as_of（台北）</time></div>
+      </div>
+    </div>
+    <dl class="overview-stats">
+      <div><dt>預計評測產品</dt><dd>$products <span>款</span></dd></div>
+      <div><dt>機制題目</dt><dd>$count <span>題</span></dd></div>
+      <div><dt>獨立試跑環境</dt><dd>$lanes <span>條 lane</span></dd></div>
+      <div><dt>累計試跑紀錄</dt><dd>$attempts <span>輪</span></dd></div>
+    </dl>
+    $formal_summary
+  </section>
+
+  <section id="results" class="section" aria-labelledby="results-title">
+    <div class="section-heading"><div><h2 id="results-title">試跑結果</h2><p>先確認 10 分鐘健康基線，再驗證故障訊號與服務超標是否同時出現。還原後須連續健康 5 分鐘、核對訂單並完成清理。</p></div><a href="pilot-report.html">逐輪紀錄</a></div>
+    <div class="chart-grid">
+      <article class="panel"><h3>各階段通過情形</h3><p>分母為 $attempts 筆試跑紀錄，含補跑。</p><ul class="bars">$stage_bars</ul></article>
+      <article class="panel"><h3>故障類別分布</h3><p>依 $count 個機制統計。</p><ul class="bars category-bars">$distribution</ul></article>
+      <article class="panel timeline" aria-labelledby="timeline-title">
+        <h3 id="timeline-title">通過時間軸</h3><p>按首次完整通過時間，累計已驗證的機制數。時間為台北時間。</p>
+        <canvas id="timeline-chart" aria-hidden="true" hidden></canvas>
+        <details class="timeline-details" open><summary>首次通過時間</summary><ol id="timeline-points">$timeline</ol></details>
+      </article>
+      <article class="panel"><h3>GCP 花費</h3>$cost_chart</article>
+    </div>
+  </section>
+
+  <section id="catalog" class="section catalog" aria-labelledby="catalog-title" data-formal-count="$formal_count">
+    <div class="section-heading"><div><h2 id="catalog-title">題目目錄</h2><p>從故障怎麼發生、會看到什麼，查到每題試跑了幾輪。</p></div>$formal_link</div>
+    <div class="toolbar" id="catalog-tools" hidden>
+      <label>搜尋 <input type="search" id="search" placeholder="編號、題名或訊號"></label>
+      <label>類別 <select id="category"><option value="">所有類別</option>$category_options</select></label>
+      <label>範圍 <select id="scope"><option value="">全部機制</option><option value="pilot">Pilot 機制</option><option value="planned">未排入本階段試跑</option></select></label>
+    </div>
+    <p id="filter-count" class="filter-count" role="status" tabindex="-1" hidden></p>
+    <p id="catalog-notice" class="notice" role="status" hidden></p>
+    <div id="cards" class="card-grid">$cards</div>
+    <div id="formal-cards" class="card-grid" hidden></div>
+    <nav class="pagination" id="formal-pages" aria-label="正式候選分頁" hidden><button id="previous" type="button">上一頁</button><span id="page-label"></span><button id="next" type="button">下一頁</button></nav>
+  </section>
+
+  <section id="comparison" class="section" aria-labelledby="comparison-title">
+    <div class="section-heading"><div><h2 id="comparison-title">產品比較</h2><p>四款產品排入下一階段，評測後在此填入實測結果。</p></div></div>
+    <div class="panel table-scroll" tabindex="0" role="region" aria-label="產品比較表"><table class="comparison-table">
+      <thead><tr><th scope="col">產品</th><th scope="col">診斷正確率</th><th scope="col">修復成功率</th><th scope="col">處置時間</th></tr></thead>
+      <tbody>$products_table</tbody>
+    </table></div>
+  </section>
+</main>
+<footer class="site-footer"><div class="container footer-inner"><span>SRE Bench · K656</span><div><a href="pilot-report.html">逐輪紀錄</a><a href="mechanisms.json">機制 JSON</a><a href="https://github.com/Corvo-hq/sre-bench/blob/main/docs/contracts.md">實驗環境契約</a></div></div></footer>
+</body>
+</html>
