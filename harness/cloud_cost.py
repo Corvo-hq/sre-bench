@@ -27,6 +27,10 @@ GATEWAY_HOUR = Decimal("0.12")
 USAGE_BUFFER_HOUR = Decimal("0.20")
 BUILD_MINUTE = Decimal("0.045")
 BUILD_ALLOWANCE_MINUTES = 120
+IMAGE_INDEX_TYPES = {
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+}
 
 
 def google(group, args):
@@ -44,6 +48,23 @@ def build_minutes(sampled):
         start = datetime.fromisoformat(build["startTime"]).timestamp()
         finish = datetime.fromisoformat(build["finishTime"]).timestamp() if build.get("finishTime") else sampled
         total += int((Decimal(str(max(0, finish - start))) / 60).to_integral_value(rounding=ROUND_CEILING))
+    return total
+
+
+def registry_size_bytes(images):
+    total = 0
+    for image in images:
+        metadata = image["metadata"]
+        size = metadata.get("imageSizeBytes")
+        if size in (None, "", "None") and metadata.get("mediaType") in IMAGE_INDEX_TYPES:
+            # Artifact Registry lists child manifests separately with their own sizes.
+            continue
+        if type(size) not in (int, str) or (isinstance(size, str) and not size.isdecimal()):
+            raise ValueError("Artifact Registry returned an invalid Docker image size")
+        size_bytes = int(size)
+        if size_bytes < 0:
+            raise ValueError("Artifact Registry returned a negative Docker image size")
+        total += size_bytes
     return total
 
 
@@ -80,7 +101,7 @@ def inventory(sampled):
     node_disk = max(Decimal(p["config"]["diskSizeGb"]) * DISK_MONTH[p["config"]["diskType"]]
                     for p in pools)
     # Summing image sizes may count layers shared by multiple digests more than once.
-    registry_gib = sum(Decimal(image["metadata"]["imageSizeBytes"]) for image in images) / Decimal(1024 ** 3)
+    registry_gib = Decimal(registry_size_bytes(images)) / (1024 ** 3)
     hourly = CONTROL_HOUR + GATEWAY_HOUR + USAGE_BUFFER_HOUR + maximum * max(node_rates)
     hourly += (disk_rate + maximum * node_disk + registry_gib * Decimal("0.15")) / 730
     return {
@@ -127,7 +148,7 @@ def main():
     while True:
         try:
             estimate = publish(budget, args.reserve_hours)
-        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
             if not args.interval:
                 raise
             print(f"GCP inventory refresh failed: {type(error).__name__}", file=sys.stderr, flush=True)
