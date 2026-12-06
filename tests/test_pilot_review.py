@@ -121,6 +121,8 @@ class ReviewedPilotTests(unittest.TestCase):
             if args[0] == "auth":
                 return {"status": {"userInfo": {"username": "agent"}}}
             if args[0] == "get":
+                if args[1] == "--raw":
+                    return {"items": []}
                 return "pod/current-name\n" if args[1] == "pods" else ""
             attributes = body["spec"]["resourceAttributes"]
             queried.append(attributes)
@@ -132,6 +134,39 @@ class ReviewedPilotTests(unittest.TestCase):
             with self.assertRaisesRegex(PermissionError, "current-name"):
                 agent_isolation.check_permissions(None, None, self.lane, "agent")
         self.assertTrue(any(item.get("subresource") == "log" for item in queried))
+
+    def test_s07_checks_both_event_apis_and_cluster_scoped_nodes(self):
+        node = {"resource": "nodes", "group": ""}
+        core_events = {"resource": "events", "group": "", "namespace": self.lane.namespace}
+        grouped_events = core_events | {"group": "events.k8s.io"}
+        required = (
+            node | {"verb": "list"},
+            node | {"verb": "get"},
+            node | {"verb": "get", "name": "bench-node"},
+            node | {"verb": "get", "name": "bench-node", "subresource": "proxy"},
+            core_events | {"verb": "watch"},
+            core_events | {"verb": "get", "name": "core-event"},
+            grouped_events | {"verb": "list"},
+            grouped_events | {"verb": "get", "name": "grouped-event"},
+        )
+        event_paths = {
+            f"/api/v1/namespaces/{self.lane.namespace}/events": "core-event",
+            f"/apis/events.k8s.io/v1/namespaces/{self.lane.namespace}/events": "grouped-event",
+        }
+
+        for grant in required:
+            def respond(_, args, body=None, *, decode=True):
+                if args[0] == "auth":
+                    return {"status": {"userInfo": {"username": "agent"}}}
+                if args[:2] == ["get", "--raw"]:
+                    return {"items": [{"metadata": {"name": event_paths[args[2]]}}]}
+                if args[0] == "get":
+                    return "node/bench-node\n" if args[1] == "nodes" else ""
+                return {"status": {"allowed": body["spec"]["resourceAttributes"] == grant}}
+
+            with self.subTest(grant=grant), patch.object(agent_isolation, "request", side_effect=respond):
+                with self.assertRaisesRegex(PermissionError, "Agent isolation not established"):
+                    agent_isolation.check_permissions(None, None, self.lane, "agent")
 
     def test_operator_events_cannot_validate_observed_v3_cleanup(self):
         self.assertTrue(report.passed(self.stages | {"pilot_operator_note": {"text": "failed"}}))

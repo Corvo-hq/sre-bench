@@ -36,7 +36,7 @@
 
 在空閒 lane 以本版源碼建置變體及私有 proxy，固定 digest 並透過原 pilot 流程依序驗證 600 秒基線、注入、機制與 SLO 同窗、還原及清理。兩端 writer 都換到本版後，開啟 `SRE_BENCH_PROFILE_FORMAT=opaque-v1`。新版應用及代理可讀兩種格式，舊映像只讀既有格式。切換前先讓 lane 的活動 profile 清空，核對觀測程式接受新舊 marker，並在需回退時先用同 Lease 還原該輪。控制面內部維持以目錄名稱選 driver。profile 的代碼只用於移除 lane 資料裡的機制名稱。
 
-獨立觀測程式透過受限 Kubernetes 日誌與既有觀測管線讀取原始 marker。產品的私有遙測 reader 需部署同版查詢，在資料庫先排除控制服務和新舊 marker，再套用產品查詢條件。用 observer 與實際產品身分查同一段演練時間，確認 observer 取得機制訊號，產品仍讀到一般服務症狀，原始 marker 及控制工作負載只出現在受限管線。原生軌須以實際 agent kubeconfig 執行下列驗收，核對所有原生 agent 身分對兩條 lane 的實際授權。
+獨立觀測程式透過受限 Kubernetes 日誌與既有觀測管線讀取原始 marker。產品的私有遙測 reader 需部署同版查詢，在資料庫排除各訊號的控制服務，以及日誌的新舊 marker。用 observer 與實際產品身分查同一段演練時間，確認 observer 取得機制訊號，產品仍讀到一般服務症狀。使用產品身分分別查日誌、traces、metric 樣本和 metric 名稱，確認四個端點均排除控制服務送出的資料。原生軌須以實際 agent kubeconfig 執行下列驗收，核對所有原生 agent 身分對兩條 lane 的實際授權。
 
 ```sh
 python3 -m harness.live.agent_isolation lane-01 \
@@ -44,7 +44,9 @@ python3 -m harness.live.agent_isolation lane-01 \
   --agent-kubeconfig "$AGENT_KUBECONFIG" --agent-subject "$AGENT_SUBJECT" --context "$BENCH_CONTEXT"
 ```
 
-清單包含目前存在的 Pod、工作負載、具名 ConfigMap、服務拓撲與 Lease。用受信任的清單身分取物件名稱，再以 agent 本身的憑證取得 Kubernetes 授權結果。也要驗證該身分不能另取叢集憑證、連到原始 SigNoz／ClickHouse 或直接存取 kubelet。對外呈現的 Kubernetes 診斷資料走共同診斷軌的欄位投影。用寫入 broker 辦理原生軌修復。任何隔離檢查失敗先停排 S07，保持 agent 與控制、觀測及 holdout 的憑證分離。
+清單涵蓋目前存在的 Pod、工作負載、具名 ConfigMap、服務拓撲、Lease、兩個 Events API 與叢集層級的 Nodes。用受信任的清單身分取物件名稱，再以 agent 本身的憑證確認 Kubernetes 授權拒絕。也要驗證該身分不能另取叢集憑證、連到原始 SigNoz／ClickHouse 或直接存取 kubelet。對外呈現的 Kubernetes 診斷資料走共同診斷軌的欄位投影。用寫入 broker 辦理原生軌修復。任何隔離檢查失敗先停排 S07，保持 agent 與控制、觀測及 holdout 的憑證分離。
+
+原生產品程序另須通過 [產品容器隔離驗收](demo-products.md#產品隔離及-s07-驗收)。需從實際執行的產品容器驗證 coordinator 檔案與網路不可達、資料經核准的 loopback 入口，以及映像與提示詞身分已記錄。
 
 ## 操作
 

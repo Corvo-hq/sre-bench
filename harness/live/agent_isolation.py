@@ -15,6 +15,8 @@ INVENTORIES = (
     ("v1", "serviceaccounts", ("token",)),
     ("v1", "services", ("proxy",)),
     ("v1", "endpoints", ()),
+    ("v1", "events", ()),
+    ("events.k8s.io/v1", "events", ()),
     ("apps/v1", "deployments", ()),
     ("apps/v1", "replicasets", ()),
     ("apps/v1", "statefulsets", ()),
@@ -36,6 +38,14 @@ def subresource_verbs(subresource):
             "token": ("create",)}.get(subresource, ("get", "create"))
 
 
+def resource_names(inventory):
+    for entry in inventory.splitlines():
+        _, separator, name = entry.partition("/")
+        if not separator or not name:
+            raise RuntimeError("Malformed trusted resource inventory")
+        yield name
+
+
 def check_permissions(observer, agent, lane, subject):
     identity = request(agent, ["auth", "whoami", "-o", "json"])
     if identity["status"]["userInfo"]["username"] != subject:
@@ -50,23 +60,35 @@ def check_permissions(observer, agent, lane, subject):
                   ("create", "rolebindings", "rbac.authorization.k8s.io"),
                   ("get", "secrets", ""), ("list", "secrets", ""), ("watch", "secrets", ""),
               )]
-    checks += [{"verb": "get", "resource": "nodes", "subresource": "proxy"},
-               {"verb": "impersonate", "resource": "users"},
+    checks += [{"verb": "impersonate", "resource": "users"},
                {"verb": "impersonate", "resource": "groups"},
                {"verb": "impersonate", "resource": "serviceaccounts", "namespace": lane.namespace}]
+    node_scope = {"group": "", "resource": "nodes"}
+    checks += [node_scope | {"verb": verb} for verb in ("get", "list", "watch")]
+    node_names = resource_names(request(observer, ["get", "nodes", "-o", "name"], decode=False))
+    for name in node_names:
+        checks.append(node_scope | {"verb": "get", "name": name})
+        checks += [node_scope | {"verb": verb, "name": name, "subresource": "proxy"}
+                   for verb in subresource_verbs("proxy")]
+    checks += [node_scope | {"verb": verb, "subresource": "proxy"} for verb in subresource_verbs("proxy")]
+
     for version, resource, subresources in INVENTORIES:
         group = version.split("/")[0] if "/" in version else ""
         scope = {"namespace": lane.namespace, "group": group, "resource": resource}
-        inventory = request(observer, ["get", resource + (f".{group}" if group else ""),
-                                       "-n", lane.namespace, "-o", "name"], decode=False)
+        if resource == "events":
+            # Select the exact API so discovery cannot prefer the other Event group.
+            prefix = "/apis" if group else "/api"
+            path = f"{prefix}/{version}/namespaces/{lane.namespace}/events"
+            names = [item["metadata"]["name"] for item in request(observer, ["get", "--raw", path])["items"]]
+        else:
+            inventory = request(observer, ["get", resource + (f".{group}" if group else ""),
+                                           "-n", lane.namespace, "-o", "name"], decode=False)
+            names = resource_names(inventory)
         checks += [scope | {"verb": verb} for verb in ("get", "list", "watch")]
-        for name in inventory.splitlines():
-            _, separator, item = name.partition("/")
-            if not separator or not item:
-                raise RuntimeError("Malformed trusted resource inventory")
-            checks += [scope | {"verb": verb, "name": item} for verb in ("get", "update", "patch")]
+        for name in names:
+            checks += [scope | {"verb": verb, "name": name} for verb in ("get", "update", "patch")]
             for subresource in subresources:
-                checks += [scope | {"verb": verb, "name": item, "subresource": subresource}
+                checks += [scope | {"verb": verb, "name": name, "subresource": subresource}
                            for verb in subresource_verbs(subresource)]
         for subresource in subresources:
             checks += [scope | {"verb": verb, "subresource": subresource}
