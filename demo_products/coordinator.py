@@ -1,9 +1,9 @@
 """Coordinate diagnostic-only product runs using the benchmark gateway."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import json
 from secrets import token_urlsafe
@@ -11,7 +11,9 @@ import sys
 import time
 
 from . import adapters
-from .process import environment, executable
+from .isolated import ProductRuntime
+from .process import environment
+from .telemetry import SpanAliases
 from .results import PRODUCTS, RUN_SECONDS, Results, budget_run, project_observations, require_run, summary_text
 
 OUTPUT_TOKENS = 1000
@@ -48,28 +50,28 @@ def model_service(gateway, journal, kill):
                 path = path.split("?", 1)[0]
             accepted = {"model", "messages", "system", "stream"}
             clean = {key: value for key, value in payload.items() if key in accepted}
-            if "max_tokens" in payload:
-                maximum = payload["max_tokens"]
-                if type(maximum) is not int or maximum < 1:
-                    raise ValueError("Invalid output token limit")
-                clean["max_tokens"] = min(maximum, OUTPUT_TOKENS)
+            maximum = payload.get("max_tokens", OUTPUT_TOKENS)
+            if type(maximum) is not int or maximum < 1:
+                raise ValueError("Invalid output token limit")
+            clean["max_tokens"] = min(maximum, OUTPUT_TOKENS)
             return super().dispatch(path, token, clean)
 
     return ProductService(gateway, journal, kill, {}, token_urlsafe(32))
 
 
-def analyze(run_id, snapshot, commands, reader, results, gateway, journal, kill,
-            search_path, product_ids=PRODUCTS):
+def analyze(run_id, snapshot, launcher, reader, results, gateway, journal, kill, product_ids=PRODUCTS):
     """Run each adapter once and retain its console-facing response."""
     require_run(run_id)
     if not product_ids or len(set(product_ids)) != len(product_ids) or set(product_ids) - set(PRODUCTS):
         raise ValueError("Invalid product selection")
-    paths = {product_id: executable(commands[product_id]) for product_id in product_ids}
+    for product_id in product_ids:
+        launcher.validate(product_id)
     gateway.budget.preflight()
     kill.check()
     service = model_service(gateway, journal, kill)
     read_sample = reader.traces(snapshot, limit=12) if any(p != "signoz-agent" for p in product_ids) else []
-    question = adapters.prompt(snapshot, read_sample)
+    aliases = SpanAliases()
+    question = adapters.prompt(snapshot, aliases.rows(read_sample))
 
     def one(product_id):
         if not results.claim(run_id, product_id):
@@ -87,19 +89,24 @@ def analyze(run_id, snapshot, commands, reader, results, gateway, journal, kill,
         try:
             run = SimpleNamespace(id=attempt, case=SimpleNamespace(id="demo"), track="common")
             grant = service.open(run, None, None, deadline, check)
-            with TemporaryDirectory(prefix="sre-bench-product-") as temporary:
-                workdir = Path(temporary)
-                env = environment(workdir, search_path)
-                adapter = {
-                    "opensre": adapters.opensre, "nuphos-claude": adapters.nuphos,
-                    "signoz-agent": adapters.signoz, "holmesgpt": adapters.holmes,
-                }[product_id]
-                args = paths[product_id], workdir, env, process_deadline, grant
-                if product_id == "signoz-agent":
-                    answer = adapter(*args, snapshot, service.model, reader)
-                else:
-                    answer = adapter(*args, question, service.model)
-                answer = summary_text(answer)
+            def record(identity, image):
+                journal.append(run_id, "demo_product_runtime", product_id=product_id, attempt_id=attempt,
+                               model=service.model, prompt_sha256=sha256(adapters.QUESTION.encode()).hexdigest(),
+                               prompt_schema="diagnosis-v1", identity=identity, image=image)
+
+            runtime = ProductRuntime(launcher, product_id, record)
+            workdir = Path("/tmp/product")
+            env = environment(workdir, "/opt/product/bin:/usr/local/bin:/usr/bin:/bin")
+            adapter = {
+                "opensre": adapters.opensre, "nuphos-claude": adapters.nuphos,
+                "signoz-agent": adapters.signoz, "holmesgpt": adapters.holmes,
+            }[product_id]
+            args = runtime, env, process_deadline, grant
+            if product_id == "signoz-agent":
+                answer = adapter(*args, snapshot, service.model, reader, aliases)
+            else:
+                answer = adapter(*args, question, service.model)
+            answer = summary_text(answer)
         except Exception as error:
             answer = None
             print(f"{product_id}: {type(error).__name__}", file=sys.stderr)

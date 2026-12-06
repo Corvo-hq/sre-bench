@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 
 from demo_products.coordinator import records
 from demo_products.results import PRODUCTS, Results, budget_run, project_observations
-from demo_products.telemetry import signoz_compat
+from demo_products.telemetry import SpanAliases, signoz_compat
 
 RUN = "a" * 32
 
@@ -58,14 +58,16 @@ class DemoProductTests(unittest.TestCase):
     def test_mcp_trace_ticket_uses_only_the_preapproved_scope(self):
         trace_id = "b" * 32
         captured = []
+        aliases = SpanAliases()
+        span = {"trace_id": trace_id, "span_id": "c" * 16}
         snapshot = {"lane": "lane-02", "start": 105, "end": 135}
 
         class Reader:
             def traces(self, scope, **query):
                 captured.append((scope, query))
-                return [{"trace_id": trace_id}]
+                return [span]
 
-        with signoz_compat(Reader(), snapshot, trace_id) as (base, key):
+        with signoz_compat(Reader(), snapshot, trace_id, aliases) as (base, key):
             path = "/api/v5/query_range"
 
             def query(expression, route=path, capability=key):
@@ -74,16 +76,16 @@ class DemoProductTests(unittest.TestCase):
                 ]}}
                 return urlopen(Request(base + route, json.dumps(data).encode(), {"Signoz-Api-Key": capability}))
 
-            expression = f"trace_id = '{trace_id}'"
+            expression = f"trace_id = '{aliases.trace(trace_id)}'"
             for arguments, expected in [((expression, "/api/v2/dashboards"), 403),
                                         ((expression, path, "wrong"), 403),
-                                        (("trace_id != 'other'",), 400)]:
+                                        ((f"trace_id = '{trace_id}'",), 400)]:
                 with self.assertRaises(HTTPError) as rejected:
                     query(*arguments)
                 self.assertEqual(rejected.exception.code, expected)
                 rejected.exception.close()
             with query(expression) as response:
-                self.assertEqual(json.load(response)["data"]["results"][0]["rows"], [{"trace_id": trace_id}])
+                self.assertEqual(json.load(response)["data"]["results"][0]["rows"], aliases.rows([span]))
         self.assertEqual(captured, [(snapshot, {"trace_id": trace_id})])
 
 

@@ -1,8 +1,8 @@
 """Bounded child-process I/O for the CLI, ACP and MCP adapters."""
 from contextlib import contextmanager
+from io import BufferedReader
 import json
 import os
-from pathlib import Path
 from selectors import DefaultSelector, EVENT_READ, EVENT_WRITE
 import signal
 import subprocess
@@ -28,14 +28,15 @@ def write_input(process, data, deadline):
 
 def environment(workdir, search_path):
     return {"HOME": str(workdir), "XDG_CONFIG_HOME": str(workdir / "config"),
-            "XDG_CACHE_HOME": str(workdir / "cache"), "PATH": search_path,
+            "XDG_CACHE_HOME": str(workdir / "cache"), "TMPDIR": str(workdir), "PATH": search_path,
             "LANG": "C.UTF-8", "DO_NOT_TRACK": "1", "AWS_EC2_METADATA_DISABLED": "true"}
 
 
 @contextmanager
 def child(command, workdir, env):
     process = subprocess.Popen(command, cwd=workdir, env=env, stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True, bufsize=0)
+    process.stdout = BufferedReader(process.stdout)
     try:
         yield process
     finally:
@@ -77,8 +78,8 @@ class Output:
         return line
 
 
-def invoke(command, workdir, env, deadline, prompt=None):
-    with child(command, workdir, env) as process:
+def invoke(runtime, arguments, env, deadline, prompt, endpoints):
+    with runtime.child(arguments, env, deadline, endpoints) as process:
         if prompt is not None:
             write_input(process, prompt.encode(), deadline)
         process.stdin.close()
@@ -122,10 +123,3 @@ class RPC:
             if "error" in message:
                 raise RuntimeError("Product RPC failed")
             return message["result"]
-
-
-def executable(path):
-    path = Path(path)
-    if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
-        raise ValueError("Product executables must be absolute executable paths")
-    return str(path)

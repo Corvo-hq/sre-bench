@@ -46,6 +46,8 @@ python3 -m harness.live.agent_isolation lane-01 \
 
 清單涵蓋目前存在的 Pod、工作負載、具名 ConfigMap、服務拓撲、Lease、兩個 Events API 與叢集層級的 Nodes。用受信任的清單身分取物件名稱，再以 agent 本身的憑證確認 Kubernetes 授權拒絕。也要驗證該身分不能另取叢集憑證、連到原始 SigNoz／ClickHouse 或直接存取 kubelet。對外呈現的 Kubernetes 診斷資料走共同診斷軌的欄位投影。用寫入 broker 辦理原生軌修復。任何隔離檢查失敗先停排 S07，保持 agent 與控制、觀測及 holdout 的憑證分離。
 
+原生產品程序另須通過 [產品容器隔離驗收](demo-products.md#產品隔離及-s07-驗收)。需從實際執行的產品容器驗證 coordinator 檔案與網路不可達、資料經核准的 loopback 入口，以及映像與提示詞身分已記錄。
+
 ## 操作
 
 `python -m harness.live.pilot_queue JOURNAL LANE QUEUE.json --kubeconfig … --context … --lease-uid …` 依序讀取排程。排程格式見 [lane 契約](harness-contract.md)。原 writer 失聯時使用 `python -m harness.live.pilot_recovery recover JOURNAL LANE RUN --kubeconfig … --context … --lease-uid … --previous-writer-stopped`。先確認原 writer 與子程序已停、操作結果已收斂。復原結果會留下自動事件，原嘗試判定仍保留。人工註記使用 `python -m harness.live.pilot_recovery note JOURNAL RUN --code operator --text …`，原文留在受限 journal，公開報表只呈現是否有人工註記。

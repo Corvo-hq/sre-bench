@@ -1,20 +1,34 @@
 """Private ticket-scoped read path for SigNoz MCP trace details."""
 from contextlib import contextmanager
-from hmac import compare_digest
+from hmac import compare_digest, digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from secrets import token_urlsafe
+from secrets import token_bytes, token_urlsafe
 import re
 import ssl
 from threading import Thread
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
-from .process import RPC, child
+from .process import RPC
 
 TRACE_ID = re.compile(r"[0-9a-f]{32}")
 TOOL = "signoz_get_trace_details"
 TRACE_FIELDS = ("trace_id", "span_id", "service", "operation", "duration_nano", "has_error", "time_ms")
+
+
+class SpanAliases:
+    def __init__(self):
+        self.key = token_bytes(32)
+
+    def trace(self, value):
+        return digest(self.key, ("trace:" + value).encode(), "sha256").hex()[:32]
+
+    def rows(self, rows):
+        return [dict(row, trace_id=self.trace(row["trace_id"]),
+                     span_id=digest(self.key, ("span:" + row["trace_id"] + ":" + row["span_id"]).encode(),
+                                    "sha256").hex()[:16])
+                for row in rows]
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -50,7 +64,8 @@ class Reader:
 
 
 @contextmanager
-def signoz_compat(reader, snapshot, trace_id):
+def signoz_compat(reader, snapshot, trace_id, aliases):
+    ticket = aliases.trace(trace_id)
     capability = token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
@@ -68,13 +83,13 @@ def signoz_compat(reader, snapshot, trace_id):
                 if not 0 < length <= 12_000:
                     raise ValueError("Invalid request size")
                 queries = json.loads(self.rfile.read(length))["compositeQuery"]["queries"]
-                if len(queries) != 1 or queries[0]["spec"]["filter"]["expression"] != f"trace_id = '{trace_id}'":
+                if len(queries) != 1 or queries[0]["spec"]["filter"]["expression"] != f"trace_id = '{ticket}'":
                     raise ValueError("Query is outside the trace ticket")
             except (KeyError, ValueError, TypeError, OSError):
                 self.send_error(400)
                 return
             try:
-                rows = reader.traces(snapshot, trace_id=trace_id)
+                rows = aliases.rows(reader.traces(snapshot, trace_id=trace_id))
             except (OSError, ValueError, KeyError, TypeError):
                 self.send_error(503)
                 return
@@ -96,27 +111,28 @@ def signoz_compat(reader, snapshot, trace_id):
             worker.join()
 
 
-def one_trace(path, workdir, env, deadline, snapshot, reader):
+def one_trace(runtime, env, deadline, snapshot, reader, aliases):
     candidates = [row for row in reader.traces(snapshot) if TRACE_ID.fullmatch(row["trace_id"])]
     if not candidates:
         raise ValueError("No trace is available in the incident window")
     chosen = max(candidates, key=lambda row: (row["has_error"], row["duration_nano"]))["trace_id"]
-    with signoz_compat(reader, snapshot, chosen) as (url, key), child(
-            [path], workdir, env | {"SIGNOZ_URL": url, "SIGNOZ_API_KEY": key}) as process:
+    ticket = aliases.trace(chosen)
+    with signoz_compat(reader, snapshot, chosen, aliases) as (url, key), runtime.child(
+            [], env | {"SIGNOZ_URL": url, "SIGNOZ_API_KEY": key}, deadline, {"trace": url}) as process:
         mcp = RPC(process, deadline, max_output=2_000_000)
         mcp.call("initialize", protocolVersion="2025-03-26", capabilities={},
                  clientInfo={"name": "sre-bench", "version": "1"})
         mcp.send(method="notifications/initialized")
         tools = mcp.call("tools/list")["tools"]
-        if not any(tool["name"] == TOOL and tool["annotations"]["readOnlyHint"] for tool in tools):
+        if not any(tool["name"] == TOOL and tool.get("annotations", {}).get("readOnlyHint") is True for tool in tools):
             raise ValueError("SigNoz MCP read-only trace tool is unavailable")
-        result = mcp.call("tools/call", name=TOOL, arguments={"traceId": chosen, "includeSpans": True})
+        result = mcp.call("tools/call", name=TOOL, arguments={"traceId": ticket, "includeSpans": True})
         if result.get("isError"):
             raise ValueError("SigNoz MCP trace query failed")
         payload = result.get("structuredContent")
         if payload is None:
             payload = json.loads(result["content"][0]["text"])
         rows = payload["data"]["results"][0]["rows"]
-        if not rows or any(row["trace_id"] != chosen for row in rows):
+        if not rows or any(row["trace_id"] != ticket for row in rows):
             raise ValueError("SigNoz MCP returned no matching trace")
         return rows
