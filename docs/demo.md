@@ -68,7 +68,7 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
    docker push "$worker_image_tag"
    ```
 
-3. 取得雙 lane 空檔並停排，等正式 run 清理完。確認本機 queue 和 lane 鎖可取得、正式 SQLite 無活動租約、兩條 lane 的 profile、lifecycle、部署與 Kafka topic 均已恢復。原本的 worker、port-forward 和直接寫入入口都應停用。以 `scripts/terraform.sh` 正常 plan/apply 建立兩個空的 `Lease/sre-bench-run-lock`。在核心 Terraform 的 `harness_lease_writer` 設 `{ kind = "User", name = "yuankai@corvoai.io" }`，以正式排程專用 context 的 `kubectl auth whoami` 為準。把兩個 `metadata.uid` 分別放入兩端設定。Public Terraform 先保留案例模式，以同一已驗證的 User 作為 `demo_budget_publisher`，建立 `sre-bench-public/sre-bench-demo-budget`。
+3. 取得雙 lane 空檔並停排，等正式 run 清理完。確認本機 queue 和 lane 鎖可取得、正式 SQLite 無活動租約、兩條 lane 的 profile、lifecycle、部署與 Kafka topic 均已恢復。原本的 worker、port-forward 和直接寫入入口都應停用。以 `scripts/terraform.sh` 正常 plan/apply 建立兩個空的 `Lease/sre-bench-run-lock`。在核心 Terraform 的 `harness_lease_writer` 填入正式排程維運身分的 RBAC subject。以正式排程專用 context 的 `kubectl auth whoami` 核對。把兩個 `metadata.uid` 分別放入兩端設定。Public Terraform 先保留案例模式，以同一已驗證的 User 作為 `demo_budget_publisher`，建立 `sre-bench-public/sre-bench-demo-budget`。
 
    ```bash
    source scripts/gcp.env.sh

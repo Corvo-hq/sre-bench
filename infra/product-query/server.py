@@ -27,6 +27,16 @@ API_KEY = Path("/run/api/api-key")
 MAX_RESPONSE = 2 * 1024 * 1024
 QUERIES = threading.BoundedSemaphore(2)
 
+PRIVATE_LOG_EVENTS = (
+    r"(^|[^A-Za-z0-9_])("
+    "PAYMENT_DEADLINE|CHECKOUT_SHIPPING_POOL_WAIT|CHECKOUT_KAFKA_QUEUE|KAFKA_PRODUCER_THROTTLE|"
+    "SHIPPING_QUOTE_RETRY|CATALOG_COMPRESSION_WAIT|ACCOUNTING_POOL_WAIT|CART_VERSION_MISSING|"
+    "CART_VERSION_EVICTIONS|PAYMENT_HOP_DELAY|CATALOG_CGROUP_CPU|PAYMENT_LIMIT|"
+    "TRANSPORT|SHIPPING_VERSION|CARRIER_LATENCY|QUOTE_RESET|"
+    "QUOTE_RETRY_ERROR|QUOTE_ORIGIN_PRESSURE|K656_OBS_[0-9]+"
+    ")([^A-Za-z0-9_]|$)"
+)
+
 
 class ClickHouseError(RuntimeError):
     def __init__(self, status, code):
@@ -66,6 +76,7 @@ def telemetry_query(signal, fields):
         raise ValueError
 
     if signal == "logs":
+        parameters["observer_events"] = PRIVATE_LOG_EVENTS
         sql = f"""
             SELECT intDiv(timestamp, 1000000) AS time_ms, resources_string['service.name'] AS service,
                 trace_id, span_id, severity_text AS severity, substringUTF8(body, 1, 2048) AS message
@@ -74,6 +85,8 @@ def telemetry_query(signal, fields):
                 AND resources_string['srebench.lane'] = {{lane:String}}
                 AND ({{service:String}} = '' OR service = {{service:String}})
                 AND ({{trace_id:String}} = '' OR trace_id = {{trace_id:String}})
+                AND NOT startsWith(service, 'sre-bench-')
+                AND NOT match(body, {{observer_events:String}})
                 AND ({{contains:String}} = '' OR positionCaseInsensitiveUTF8(body, {{contains:String}}) > 0)
             ORDER BY timestamp DESC LIMIT {{limit:UInt16}}
         """

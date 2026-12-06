@@ -4,7 +4,7 @@
 
 試跑前鎖定條件、強度、digest、流量、lane、執行順序和三個編號輪次。以同一版程式、觀測路徑及驗證規則連續跑三輪，至少兩輪完整通過才保留該條件。每輪同一案例只有一次判定。負面結果保留原條件與輪次。若要改條件或版本，先寫新排程並開新 cohort。預先依機制分類、條件、強度與案例 ID 排出同分層替補，逐一遞補未達標的條件。替補有自己的三輪及分母。
 
-只有能由獨立來源證明的 harness 或雲端中斷可補原輪，例如雲端中斷事件或 API Server 不可用。保留原 run 與證據，記錄替補及原 run ID、判定時間和外部證據。SLO 超標、機制訊號缺失、無訊號且超標或恢復逾時都保留為該輪判定。報告上的 harness 分類供調查。Queue 遇到任何非零退出即停，新工作由維護人員按原排程、外部證據及清理結果提交。
+只有能由獨立來源證明的 harness 或雲端中斷可補原輪，例如雲端中斷事件或 API Server 不可用。保留原 run 與證據，記錄替補及原 run ID、判定時間和外部證據。SLO 超標、機制訊號缺失、無訊號且超標或恢復逾時都保留為該輪判定。報告上的 harness 分類供調查。Queue 遇到任何非零退出即停，新工作由維護人員按原排程、外部證據及清理結果提交。報告依流程及具名 cohort 列出資格。未標記的歷史輪次保留原紀錄。重複輪次由維護人員核對外部替補證據，自動報告在查驗前顯示未合格。
 
 ## 歷史流程與驗收
 
@@ -30,7 +30,21 @@
 | C01、C04、N12、V28、I34、K31 | Checkout、Accounting、Shipping、Catalog 變體的 deadline、連線池、重試或佇列紀錄。 |
 | D16、R10、N11、D17、V24、I35 | 付款／傳輸／報價測試服務及客戶端操作事件。 |
 
-變體或代理操作事件覆蓋大多數機制。正式報告應標明仍缺獨立觸發指標的機制。共同診斷軌只提供 lane、時間及服務範圍內的固定欄位投影。原始 profile、探針、注入程式日誌、掛載及 SQL 定義留給受信任的控制與觀測身分。正式產品原生軌須在 S07 前實測同等的資料隔離。
+變體或代理操作事件覆蓋大多數機制。正式報告應標明仍缺獨立觸發指標的機制。共同診斷軌只提供 lane、時間及服務範圍內的固定欄位投影。原始 profile、探針、注入程式日誌、掛載及 SQL 定義留給受信任的控制與觀測身分。正式產品原生軌須在 S07 前用實際 agent 身分驗證資料隔離。
+
+## S07 觀測隔離驗收
+
+在空閒 lane 以本版源碼建置變體及私有 proxy，固定 digest 並透過原 pilot 流程依序驗證 600 秒基線、注入、機制與 SLO 同窗、還原及清理。兩端 writer 都換到本版後，開啟 `SRE_BENCH_PROFILE_FORMAT=opaque-v1`。新版應用及代理可讀兩種格式，舊映像只讀既有格式。切換前先讓 lane 的活動 profile 清空，核對觀測程式接受新舊 marker，並在需回退時先用同 Lease 還原該輪。控制面內部維持以目錄名稱選 driver。profile 的代碼只用於移除 lane 資料裡的機制名稱。
+
+獨立觀測程式透過受限 Kubernetes 日誌與既有觀測管線讀取原始 marker。產品的私有遙測 reader 需部署同版查詢，在資料庫先排除控制服務和新舊 marker，再套用產品查詢條件。用 observer 與實際產品身分查同一段演練時間，確認 observer 取得機制訊號，產品仍讀到一般服務症狀，原始 marker 及控制工作負載只出現在受限管線。原生軌須以實際 agent kubeconfig 執行下列驗收，核對所有原生 agent 身分對兩條 lane 的實際授權。
+
+```sh
+python3 -m harness.live.agent_isolation lane-01 \
+  --inventory-kubeconfig "$TRUSTED_INVENTORY_KUBECONFIG" \
+  --agent-kubeconfig "$AGENT_KUBECONFIG" --agent-subject "$AGENT_SUBJECT" --context "$BENCH_CONTEXT"
+```
+
+清單包含目前存在的 Pod、工作負載、具名 ConfigMap、服務拓撲與 Lease。用受信任的清單身分取物件名稱，再以 agent 本身的憑證取得 Kubernetes 授權結果。也要驗證該身分不能另取叢集憑證、連到原始 SigNoz／ClickHouse 或直接存取 kubelet。對外呈現的 Kubernetes 診斷資料走共同診斷軌的欄位投影。用寫入 broker 辦理原生軌修復。任何隔離檢查失敗先停排 S07，保持 agent 與控制、觀測及 holdout 的憑證分離。
 
 ## 操作
 

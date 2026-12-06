@@ -28,7 +28,7 @@
 +                {
 +                    if (pending.IsCompleted)
 +                        break;
-+                    Console.WriteLine($"ACCOUNTING_POOL_WAIT {order.OrderId} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
++                    Console.WriteLine($"K656_OBS_07 {order.OrderId} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
 +                    delay = TimeSpan.FromSeconds(5);
 +                }
 +                pending.GetAwaiter().GetResult();

@@ -67,7 +67,7 @@ K31 同時需要 Checkout 與 Shipping 的 digest。N11 的中性付款代理由
 
 ## 共用排程與 S07 觀測邊界
 
-- Infra 在兩個 lane namespace 各建立 `coordination.k8s.io/v1 Lease/sre-bench-run-lock`，並提供兩個 UID。正式排程維運身分以 `kubectl auth whoami` 核對，目前為 `User yuankai@corvoai.io`。控制台寫入身分為 `system:serviceaccount:sre-bench-public:sre-bench-demo-worker`。兩端對具名 Lease 需要 `get/update`。維運者負責建立與回收 Lease，且持有恢復核准。原持有者失聯後，其他排程停在該 lane。交接見 [Demo 切換](demo.md#切換到共用-lane-lease)。
+- Infra 在兩個 lane namespace 各建立 `coordination.k8s.io/v1 Lease/sre-bench-run-lock`，並提供兩個 UID。以正式排程的 kubeconfig 執行 `kubectl auth whoami`，取得維運身分的 RBAC subject。控制台寫入身分為 `system:serviceaccount:sre-bench-public:sre-bench-demo-worker`。兩端對具名 Lease 需要 `get/update`。維運者負責建立與回收 Lease，且持有恢復核准。原持有者失聯後，其他排程停在該 lane。交接見 [Demo 切換](demo.md#切換到共用-lane-lease)。
 - Infra 預建 `sre-bench-public/sre-bench-demo-budget`。正式端有具名 `get/update`，worker 只有 `get`。預算拒絕、逾期或查詢失敗禁止新注入。
 - 每條 lane 的獨立 observer 是 `sre-bench-observer-evidence` 的唯一資料發布端。Observer 讀獨立 SLO 探針、工作負載訊號及合成訂單稽核，禁止 formal agent 直接取用。換版順序為停舊 writer、修改服務路由與 publisher、重啟同 lane 的唯讀 observer、核對新的連續觀測窗與雙管線，再驗 600 秒。保留原 journal 並記錄切換時間與兩個 Git SHA。
 - S07 前以實際 agent 身分驗證 Kubernetes Pod、事件、日誌、Deployment、ConfigMap、Secret 與 exec 都拒絕查閱 harness 控制或注入證據。需要修復時走限定資源與操作的 broker。共同軌證據僅由 schema 投影發布。原生產品軌須實測資料來源只開當輪 lane、時間窗及允許欄位。P01–P04 私有唯讀查詢是產品整合入口，含原始觀測欄位的查詢能力禁止交給 S07 正式 agent。

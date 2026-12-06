@@ -3,12 +3,14 @@ from copy import deepcopy
 from dataclasses import dataclass
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
 from typing import Protocol
 
 from .fence import run_write
+from .profile import decode_profile, encode_profile
 
 PROJECT = "corvo-qa"
 CONTROL = "sre-bench-runtime-state"
@@ -156,6 +158,9 @@ class KubeConfigMaps:
         self.command = ["kubectl", "--kubeconfig", str(kubeconfig), "--context", context,
                         "--request-timeout=15s"]
         self.writable = writable
+        self.profile_format = os.environ.get("SRE_BENCH_PROFILE_FORMAT", "legacy")
+        if self.profile_format not in {"legacy", "opaque-v1"}:
+            raise ValueError("Unknown lane profile format")
 
     def _call(self, lane: Lane, args: list[str], payload: dict | None = None) -> dict:
         argv = [*self.command, "--namespace", lane.namespace, *args]
@@ -183,7 +188,8 @@ class KubeConfigMaps:
 
     def read(self, lane: Lane) -> tuple[str, dict | None]:
         obj = self._get(lane, CONTROL)
-        return obj["metadata"]["resourceVersion"], json.loads(obj.get("data", {}).get(PROFILE_KEY, "null"))
+        profile = json.loads(obj.get("data", {}).get(PROFILE_KEY, "null"))
+        return obj["metadata"]["resourceVersion"], decode_profile(profile)
 
     def replace(self, lane: Lane, revision: str, profile: dict | None) -> None:
         if not self.writable:
@@ -191,7 +197,8 @@ class KubeConfigMaps:
         obj = self._get(lane, CONTROL)
         if obj["metadata"]["resourceVersion"] != revision:
             raise RuntimeError("Control revision changed")
-        obj.setdefault("data", {})[PROFILE_KEY] = json.dumps(profile, sort_keys=True)
+        payload = encode_profile(profile) if self.profile_format == "opaque-v1" else profile
+        obj.setdefault("data", {})[PROFILE_KEY] = json.dumps(payload, sort_keys=True)
         self._call(lane, ["replace", "-f", "-", "-o", "json"], obj)
 
     def observations(self, lane: Lane) -> list[dict]:

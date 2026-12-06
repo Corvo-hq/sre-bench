@@ -165,7 +165,7 @@ def card(mechanism, runs, categories):
       {result}</article>'''
 
 
-def run_details(by_mechanism, mechanisms):
+def run_details(by_mechanism, mechanisms, qualifications):
     sections = []
     for code, mechanism in mechanisms.items():
         if not mechanism["pilot"]:
@@ -179,11 +179,21 @@ def run_details(by_mechanism, mechanisms):
             workflow = escape(run.get("workflow", "未標記"))
             pair = run.get("cooccurring")
             overlap = f"{pair['matched']}/{pair['windows']}" if pair else "—"
-            label = escape(run.get("round_label", ""))
-            round_name = f"第 {number} 筆 · {label}" if label else f"第 {number} 筆"
+            label = run.get("round_label", "")
+            if repeat := run.get("round"):
+                label = f"{run.get('campaign') or '未標記 cohort'} · 第 {repeat} 輪"
+            round_name = f"第 {number} 筆 · {escape(label)}" if label else f"第 {number} 筆"
             rows.append(f'<tr><th scope="row">{round_name}</th><td>{escape(run["lane"])}</td>{cells}<td>{workflow}</td><td>{overlap}</td><td>{state}</td></tr>')
         contents = "".join(rows) or '<tr><td colspan="11">尚未有試跑紀錄</td></tr>'
+        statuses = []
+        for item in qualifications.get(code, []):
+            name = escape(item["campaign"] or "未標記 cohort")
+            version = escape(item["workflow"] or "未標記流程")
+            result = "已合格" if item["qualified"] else "未合格"
+            statuses.append(f"<li>{version} · {name} · {result}（{item['rounds']}/3 輪有紀錄）</li>")
+        qualification = "<ul>" + "".join(statuses) + "</ul>" if statuses else ""
         sections.append(f'''<section class="run-section" id="{escape(code)}"><h2>{escape(code)} · {escape(mechanism['title_zh'])}</h2>
+          {qualification}
           <div class="table-scroll" tabindex="0" role="region" aria-label="{escape(code)} 試跑紀錄"><table>
           <thead><tr><th scope="col">輪次</th><th scope="col">Lane</th><th scope="col">基線通過</th><th scope="col">注入開始</th>
           <th scope="col">同窗超標</th><th scope="col">還原</th><th scope="col">恢復通過</th><th scope="col">清理</th>
@@ -268,7 +278,10 @@ def build(output, catalog, snapshot, holdout_path):
                   formal_link=link, formal_count=len(cases), formal_summary=formal_summary,
                   products_table="".join(f'<tr><th scope="row">{name}</th><td colspan="3">待評測</td></tr>' for name in PRODUCTS))
     output.mkdir(parents=True, exist_ok=True)
-    detail = dict(values, runs=run_details(by_mechanism, mechanisms))
+    qualifications = defaultdict(list)
+    for item in snapshot.get("qualification", []):
+        qualifications[item["mechanism"]].append(item)
+    detail = dict(values, runs=run_details(by_mechanism, mechanisms, qualifications))
     for filename, fields in (("index.html", values), ("pilot-report.html", detail)):
         rendered = Template((SITE / filename).read_text(encoding="utf-8")).substitute(fields)
         (output / filename).write_text(rendered, encoding="utf-8")

@@ -17,7 +17,7 @@ use_legacy = cycle((False, True))
 
 
 def report(event, **fields):
-    print("TRANSPORT " + json.dumps({"event": event, "time": time.time(), **fields}), flush=True)
+    print("K656_OBS_13 " + json.dumps({"event": event, "time": time.time(), **fields}), flush=True)
 
 
 def profile():
@@ -48,8 +48,8 @@ async def handle(origin, reader, writer):
     global active
     settings = profile()
     limit = MAX_CONNECTIONS
-    mixed = settings.get("profile") == "shipping-mixed-schema"
-    if settings.get("profile") == "shipping-connection-cap" and settings.get("intensity") in (4, 8, 12):
+    mixed = settings.get("profile") in ("shipping-mixed-schema", "p1-2c6ca09593590892")
+    if settings.get("profile") in ("shipping-connection-cap", "p1-9388a9ee983533c9") and settings.get("intensity") in (4, 8, 12):
         limit = settings["intensity"]
     if active >= limit:
         if limit < MAX_CONNECTIONS:
@@ -63,7 +63,7 @@ async def handle(origin, reader, writer):
         backend_reader, backend_writer = await asyncio.wait_for(asyncio.open_connection(backend, 8080), 2)
         if mixed:
             event = {"time": time.time(), "version": "legacy" if legacy else "variant"}
-            print("SHIPPING_VERSION " + json.dumps(event), flush=True)
+            print("K656_OBS_14 " + json.dumps(event), flush=True)
         idle = asyncio.timeout(CONNECTION_IDLE_SECONDS)
         tasks = [asyncio.create_task(relay(reader, backend_writer, idle)),
                  asyncio.create_task(relay(backend_reader, writer, idle))]

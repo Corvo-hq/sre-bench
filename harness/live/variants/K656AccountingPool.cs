@@ -20,7 +20,7 @@ internal sealed class K656AccountingPool(string connectionString) : IDisposable
             using var document = JsonDocument.Parse(File.ReadAllText(ProfilePath));
             var profile = document.RootElement;
             if (profile.ValueKind == JsonValueKind.Object
-                && profile.GetProperty("profile").GetString() == "accounting-pool-capacity"
+                && (profile.GetProperty("profile").GetString() is "accounting-pool-capacity" or "p1-8cc4dd1be1af945c")
                 && profile.GetProperty("run_id").GetString() == run)
             {
                 var size = profile.GetProperty("intensity").GetInt32();

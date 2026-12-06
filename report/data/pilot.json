@@ -524,7 +524,7 @@
       },
       "last": "2026-12-05T01:46:03+00:00",
       "passed": false,
-      "outcome": "harness",
+      "outcome": "verification",
       "workflow": "observed-v2",
       "cooccurring": {
         "matched": 0,
@@ -1098,7 +1098,7 @@
       },
       "last": "2026-12-05T07:20:35+00:00",
       "passed": false,
-      "outcome": "harness",
+      "outcome": "verification",
       "workflow": "observed-v2",
       "cooccurring": null,
       "round": 3,
@@ -1112,7 +1112,7 @@
       },
       "last": "2026-12-05T07:25:43+00:00",
       "passed": false,
-      "outcome": "harness",
+      "outcome": "verification",
       "workflow": "unknown",
       "cooccurring": null,
       "round": 3,
@@ -1632,20 +1632,311 @@
       },
       "round": null,
       "campaign": null
+    },
+    {
+      "mechanism": "R06",
+      "lane": "lane-01",
+      "times": {
+        "baseline": "2026-12-05T18:06:00+00:00",
+        "inject": "2026-12-05T18:06:49+00:00",
+        "qualified": "2026-12-05T18:07:00+00:00",
+        "restore": "2026-12-05T18:08:21+00:00",
+        "recovery": "2026-12-05T18:15:00+00:00",
+        "cleanup": "2026-12-05T18:22:27+00:00"
+      },
+      "last": "2026-12-05T17:53:00+00:00",
+      "passed": true,
+      "outcome": "passed",
+      "workflow": "observed-v3",
+      "cooccurring": {
+        "matched": 4,
+        "windows": 5
+      },
+      "round": 1,
+      "campaign": null
+    },
+    {
+      "mechanism": "D16",
+      "lane": "lane-01",
+      "times": {
+        "baseline": "2026-12-06T02:19:45+00:00",
+        "inject": "2026-12-06T02:20:31+00:00",
+        "qualified": "2026-12-06T02:20:45+00:00",
+        "restore": "2026-12-06T02:22:06+00:00",
+        "recovery": "2026-12-06T02:29:00+00:00",
+        "cleanup": "2026-12-06T02:36:23+00:00"
+      },
+      "last": "2026-12-06T02:06:52+00:00",
+      "passed": true,
+      "outcome": "passed",
+      "workflow": "observed-v3",
+      "cooccurring": {
+        "matched": 5,
+        "windows": 5
+      },
+      "round": 1,
+      "campaign": null
+    },
+    {
+      "mechanism": "D17",
+      "lane": "lane-01",
+      "times": {
+        "baseline": "2026-12-06T02:49:30+00:00",
+        "inject": "2026-12-06T02:50:20+00:00",
+        "qualified": "2026-12-06T02:51:30+00:00",
+        "restore": "2026-12-06T02:52:51+00:00",
+        "recovery": "2026-12-06T03:01:00+00:00",
+        "cleanup": "2026-12-06T03:08:24+00:00"
+      },
+      "last": "2026-12-06T02:36:32+00:00",
+      "passed": true,
+      "outcome": "passed",
+      "workflow": "observed-v3",
+      "cooccurring": {
+        "matched": 5,
+        "windows": 9
+      },
+      "round": 1,
+      "campaign": null
+    },
+    {
+      "mechanism": "T21",
+      "lane": "lane-01",
+      "times": {
+        "baseline": "2026-12-06T03:21:30+00:00",
+        "inject": "2026-12-06T03:22:20+00:00",
+        "qualified": "2026-12-06T03:22:30+00:00",
+        "restore": "2026-12-06T03:23:54+00:00",
+        "recovery": "2026-12-06T03:30:30+00:00",
+        "cleanup": "2026-12-06T03:37:55+00:00"
+      },
+      "last": "2026-12-06T03:08:33+00:00",
+      "passed": true,
+      "outcome": "passed",
+      "workflow": "observed-v3",
+      "cooccurring": {
+        "matched": 2,
+        "windows": 5
+      },
+      "round": 1,
+      "campaign": null
+    },
+    {
+      "mechanism": "R06",
+      "lane": "lane-02",
+      "times": {
+        "baseline": "2026-12-06T03:34:00+00:00",
+        "inject": "2026-12-06T03:34:52+00:00",
+        "qualified": "2026-12-06T03:35:00+00:00",
+        "restore": "2026-12-06T03:36:30+00:00"
+      },
+      "last": "2026-12-06T03:20:57+00:00",
+      "passed": false,
+      "outcome": "unfinished",
+      "workflow": "observed-v3",
+      "cooccurring": null,
+      "round": null,
+      "campaign": null
     }
   ],
   "cost": {
-    "as_of": "2026-12-05T17:26:28+00:00",
-    "accrued_cents": 3347,
-    "reserved_cents": 3934
+    "as_of": "2026-12-06T03:38:03+00:00",
+    "accrued_cents": 4792,
+    "reserved_cents": 3937
   },
   "reviewed": {
     "attempted": 82,
     "injected": 55,
     "qualified": 43,
     "passed": 34,
-    "harness": 15,
-    "verification": 33,
+    "harness": 12,
+    "verification": 36,
     "unfinished": 0
-  }
+  },
+  "qualification": [
+    {
+      "mechanism": "C01",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 1,
+      "qualified": false
+    },
+    {
+      "mechanism": "C04",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 1,
+      "qualified": false
+    },
+    {
+      "mechanism": "D16",
+      "workflow": "observed-v3",
+      "campaign": null,
+      "rounds": 1,
+      "passed": 1,
+      "qualified": false
+    },
+    {
+      "mechanism": "D17",
+      "workflow": "observed-v3",
+      "campaign": null,
+      "rounds": 1,
+      "passed": 1,
+      "qualified": false
+    },
+    {
+      "mechanism": "I34",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 2,
+      "qualified": false
+    },
+    {
+      "mechanism": "I34",
+      "workflow": "unknown",
+      "campaign": null,
+      "rounds": 1,
+      "passed": 0,
+      "qualified": false
+    },
+    {
+      "mechanism": "I35",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 3,
+      "qualified": false
+    },
+    {
+      "mechanism": "K30",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 0,
+      "qualified": false
+    },
+    {
+      "mechanism": "K30",
+      "workflow": "observed-v2",
+      "campaign": "post-maintenance",
+      "rounds": 3,
+      "passed": 3,
+      "qualified": false
+    },
+    {
+      "mechanism": "K31",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 0,
+      "qualified": false
+    },
+    {
+      "mechanism": "K31",
+      "workflow": "unknown",
+      "campaign": null,
+      "rounds": 2,
+      "passed": 0,
+      "qualified": false
+    },
+    {
+      "mechanism": "K31",
+      "workflow": "observed-v2",
+      "campaign": "post-maintenance",
+      "rounds": 3,
+      "passed": 3,
+      "qualified": false
+    },
+    {
+      "mechanism": "N11",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 2,
+      "qualified": false
+    },
+    {
+      "mechanism": "N12",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 3,
+      "qualified": false
+    },
+    {
+      "mechanism": "R06",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 0,
+      "qualified": false
+    },
+    {
+      "mechanism": "R06",
+      "workflow": "observed-v2",
+      "campaign": "post-maintenance",
+      "rounds": 3,
+      "passed": 3,
+      "qualified": false
+    },
+    {
+      "mechanism": "R06",
+      "workflow": "observed-v3",
+      "campaign": null,
+      "rounds": 1,
+      "passed": 1,
+      "qualified": false
+    },
+    {
+      "mechanism": "R10",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 3,
+      "qualified": false
+    },
+    {
+      "mechanism": "R10",
+      "workflow": "unknown",
+      "campaign": null,
+      "rounds": 1,
+      "passed": 0,
+      "qualified": false
+    },
+    {
+      "mechanism": "T21",
+      "workflow": "observed-v3",
+      "campaign": null,
+      "rounds": 1,
+      "passed": 1,
+      "qualified": false
+    },
+    {
+      "mechanism": "T22",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 1,
+      "qualified": false
+    },
+    {
+      "mechanism": "V24",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 3,
+      "qualified": false
+    },
+    {
+      "mechanism": "V28",
+      "workflow": "observed-v2",
+      "campaign": null,
+      "rounds": 3,
+      "passed": 3,
+      "qualified": false
+    }
+  ]
 }

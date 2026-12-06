@@ -38,7 +38,7 @@ func selectedDelay(traceID string) time.Duration {
 		Condition string `json:"condition"`
 		Intensity int    `json:"intensity"`
 	}
-	if json.Unmarshal(raw, &cfg) != nil || cfg.Profile != "payment-hop-tail" || cfg.Condition != tenant {
+	if json.Unmarshal(raw, &cfg) != nil || (cfg.Profile != "payment-hop-tail" && cfg.Profile != "p1-2fdd35a78f08125d") || cfg.Condition != tenant {
 		return 0
 	}
 	switch cfg.Intensity {
@@ -75,7 +75,7 @@ func (p paymentHop) Charge(ctx context.Context, req *pb.ChargeRequest) (*pb.Char
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-timer.C:
-			fmt.Printf("PAYMENT_HOP_DELAY %d %d %d\n",
+			fmt.Printf("K656_OBS_10 %d %d %d\n",
 				time.Now().Unix(), upstream.Milliseconds(), time.Since(started).Milliseconds())
 		}
 	}

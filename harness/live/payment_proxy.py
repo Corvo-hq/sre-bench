@@ -61,14 +61,14 @@ class Payment(BaseHTTPRequestHandler):
             profile = json.loads(PROFILE.read_bytes()) or {}
         except (ValueError, OSError):
             profile = {}
-        if isinstance(trace, str) and TRACE.fullmatch(trace) and profile.get("profile") == (
-            "payment-mock-rate-limit"
-        ) and profile.get("condition") == TENANTS[trace[:8]] and profile.get("intensity") in (
-            10, 20, 35
-        ) and int(trace[-8:-1], 16) % 100 < profile["intensity"]:
+        if (isinstance(trace, str) and TRACE.fullmatch(trace)
+                and profile.get("profile") in ("payment-mock-rate-limit", "p1-ba4a29d4ae7bf7f4")
+                and profile.get("condition") == TENANTS[trace[:8]]
+                and profile.get("intensity") in (10, 20, 35)
+                and int(trace[-8:-1], 16) % 100 < profile["intensity"]):
             self.respond(429, b'{"error":"fixture quota exceeded"}', retry_after="1")
             payload = json.dumps({"trace": trace, "time": time.time()})
-            write(1, f"PAYMENT_LIMIT {payload}\n".encode())
+            write(1, f"K656_OBS_12 {payload}\n".encode())
             return
         self.forward(body)
 

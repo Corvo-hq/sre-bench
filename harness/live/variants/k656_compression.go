@@ -40,7 +40,7 @@ func k656CompressionCycle(ctx context.Context) {
 				Intensity int    `json:"intensity"`
 			}
 			if err != nil || json.Unmarshal(raw, &cfg) != nil || cfg.RunID == "" ||
-				cfg.Profile != "catalog-compression-cycle" ||
+				(cfg.Profile != "catalog-compression-cycle" && cfg.Profile != "p1-3ff5ddf07539ecef") ||
 				(cfg.Condition != "browse-peak" && cfg.Condition != "checkout-peak") ||
 				(cfg.Intensity != 10 && cfg.Intensity != 20 && cfg.Intensity != 40) {
 				currentRun = ""
@@ -104,7 +104,7 @@ func k656CatalogLatency(ctx context.Context, request any, info *grpc.UnaryServer
 	traceID := trace.SpanContextFromContext(ctx).TraceID().String()
 	if competing && (traceID[:8] == "6546560a" || traceID[:8] == "6546560b") &&
 		time.Since(started) >= 25*time.Millisecond {
-		fmt.Fprintf(os.Stderr, "CATALOG_COMPRESSION_WAIT %s %d\n", traceID, time.Now().Unix())
+		fmt.Fprintf(os.Stderr, "K656_OBS_06 %s %d\n", traceID, time.Now().Unix())
 	}
 	return result, err
 }

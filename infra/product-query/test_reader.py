@@ -2,6 +2,7 @@ from contextlib import closing
 import http.client
 from http.server import ThreadingHTTPServer
 import json
+import re
 from pathlib import Path
 import socket
 import ssl
@@ -25,6 +26,14 @@ class QueryTests(unittest.TestCase):
         self.assertNotIn(marker, sql)
         self.assertEqual(params["contains"], marker)
         self.assertEqual(params["lane"], "lane-01")
+
+    def test_product_logs_exclude_observer_markers_before_user_filters(self):
+        sql, params = server.telemetry_query("logs", {**self.scope, "contains": "PAYMENT_DEADLINE"})
+        self.assertIn("NOT match(body, {observer_events:String})", sql)
+        self.assertIn("NOT startsWith(service, 'sre-bench-')", sql)
+        for body in ("PAYMENT_DEADLINE 123", "stderr: K656_OBS_01 123", "prefix QUOTE_RESET {}"):
+            self.assertRegex(body, params["observer_events"])
+        self.assertIsNone(re.search(params["observer_events"], "application deadline exceeded"))
 
     def test_scope_limits(self):
         for override in (

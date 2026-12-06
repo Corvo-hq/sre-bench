@@ -21,6 +21,28 @@ INTERVAL = 5
 MAX_WINDOW_AGE = 120
 EVIDENCE_LOG_LOOKBACK = f"--since={MAX_WINDOW_AGE + 30}s"
 
+# The observer accepts both the old and current variant image protocols.
+MARKER_CODES = {
+    "K656_OBS_01": "PAYMENT_DEADLINE",
+    "K656_OBS_02": "CHECKOUT_SHIPPING_POOL_WAIT",
+    "K656_OBS_03": "CHECKOUT_KAFKA_QUEUE",
+    "K656_OBS_04": "KAFKA_PRODUCER_THROTTLE",
+    "K656_OBS_05": "SHIPPING_QUOTE_RETRY",
+    "K656_OBS_06": "CATALOG_COMPRESSION_WAIT",
+    "K656_OBS_07": "ACCOUNTING_POOL_WAIT",
+    "K656_OBS_08": "CART_VERSION_MISSING",
+    "K656_OBS_09": "CART_VERSION_EVICTIONS",
+    "K656_OBS_10": "PAYMENT_HOP_DELAY",
+    "K656_OBS_11": "CATALOG_CGROUP_CPU",
+    "K656_OBS_12": "PAYMENT_LIMIT",
+    "K656_OBS_13": "TRANSPORT",
+    "K656_OBS_14": "SHIPPING_VERSION",
+    "K656_OBS_15": "CARRIER_LATENCY",
+    "K656_OBS_16": "QUOTE_RESET",
+    "K656_OBS_17": "QUOTE_RETRY_ERROR",
+    "K656_OBS_18": "QUOTE_ORIGIN_PRESSURE",
+}
+
 
 def cmd(client, lane, *args, sql=None):
     result = subprocess.run([*client.command, "--namespace", lane.namespace, *args],
@@ -94,9 +116,14 @@ def merge_samples(*histories):
     return {bucket: list(rows.values()) for bucket, rows in windows.items()}
 
 
+def observation_line(line):
+    marker, _, payload = line.partition(" ")
+    return MARKER_CODES.get(marker, marker), payload
+
+
 def proxy_events(workload, lines, markers):
     for line in lines.splitlines():
-        marker, _, payload = line.partition(" ")
+        marker, payload = observation_line(line)
         if marker in markers:
             try:
                 event = json.loads(payload)
@@ -172,7 +199,7 @@ def dependency_signals(client, lane):
             for start in catalog_throttled_windows(lines):
                 signals[start].add("catalog.cpu_throttled")
         for line in lines:
-            marker, _, content = line.partition(" ")
+            marker, content = observation_line(line)
             if marker in markers:
                 trace, stamp = content.split()
                 start = int(stamp) // 15 * 15
@@ -180,19 +207,21 @@ def dependency_signals(client, lane):
                     signals[start].add(markers[marker])
     misses, evictions = set(), set()
     for line in app_logs["cart"].result().splitlines():
-        if line.startswith("CART_VERSION_MISSING "):
-            _, tenant, stamp = line.split()
+        marker, payload = observation_line(line)
+        if marker == "CART_VERSION_MISSING":
+            tenant, stamp = payload.split()
             misses.add((tenant, int(stamp) // 15 * 15))
-        elif line.startswith("CART_VERSION_EVICTIONS "):
-            _, tenant, stamp, count = line.split()
+        elif marker == "CART_VERSION_EVICTIONS":
+            tenant, stamp, count = payload.split()
             if int(count) > 0:
                 evictions.add((tenant, int(stamp) // 15 * 15))
     for tenant, start in misses:
         if {(tenant, start), (tenant, start - 15)} & evictions:
             signals[start].add("cart.version_key_evicted")
     for line in proxy_logs["sre-bench-svc-d-proxy"].result().splitlines():
-        if line.startswith("PAYMENT_HOP_DELAY "):
-            _, stamp, handler_ms, hop_ms = line.split()
+        marker, payload = observation_line(line)
+        if marker == "PAYMENT_HOP_DELAY":
+            stamp, handler_ms, hop_ms = payload.split()
             if int(hop_ms) - int(handler_ms) >= 150:
                 signals[int(stamp) // 15 * 15].add("payment.hop_rtt_tail")
     return signals
@@ -265,10 +294,11 @@ def throttled_windows(previous, current):
 
 def catalog_cpu_samples(lines):
     for line in lines:
-        if not line.startswith("CATALOG_CGROUP_CPU "):
+        marker, payload = observation_line(line)
+        if marker != "CATALOG_CGROUP_CPU":
             continue
         try:
-            _, series, stamp, limit, counter = line.split()
+            series, stamp, limit, counter = payload.split()
             stamp, limit, counter = int(stamp), int(limit), int(counter)
         except ValueError:
             continue
