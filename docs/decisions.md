@@ -75,12 +75,32 @@
 - 審查現場觀測池 CPU request 3649m／3920m，加上代理和 connector 150m 後預估 3799m（96.9%），餘 121m。發布後補記實測依據及兩個 Pod 的排程狀態。
 - Holdout 開始前移除 SigNoz 與 Prometheus 的 DNS 和 tunnel 路由。兩條 lane 完成清理後再驗收重開。完整回收需先停公開 DNS 和 connector，再銷毀公開入口 Terraform。
 
+## K656 Harness 實作取捨
+
+- 首批 16 種試跑候選為 C01、C04、R06、R10、N11、N12、D16、D17、T21、T22、V24、V28、K30、K31、I34、I35。每類兩種，兼顧同步結帳、非同步入帳、版本相容性與可在診斷時限內重現的週期故障。
+- 公開目錄定義可測機制、允許的控制項與參數範圍。正式案例選中的組合、種子和評分資料須留在私人 holdout，測試代理只接收不透明案號及診斷證據。
+- 注入器以 CAS 更新 lane 已存在且有擁有標籤的 ConfigMap。它提交宣告式 profile，lane 控制器負責消化 profile 和補償實際變更。獨立 verifier 根據服務探針與觀測窗口驗證機制及業務後果。間歇性故障須看到至少兩次發作，中間含一個已測且達標的窗口。
+- 本地測試使用記憶體儲存及獨立合成觀測窗口，覆蓋目錄各列的介面、作用域、注入冪等及回復條件。真實驗收須有 profile 消費端、實際負載、觀測發布端及映像來源。
+- T21 保留 5、10、20 秒的資料鎖強度。60 秒設定由連續三筆 20 秒的列鎖交易組成。首輪注入後約 36 秒，PostgreSQL 記錄入帳觸發器中的 SQL 被取消，該輪有一筆成功 Checkout 查無入帳紀錄。分段持鎖降低單筆入帳等待達到 30 秒命令逾時的風險。獨立 verifier 讀取實際阻塞與入帳紀錄。
+- I35 的配送報價代理以單一上游結算席位重現集中過期的排隊。單筆結算的最短服務時間設為 35 ms。本機並行重播時，四筆分散過期的 p95 約 140 ms，十六筆集中過期的 p95 約 559 ms。
+- 真實 lane 的正式流量先取得連續 75 秒健康暖機窗，再開十分鐘基線，基線最多等候 20 分鐘。R10、I35 還原時確認代理的掛載檔已讀到空設定，R06 確認 Catalog rollout 完成。取得兩個連續的 15 秒健康觀測窗後，再開始計算五分鐘恢復窗。恢復窗最多等候 12 分鐘，並核對從注入到還原生效期間的所有成功訂單。
+- I34 首輪的兩個背景 gzip worker 在沒有 CPU 上限的 Catalog 上測得壓縮爭用，Checkout 未同窗超標。新版 Catalog 的 gRPC 查詢與維護壓縮共用兩個工作槽，並以相同映像驗證無壓縮時的正常流量。注入沿用每 40 秒最多執行 3 秒的實際 gzip 工作。獨立觀測仍要求至少兩次分開的同窗壓縮訊號及 Checkout SLO breach。
+- 觀測 bridge 按當窗合成 trace ID 用 SQLite 唯讀索引查詢付款收據。真實 lane 舊版每窗掃描整份付款歷史，兩條 lane 都曾出現付款 fixture OOM。觀測發布與探測流量各自排程，期限屆滿仍缺收據的時窗保留付款量測缺口。
+- S05 使用 Kubernetes Lease 作為外層互斥，並保留單機 SQLite 台帳和每 lane 檔案鎖。未清理完成的試驗保留租約，完成操作員補償及健康重驗才放行。共同軌保存快照與原始觸發，以獨立 session 重跑。
+- Gateway 以 input 等價 token、output token 及美金百萬分位記帳，開跑前預留 API 費用與 GCP 後續費用。雲端估值過期或上游用量無法確認會停發。Anthropic token 計數屬估值，因此預留安全餘量，回執超過預留會停止發放。
+- 正式 rubric 的證據條件由評分端與同 lane、同時窗且 agent 曾取得的快照列比對。盲審抽樣按產品、軌別和類別分層，匯出移除產品欄位。
+- R06 的 lane executor 直接調整 Catalog CPU limit，保存原值並用 UID 與 resourceVersion 驗證變更。`browse-peak` 可提高瀏覽流量，`checkout-peak` 平均每秒六次 Checkout，將同批的三次請求平滑安排在同一個半秒內。第一輪真實試跑已觀察到 CPU 限流並完成還原，Checkout 維持在 SLO 內。
+- R06 的兩條 lane 都保留 Catalog 的 50m CPU request。150m Checkout 尖峰的三輪皆觀測到內核限流，也通過原定十分鐘基線。限流和 Checkout 超標未在同一觀測窗出現。補驗採用 60m CPU cap 與既有的每秒 40 次請求瀏覽尖峰，沿用同一個 Checkout SLO、基線和恢復要求。Executor 會拒絕低於或等於 lane request 的 cap。
+- N11 首輪的 500 ms 設定已觸發付款 hop 延遲，驗證期間的 Checkout p95 仍在 750 ms 以內。目錄與付款代理增加 700 ms 設定作為補驗，保留原有強度及同窗驗收條件。新代理依固定 digest 重新通過正常流量基線後才套用此設定。
+- C04 與 N11 的首輪在恢復後遇到唯讀入帳查詢錯誤。`accounting.shipping` 的主鍵是配送追蹤 ID。查詢計畫顯示舊版按 Checkout 訂單各跑一次配送全表掃描。改以同一批訂單彙總配送筆數，只掃描一次配送表。入帳時間、配送與商品筆數仍逐筆核對，觀測身分和五秒 SQL 逾時保留。
+- K31 的六筆 Checkout 突發在無故障時已塞住兩槽及四槽的配送連線池，兩次暖機皆觀察到 pool wait。後續使用 `checkout-retry-burst`，每半秒送三筆 Checkout，讓四槽池有空間承接上一批的請求。注入期間實際 Quote 503 在 450 ms 後回應，以觀察重試是否跨突發占用槽位。Quote 錯誤比例、Shipping 重試策略、連線槽等待訊號及 Checkout SLO 沿用原判定，三個階段統一使用同一流量和 digest。
+- ClickHouse 維護後的 K31 首輪有 15 個完整注入窗確認 Quote 503、Shipping 重試及 Checkout／Shipping SLO breach，未觀察到 Checkout 配送連線池等待。下一次補驗準備將目標 Quote 的 503 延遲至 650 ms。同一請求的兩次嘗試預計跨越兩個 500 ms 的流量間隔，讓下一批請求有機會等候已被占用的配送槽。無故障流量仍走原代理路徑，恢復、資格判定與 SLO 門檻沿用原設定。此校準須在真實 lane 通過基線與完整驗收。
+- V28 第二輪在無故障基線出現兩次 Checkout 到 Shipping 的 HTTP EOF，相隔約 600.5 秒。當時 Shipping Service 指向 harness 的 TCP 代理，代理在連線存活 600 秒後強制結束轉送。現由任何方向的資料刷新同一個 600 秒閒置計時，連線數上限與故障設定沿用原值。基線仍要求 600 秒連續達標。
 ### Demo 與正式排程共用 Lane Lease
 
 - 每條 lane 預建具名 `Lease/sre-bench-run-lock`。正式端與 demo worker pin 同一份 harness `lease-v1` helper，兩端以 UID、holder、transition 與條件更新互斥。由原持有者完成還原、健康檢查與清理才釋放。過期保留 holder，維護確認原程序退出與未完成請求收斂後，才能用同一 run 接手還原。
 - 正式排程沿用本機 SQLite、排程鎖及預算。Kubernetes 管理 demo worker，該 worker 只讀正式排程發布的預算判定，並以 5 GiB 獨占 PVC 保存自己的復原紀錄。觀測池增加 50m CPU 和 96Mi 記憶體 request，沿用既有節點。每 lane 的獨立 harness observer 繼續是 evidence ConfigMap 的唯一 writer。
 - 遷移在同一個停排窗口切換兩端。案例瀏覽可先常駐，個別 API 操作頁和完整 SigNoz 依窗口開啟。雙 lane 的 600 秒基線、兩端競爭以及 R06 還原驗證通過後再恢復排程。[切換與復原程序](demo.md#切換到共用-lane-lease)
-
 ### P01–P04 觀測憑證
 
 原生 SigNoz Viewer 可向與 Collector 共用的可寫 ClickHouse 帳號送 SQL。P01–P04 使用獨立的私有 HTTPS 查詢入口。應用層只接受 lane、時間窗及查詢篩選參數；資料庫層以獨立密碼、固定唯讀設定和四張表的 SELECT grants 保護判分資料。入口使用既有觀測池與 ClickHouse，沒有新增 node pool、LoadBalancer 或公開 DNS。每個請求的時間窗和同時查詢數都有上限，以維持觀測寫入和 lane 基線的可比較性。部署及輪替見 [觀測維護](observability.md#p01p04-產品唯讀查詢)。

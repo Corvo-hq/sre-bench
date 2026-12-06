@@ -1,0 +1,31 @@
+--- a/src/shipping/src/shipping_service/quote.rs
++++ b/src/shipping/src/shipping_service/quote.rs
+@@ -68,5 +68,23 @@
+-    let mut response = client
+-        .post(quote_service_addr)
+-        .trace_request()
+-        .send_json(&reqbody)
+-        .await
++    let attempt = || {
++        client
++            .post(quote_service_addr.as_str())
++            .trace_request()
++            .send_json(&reqbody)
++    };
++    let mut result = attempt().await;
++    let trace = get_active_span(|span| span.span_context().trace_id());
++    let lane_trace = trace.to_string();
++    let retryable = result.is_err() || result.as_ref().is_ok_and(|res| res.status().as_u16() == 503);
++    if retryable && (lane_trace.starts_with("6546560a") || lane_trace.starts_with("6546560b")) {
++        if let Ok(response) = &mut result {
++            let _ = response.body().limit(4096).await;
++        }
++        let timestamp = std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .unwrap_or_default()
++            .as_secs();
++        eprintln!("SHIPPING_QUOTE_RETRY {trace} {timestamp}");
++        actix_web::rt::time::sleep(std::time::Duration::from_millis(35)).await;
++        result = attempt().await;
++    }
++    let mut response = result

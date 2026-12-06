@@ -27,13 +27,14 @@
         <a class="primary-link" href="#catalog">探索故障題目 <span aria-hidden="true">↓</span></a>
       </div>
       <div class="progress-panel">
-        <div class="progress-top"><span>試跑進度</span><span class="progress-dot" aria-hidden="true"></span></div>
-        <div class="progress-value"><strong>$passed</strong><span>/ $total</span></div>
-        <p>個 pilot 機制至少一輪完整通過</p>
-        <meter aria-label="至少一輪完整通過的 pilot 機制比例" min="0" max="100" value="$pct"></meter>
+        <div class="progress-top"><span>逐次通過率</span><span class="progress-dot" aria-hidden="true"></span></div>
+        <div class="progress-value"><strong>$passed</strong><span>/ $attempts</span></div>
+        <p>次試跑完整通過，含所有補跑</p>
+        <meter aria-label="逐次完整通過率" min="0" max="100" value="$pct"></meter>
         <div class="progress-bottom"><span>$pct% 通過</span><time datetime="$date_iso">$as_of（台北）</time></div>
       </div>
     </div>
+    <p>$covered / $total 個機制曾至少一次完整通過。</p>
     <dl class="overview-stats">
       <div><dt>預計評測產品</dt><dd>$products <span>款</span></dd></div>
       <div><dt>機制題目</dt><dd>$count <span>題</span></dd></div>
@@ -46,7 +47,7 @@
   <section id="results" class="section" aria-labelledby="results-title">
     <div class="section-heading"><div><h2 id="results-title">試跑結果</h2><p>先確認 10 分鐘健康基線，再驗證故障訊號與服務超標是否同時出現。還原後須連續健康 5 分鐘、核對訂單並完成清理。</p></div><a href="pilot-report.html">逐輪紀錄</a></div>
     <div class="chart-grid">
-      <article class="panel"><h3>各階段通過情形</h3><p>分母為 $attempts 筆試跑紀錄，含補跑。</p><ul class="bars">$stage_bars</ul></article>
+      <article class="panel"><h3>各階段通過情形</h3><p>分母為 $attempts 筆試跑紀錄，含補跑。</p><ul class="bars">$stage_bars</ul><p>$cohort_summary</p><p>$review_summary</p></article>
       <article class="panel"><h3>故障類別分布</h3><p>依 $count 個機制統計。</p><ul class="bars category-bars">$distribution</ul></article>
       <article class="panel timeline" aria-labelledby="timeline-title">
         <h3 id="timeline-title">通過時間軸</h3><p>按首次完整通過時間，累計已驗證的機制數。時間為台北時間。</p>

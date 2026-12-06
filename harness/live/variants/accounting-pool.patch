@@ -1,0 +1,48 @@
+--- a/src/accounting/Consumer.cs
++++ b/src/accounting/Consumer.cs
+@@ -14 +14 @@
+-internal class DBContext : DbContext
++internal class DBContext(NpgsqlDataSource? fixturePool = null) : DbContext
+@@ -24 +24,5 @@
+-        optionsBuilder.UseNpgsql(connectionString).UseSnakeCaseNamingConvention();
++        if (fixturePool == null)
++            optionsBuilder.UseNpgsql(connectionString);
++        else
++            optionsBuilder.UseNpgsql(fixturePool);
++        optionsBuilder.UseSnakeCaseNamingConvention();
+@@ -35,0 +40 @@
++    private readonly K656AccountingPool? _fixturePool;
+@@ -50,0 +56,2 @@
++        if (_dbConnectionString != null)
++            _fixturePool = new K656AccountingPool(_dbConnectionString);
+@@ -95 +102,16 @@
+-            using var dbContext = new DBContext();
++            var address = order.ShippingAddress ?? throw new InvalidOperationException("Order has no shipping address");
++            var fixturePool = _fixturePool?.ForOrder(address.StreetAddress);
++            using var dbContext = new DBContext(fixturePool);
++            if (fixturePool != null)
++            {
++                var pending = dbContext.Database.OpenConnectionAsync();
++                var delay = TimeSpan.FromMilliseconds(200);
++                while (Task.WhenAny(pending, Task.Delay(delay)).GetAwaiter().GetResult() != pending)
++                {
++                    if (pending.IsCompleted)
++                        break;
++                    Console.WriteLine($"ACCOUNTING_POOL_WAIT {order.OrderId} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
++                    delay = TimeSpan.FromSeconds(5);
++                }
++                pending.GetAwaiter().GetResult();
++            }
+@@ -122,5 +144,5 @@
+-                StreetAddress = order.ShippingAddress.StreetAddress,
+-                City = order.ShippingAddress.City,
+-                State = order.ShippingAddress.State,
+-                Country = order.ShippingAddress.Country,
+-                ZipCode = order.ShippingAddress.ZipCode,
++                StreetAddress = address.StreetAddress,
++                City = address.City,
++                State = address.State,
++                Country = address.Country,
++                ZipCode = address.ZipCode,
+@@ -158,0 +181 @@
++        _fixturePool?.Dispose();

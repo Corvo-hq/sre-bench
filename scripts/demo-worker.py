@@ -154,6 +154,11 @@ class RunFence:
         self.verify_write()
         return [sys.executable, "-B", str(Path(__file__).resolve()), "--fenced-kubectl", str(self.path), *argv]
 
+    def check(self, lane):
+        if lane.namespace != self.handle.namespace:
+            raise PermissionError("Demo Lease belongs to a different lane")
+        self.verify_write()
+
     def close(self):
         self.stop.set()
         if self.monitor.ident is not None:
@@ -579,7 +584,7 @@ class Coordinator:
         from harness.live.deploy import command
         from harness.live.evidence import catalog_cpu_samples
         from harness.live.observer import query, require_pg_hba_ready
-        from injector.control import ImageAttestation
+        from injector.control import attest_baseline
 
         if CASE not in pilot.SUPPORTED or self.control.read(lane)[1] is not None:
             raise Busy
@@ -629,9 +634,12 @@ class Coordinator:
         self.wait_healthy(lane, topic, verifier, log, time.time(), pilot.WARMUP_SECONDS,
                           pilot.WARMUP_TIMEOUT, image=self.image, cancel=restore)
         self.phase(run, "baseline")
-        self.wait_healthy(lane, topic, verifier, log, time.time(), 600,
-                          pilot.BASELINE_OBSERVATION_TIMEOUT, image=self.image, cancel=restore)
-        self.journal.append(run, "demo_baseline_verified", seconds=600)
+        baseline_start = time.time()
+        confirmed_at = self.wait_healthy(lane, topic, verifier, log, baseline_start, 600,
+                                         pilot.BASELINE_OBSERVATION_TIMEOUT, image=self.image, cancel=restore)
+        images = {WORKLOAD: self.image}
+        self.journal.append(run, "demo_baseline_verified", start=baseline_start, confirmed_at=confirmed_at,
+                            variant_images=images)
         reset.require_generation(self.control, lane, topic)
         if (restore.is_set() or self.control.read(lane)[1] is not None
                 or variant_rollout.state(self.control, lane, WORKLOAD)[1] != self.image):
@@ -639,14 +647,16 @@ class Coordinator:
         self.budget_preflight()
         begun = time.time()
         self.journal.append(run, "demo_inject_intent", started=begun)
-        self.injector.inject(lane, run, CASE, CONDITION, CPU_INTENSITY, ImageAttestation(self.image, True, True),
+        baseline = next(event["payload"] for event in self.journal.events(run)
+                        if event["kind"] == "demo_baseline_verified")
+        self.injector.inject(lane, run, CASE, CONDITION, CPU_INTENSITY, attest_baseline(images, baseline),
                              traffic=FAULT_TRAFFIC, phase=FAULT_PHASE)
         self.phase(run, "qualifying")
         require_pg_hba_ready(self.control, lane)
         deadline = time.monotonic() + 270
         while not restore.is_set() and time.monotonic() < deadline:
             log.follow()
-            confirmed = verifier.qualify(lane, self.catalog[CASE], begun, time.time())
+            confirmed = verifier.qualify(lane, self.catalog[CASE], begun, time.time(), consecutive=2)
             if confirmed is not None:
                 self.journal.append(run, "demo_qualified", breach_start=confirmed)
                 self.phase(run, "active")
@@ -671,6 +681,8 @@ class Coordinator:
         events = {row["kind"]: row["payload"] for row in self.journal.events(run)}
         if "demo_variant_intent" not in events:
             return
+        if self.lifecycle.active_generation(lane) not in (None, run):
+            raise Busy("A different generation owns the lane")
         self.phase(run, "restoring")
         fault_may_have_run = owned or "catalog_cpu_saved" in events or "demo_restore_effective" in events
         if fault_may_have_run and "demo_inject_intent" in events and "demo_recovery_verified" not in events:
@@ -707,10 +719,12 @@ class Coordinator:
                     raise RuntimeError("Fault-period Checkout orders did not reconcile")
             self.journal.append(run, "demo_recovery_verified", seconds=seconds, orders=len(orders))
         self.phase(run, "cleaning")
-        if "demo_reset_intent" in events:
-            self.lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80, owner=run)
         if generation := events.get("demo_generation"):
             reset.restore(self.control, lane, generation["topic"], generation["previous"])
+            reset.retire_topic(self.control, lane, generation["topic"])
+            if any(reset.topic_env(self.control, lane, workload)[2] != topic
+                   for workload, topic in generation["previous"].items()):
+                raise RuntimeError("Original Kafka topic environment did not return")
         if variant := events.get("demo_variant_intent"):
             current = variant_rollout.state(self.control, lane, WORKLOAD, restoring=True)[1]
             if current not in (variant["image"], variant["previous"]):
@@ -721,6 +735,11 @@ class Coordinator:
                 raise RuntimeError("Original workload digest did not return")
         if self.control.read(lane)[1] is not None:
             raise RuntimeError("Fault profile is still active after cleanup")
+        if "demo_post_cleanup_health" not in events:
+            confirmed = pilot.cleanup_health(self.control, self.lifecycle, self.execution.fence,
+                                            lane, run, self.catalog[CASE])
+            self.journal.append(run, "demo_post_cleanup_health", seconds=300, confirmed_at=confirmed)
+        self.lifecycle.request(lane, "cleanup", f"{run}:cleanup", time.time() + 80, owner=run)
 
     def dispatch(self, command):
         actor, lane, action = (command[key] for key in ("actor", "lane", "action"))

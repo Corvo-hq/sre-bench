@@ -1,0 +1,29 @@
+--- a/src/shipping/Cargo.toml
++++ b/src/shipping/Cargo.toml
+@@ -16,0 +17,2 @@
++serde_json = "1"
++time = "0.3"
+--- a/src/shipping/Cargo.lock
++++ b/src/shipping/Cargo.lock
+@@ -2174,0 +2175,2 @@
++ "serde_json",
++ "time",
+--- a/src/shipping/src/shipping_service.rs
++++ b/src/shipping/src/shipping_service.rs
+@@ -4 +4 @@
+-use actix_web::{post, web, HttpResponse, Responder};
++use actix_web::{post, web, HttpRequest, HttpResponse, Responder};
+@@ -8,0 +9 @@
++mod profile;
+@@ -21 +22 @@
+-pub async fn get_quote(req: web::Json<GetQuoteRequest>) -> impl Responder {
++pub async fn get_quote(request: HttpRequest, req: web::Json<GetQuoteRequest>) -> impl Responder {
+@@ -46 +47,7 @@
+-    HttpResponse::Ok().json(reply)
++    let mut response = serde_json::json!({});
++    let field = if profile::legacy_schema(&request) { "costUsd" } else { "cost_usd" };
++    response[field] = serde_json::json!(reply.cost_usd);
++    if let Some(date) = profile::delivery_date(&request) {
++        response["expected_delivery_date"] = serde_json::json!(date);
++    }
++    HttpResponse::Ok().json(response)
