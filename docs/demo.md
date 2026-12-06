@@ -125,6 +125,8 @@ Pod 收到 SIGTERM 時會停止接單，通知各 lane 的原 run 還原並等�
 
 產品接線後由私有 coordinator 以 `run_id` 回傳各產品摘要，欄位為 `run_id`、`product_id`、`status`、`observed_at` 與 `summary`。產品 ID 為 `opensre`、`nuphos-claude`、`signoz-agent` 或 `holmesgpt`。狀態可為 `pending`、`running`、`completed` 或 `failed`。回應文字由控制台以純文字呈現，產品執行權限仍由 harness 管理。
 
+啟動方式與控制台查詢介面見 [Demo 產品回應](demo-products.md)。
+
 ## 交還及回收
 
 通知 harness 停排並停止新的 demo 操作，確認兩條 lane 各自已還原、健康、清理並釋放。切回 `demo_catalogue_only=true` 時維持 `demo_worker_release`，保留 journal PVC。關閉 `expose_demo_api` 與 `full_signoz`，撤回操作頁和完整 SigNoz。核對 worker 已退出，正式排程要回退舊協議時，等叢集內 worker 停寫且兩個 Lease 都空，再啟動舊排程。未完成還原的 lane 維持停排。完整回收前匯出需保留的稽核，將 `publish_demo`、`expose_demo` 設為 `false`，清除 `demo_budget_publisher` 與 `demo_worker_release`，依 [公開入口](public-access.md) 流程回收 DNS、Access 與公用 namespace 中的 Secrets、預算投影和 journal PVC，再回收核心 Terraform 的兩個 Lease。刪除工作站的 bridge key、題庫投影及到期驗收材料。
