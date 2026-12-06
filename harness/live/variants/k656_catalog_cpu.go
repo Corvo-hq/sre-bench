@@ -47,7 +47,7 @@ func k656ObserveCatalogCPU(ctx context.Context) {
 				key, value, _ := strings.Cut(line, " ")
 				if key == "nr_throttled" {
 					if count, err := strconv.ParseUint(value, 10, 64); err == nil {
-						fmt.Printf("CATALOG_CGROUP_CPU %s %d %d %d\n", series, after, limit, count)
+						fmt.Printf("K656_OBS_11 %s %d %d %d\n", series, after, limit, count)
 					}
 					break
 				}

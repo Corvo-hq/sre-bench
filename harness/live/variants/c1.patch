@@ -15,7 +15,7 @@
 +		Condition string `json:"condition"`
 +		Intensity int    `json:"intensity"`
 +	}
-+	if json.Unmarshal(data, &profile) != nil || profile.Profile != "payment-deadline" ||
++	if json.Unmarshal(data, &profile) != nil || (profile.Profile != "payment-deadline" && profile.Profile != "p1-c660dd21dc819486") ||
 +		(profile.Condition != "steady" && profile.Condition != "peak") {
 +		return 0
 +	}
@@ -39,6 +39,6 @@
 +	paymentResp, err := paymentService.Charge(paymentCtx, &pb.ChargeRequest{
 @@ -585,0 +619,4 @@
 +		if deadline > 0 && ctx.Err() == nil && status.Code(err) == codes.DeadlineExceeded {
-+			fmt.Fprintf(os.Stderr, "PAYMENT_DEADLINE %s %d\n",
++			fmt.Fprintf(os.Stderr, "K656_OBS_01 %s %d\n",
 +				trace.SpanContextFromContext(ctx).TraceID(), time.Now().Unix())
 +		}

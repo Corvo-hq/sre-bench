@@ -9,7 +9,7 @@ struct Profile {
     intensity: u32,
 }
 
-fn applies(request: &HttpRequest, mechanism: &str) -> bool {
+fn applies(request: &HttpRequest, mechanism: &str, code: &str) -> bool {
     let Some(trace) = request.headers().get("traceparent").and_then(|v| v.to_str().ok()) else {
         return false;
     };
@@ -29,14 +29,14 @@ fn applies(request: &HttpRequest, mechanism: &str) -> bool {
     let Ok(profile) = serde_json::from_slice::<Profile>(&bytes) else {
         return false;
     };
-    profile.profile == mechanism
+    (profile.profile == mechanism || profile.profile == code)
         && profile.condition == region
         && matches!(profile.intensity, 10 | 20 | 30)
         && sample % 100 < profile.intensity
 }
 
 pub fn legacy_schema(request: &HttpRequest) -> bool {
-    applies(request, "shipping-mixed-schema")
+    applies(request, "shipping-mixed-schema", "p1-2c6ca09593590892")
 }
 
 pub fn delivery_date(request: &HttpRequest) -> Option<String> {
@@ -46,7 +46,7 @@ pub fn delivery_date(request: &HttpRequest) -> Option<String> {
     if !(1_700_000_000..=2_100_000_000).contains(&instant) || !matches!(offset, 480 | -480) {
         return None;
     }
-    let offset = if applies(request, "shipping-date-boundary") { 0 } else { offset };
+    let offset = if applies(request, "shipping-date-boundary", "p1-1d638063174ae982") { 0 } else { offset };
     let local = OffsetDateTime::from_unix_timestamp(instant + offset * 60).ok()?;
     Some(local.date().checked_add(Duration::days(2))?.to_string())
 }

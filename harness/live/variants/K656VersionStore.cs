@@ -68,7 +68,7 @@ internal sealed class K656VersionStore
         }
         if (!await database.KeyExistsAsync(userId))
         {
-            Console.WriteLine($"CART_VERSION_MISSING {tenant} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
+            Console.WriteLine($"K656_OBS_08 {tenant} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Cart version is absent"));
         }
     }
@@ -100,7 +100,7 @@ internal sealed class K656VersionStore
             using var document = JsonDocument.Parse(File.ReadAllText("/sre-bench/profile.json"));
             var fault = document.RootElement;
             if (fault.ValueKind == JsonValueKind.Object
-                && fault.GetProperty("profile").GetString() == "valkey-session-eviction"
+                && (fault.GetProperty("profile").GetString() is "valkey-session-eviction" or "p1-7fb46688b8c412cc")
                 && fault.GetProperty("run_id").GetString() == run
                 && fault.GetProperty("condition").GetString() == $"tenant-{tenant}")
             {
@@ -137,7 +137,7 @@ internal sealed class K656VersionStore
         }
         var count = await Evictions(database) - before;
         if (count > 0)
-            Console.WriteLine($"CART_VERSION_EVICTIONS {tenant} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()} {count}");
+            Console.WriteLine($"K656_OBS_09 {tenant} {DateTimeOffset.UtcNow.ToUnixTimeSeconds()} {count}");
     }
 
     private static async Task<long> Evictions(IDatabase database)

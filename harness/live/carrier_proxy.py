@@ -63,7 +63,7 @@ class Carrier(BaseHTTPRequestHandler):
 
     def cached_quote(self, body, bucket, region, settings):
         now = time.monotonic()
-        aligned = settings.get("profile") == "quote-aligned-expiry" and (
+        aligned = settings.get("profile") in ("quote-aligned-expiry", "p1-174204d051643d4f") and (
             settings.get("condition") == region and settings.get("intensity") in (10, 20, 40)
         )
         ttl = settings["intensity"] if aligned else TTL
@@ -91,7 +91,7 @@ class Carrier(BaseHTTPRequestHandler):
                 with CACHE_LOCK:
                     CACHE[key] = (deadline, data)
             if aligned and waited >= 0.15:
-                record_event("QUOTE_ORIGIN_PRESSURE", seconds=waited, region=region)
+                record_event("K656_OBS_18", seconds=waited, region=region)
             return code, data
         finally:
             ORIGIN_SLOT.release()
@@ -125,37 +125,37 @@ class Carrier(BaseHTTPRequestHandler):
         match = TRACE.fullmatch(trace)
         started = time.monotonic()
         settings = current()
-        if (match and settings.get("profile") == "quote-hop-resets"
+        if (match and settings.get("profile") in ("quote-hop-resets", "p1-851f8e1a9396971e")
                 and settings.get("condition") == {"6546560a": "route-a", "6546560b": "route-b"}[match[1]]
                 and settings.get("intensity") in (5, 10, 20)
                 and int(trace[10:18], 16) % 100 < settings["intensity"]):
             self.connection.setsockopt(SOL_SOCKET, SO_LINGER, pack("ii", 1, 0))
             self.close_connection = True
             close(self.connection.detach())
-            record_event("QUOTE_RESET", trace=trace[3:35])
+            record_event("K656_OBS_16", trace=trace[3:35])
             return
         trace_id = trace[3:35]
-        if (match and settings.get("profile") == "quote-retry-cascade"
+        if (match and settings.get("profile") in ("quote-retry-cascade", "p1-12d1a0ba4effe36f")
                 and settings.get("condition") == REGIONS[match[1]]
                 and settings.get("intensity") in (10, 20, 35)
                 and int(trace_id[-8:], 16) % 100 < settings["intensity"]):
             # Keep the checkout slot occupied across successive traffic bursts during the retry.
             time.sleep(RETRYABLE_ERROR_SECONDS)
-            record_event("QUOTE_RETRY_ERROR", trace=trace_id)
+            record_event("K656_OBS_17", trace=trace_id)
             self.respond(503, b"temporarily unavailable")
             return
         if match and trace_id[8:12] == "6535":
             code, data = self.cached_quote(body, int(trace_id[12], 16), REGIONS[match[1]], settings)
         else:
             code, data = self.forward(body)
-        if (code == 200 and match and settings.get("profile") == "carrier-mock-tail"
+        if (code == 200 and match and settings.get("profile") in ("carrier-mock-tail", "p1-4a289ecb92b44885")
                 and settings.get("condition") == REGIONS[match[1]] and settings.get("intensity") in (
                     250, 400, 650
                 ) and int(trace[26:32], 16) % 4 == 0):
             time.sleep(settings["intensity"] / 1000)
             elapsed = time.monotonic() - started
             if elapsed >= 0.25:
-                record_event("CARRIER_LATENCY", seconds=elapsed, region=REGIONS[match[1]])
+                record_event("K656_OBS_15", seconds=elapsed, region=REGIONS[match[1]])
         self.respond(code, data)
 
 

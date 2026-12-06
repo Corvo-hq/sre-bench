@@ -22,7 +22,7 @@ func k656ShippingSlot(ctx context.Context) (func(), error) {
 	select {
 	case k656ShippingSlots <- struct{}{}:
 		if time.Since(started) >= 120*time.Millisecond {
-			fmt.Fprintf(os.Stderr, "CHECKOUT_SHIPPING_POOL_WAIT %s %d\n", traceID, time.Now().Unix())
+			fmt.Fprintf(os.Stderr, "K656_OBS_02 %s %d\n", traceID, time.Now().Unix())
 		}
 		return func() { <-k656ShippingSlots }, nil
 	case <-ctx.Done():
@@ -68,7 +68,7 @@ func k656SynchronousOrder(ctx context.Context, broker, topic string, message *sa
 	}
 	defer func() { <-lane.slot }()
 	if duration := time.Since(queued); duration >= 120*time.Millisecond {
-		fmt.Fprintf(os.Stderr, "CHECKOUT_KAFKA_QUEUE %s %d\n", traceID, time.Now().Unix())
+		fmt.Fprintf(os.Stderr, "K656_OBS_03 %s %d\n", traceID, time.Now().Unix())
 	}
 	if lane.producer == nil {
 		cfg := sarama.NewConfig()
@@ -94,7 +94,7 @@ func k656SynchronousOrder(ctx context.Context, broker, topic string, message *sa
 	before := lane.throttles()
 	_, _, err := lane.producer.SendMessage(message)
 	if lane.throttles() > before {
-		fmt.Fprintf(os.Stderr, "KAFKA_PRODUCER_THROTTLE %s %d\n", traceID, time.Now().Unix())
+		fmt.Fprintf(os.Stderr, "K656_OBS_04 %s %d\n", traceID, time.Now().Unix())
 	}
 	return err
 }

@@ -50,7 +50,7 @@
       <article class="panel"><h3>各階段通過情形</h3><p>分母為 $attempts 筆試跑紀錄，含補跑。</p><ul class="bars">$stage_bars</ul><p>$cohort_summary</p><p>$review_summary</p></article>
       <article class="panel"><h3>故障類別分布</h3><p>依 $count 個機制統計。</p><ul class="bars category-bars">$distribution</ul></article>
       <article class="panel timeline" aria-labelledby="timeline-title">
-        <h3 id="timeline-title">通過時間軸</h3><p>按首次完整通過時間，累計已驗證的機制數。時間為台北時間。</p>
+        <h3 id="timeline-title">通過時間軸</h3><p>按首次完整通過時間，曾通過一次的機制數。時間為台北時間。</p>
         <canvas id="timeline-chart" aria-hidden="true" hidden></canvas>
         <details class="timeline-details" open><summary>首次通過時間</summary><ol id="timeline-points">$timeline</ol></details>
       </article>

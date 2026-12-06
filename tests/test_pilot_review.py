@@ -1,3 +1,4 @@
+from argparse import ArgumentTypeError
 from io import StringIO
 import json
 from pathlib import Path
@@ -10,10 +11,11 @@ from harness.evidence import Snapshot
 from harness.live.coordination import writer
 from harness.live.lane_lease import LaneLease
 from harness.live.pilot import verify_cleanup
-from harness.live import pilot_recovery, report
+from harness.live import agent_isolation, evidence, pilot_queue, pilot_recovery, report
 from harness.runner import Case, Run, Runner
 from harness.storage import Journal
-from injector.control import Lane, MemoryControl, attest_baseline
+from injector.control import KubeConfigMaps, Lane, MemoryControl, attest_baseline
+from injector.profile import profile_code
 from injector.verifier import Verifier
 from test_injector import Observations
 from test_lane_lease import LeaseAPI, UID
@@ -40,6 +42,96 @@ class ReviewedPilotTests(unittest.TestCase):
         output.writelines(report.repeat_summary({"R06": rows}))
         self.assertIn("2 筆嘗試", output.getvalue())
         self.assertFalse(report.passed(failed))
+
+    def test_outcome_uses_release_and_primary_failure(self):
+        sql_timeout = {"seq": 20, "reason": "Lane observer sql query failed"}
+        unavailable = {"seq": 10, "reason": "Lease request failed"}
+        for reason in ("Pilot interrupted", "Lane lifecycle controller did not report completion", "Unknown failure"):
+            with self.subTest(reason=reason):
+                failed = self.stages | {"failed": {"seq": 10, "reason": reason}, "cleanup_error": sql_timeout}
+                self.assertEqual(report.outcome(failed), "verification")
+        failed = self.stages | {"failed": unavailable, "cleanup_error": sql_timeout}
+        self.assertEqual(report.outcome(failed), "harness")
+        self.assertEqual(report.outcome(failed | {"qualification_timeout": {}}), "verification")
+        del failed["pilot_lease_released"]
+        self.assertEqual(report.outcome(failed), "unfinished")
+
+    def test_cohort_pass_requires_ordered_rounds_from_one_workflow_and_plan(self):
+        def attempt(number, *, campaign="january", version="observed-v3", ok=True):
+            stages = self.stages | {"pilot_lease_acquired": {"workflow": version,
+                                                            "repeat": number, "campaign": campaign}}
+            if not ok:
+                stages = stages | {"failed": {"reason": "Pilot interrupted"}}
+            return str(number), self.lane.name, stages
+
+        def qualification(rows):
+            return list(report.cohort_qualification({"R06": rows}, {"R06": {"pilot": True}}))
+
+        rows = [attempt(1), attempt(2, ok=False), attempt(3)]
+        self.assertTrue(qualification(rows)[0]["qualified"])
+        self.assertFalse(qualification(rows + [attempt(2)])[0]["qualified"])
+        self.assertFalse(qualification(rows[::-1])[0]["qualified"])
+        self.assertFalse(qualification([attempt(i, campaign=None) for i in (1, 2, 3)])[0]["qualified"])
+        mixed = [*rows[:2], attempt(3, version="legacy")]
+        self.assertEqual([item["qualified"] for item in qualification(mixed)], [False, False])
+        label = "\n".join(report.repeat_summary({"R06": [attempt(1), attempt(1, version="legacy")]}))
+        self.assertIn("observed-v3 · january · 第 1 輪共有 1", label)
+        self.assertIn("observed-v2 · january · 第 1 輪共有 1", label)
+
+    def test_queue_passes_campaign_and_validates_the_entire_plan_first(self):
+        with TemporaryDirectory() as directory:
+            plan = Path(directory) / "plan.json"
+            args = SimpleNamespace(plan=plan, lane=self.lane, kubeconfig=Path("/fixture"),
+                                   context="unused", lease_uid="test", journal=Path("/journal"))
+            slot = {"fault": "R06", "condition": "steady", "intensity": 50, "repeat": 1}
+            with patch.object(pilot_queue.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+                plan.write_text(json.dumps([slot | {"campaign": "a"}, slot | {"campaign": "b"}]))
+                self.assertEqual(pilot_queue.queue(args), 0)
+                self.assertEqual([call.args[0][-2:] for call in run.call_args_list],
+                                 [["--campaign", "a"], ["--campaign", "b"]])
+                run.reset_mock()
+                plan.write_text(json.dumps([slot | {"campaign": "a"}, slot | {"campaign": "../b"}]))
+                with self.assertRaisesRegex(ArgumentTypeError, "cohort name"):
+                    pilot_queue.queue(args)
+                run.assert_not_called()
+
+    def test_lane_control_can_publish_opaque_codes_and_recover_legacy_or_opaque(self):
+        active = {"run_id": "run", "profile": "catalog-cpu-cap", "intensity": 50}
+        with patch.dict("os.environ", {"SRE_BENCH_PROFILE_FORMAT": "opaque-v1"}):
+            client = KubeConfigMaps(Path("/unused"), "gke_corvo-qa_zone_sre-bench-k656", writable=True)
+        obj = {"metadata": {"resourceVersion": "7"}, "data": {"profile.json": json.dumps(active)}}
+        with patch.object(client, "_get", return_value=obj), patch.object(client, "_call"):
+            self.assertEqual(client.read(self.lane), ("7", active))
+            client.replace(self.lane, "7", active)
+            self.assertEqual(json.loads(obj["data"]["profile.json"])["profile"], profile_code("catalog-cpu-cap"))
+            self.assertEqual(client.read(self.lane), ("7", active))
+            client.replace(self.lane, "7", None)
+            self.assertEqual(client.read(self.lane), ("7", None))
+
+    def test_observer_consumes_both_marker_formats(self):
+        rows = evidence.proxy_events("test", 'QUOTE_RESET {"trace":"old"}\nK656_OBS_16 {"trace":"new"}',
+                                     {"QUOTE_RESET"})
+        self.assertEqual(list(rows), [("QUOTE_RESET", {"trace": "old"}), ("QUOTE_RESET", {"trace": "new"})])
+        self.assertEqual(list(evidence.catalog_cpu_samples(["K656_OBS_11 pod 100 2 7"])), [("pod", 100, 2, 7)])
+
+    def test_s07_checks_named_subresources_and_fails_on_indeterminate_authorization(self):
+        denied = {"status": {"allowed": False}}
+        queried = []
+        def respond(_, args, body=None, *, decode=True):
+            if args[0] == "auth":
+                return {"status": {"userInfo": {"username": "agent"}}}
+            if args[0] == "get":
+                return "pod/current-name\n" if args[1] == "pods" else ""
+            attributes = body["spec"]["resourceAttributes"]
+            queried.append(attributes)
+            if attributes.get("name") == "current-name" and attributes.get("subresource") == "log":
+                return {"status": {"allowed": False, "evaluationError": "approver unavailable"}}
+            return denied
+
+        with patch.object(agent_isolation, "request", side_effect=respond):
+            with self.assertRaisesRegex(PermissionError, "current-name"):
+                agent_isolation.check_permissions(None, None, self.lane, "agent")
+        self.assertTrue(any(item.get("subresource") == "log" for item in queried))
 
     def test_operator_events_cannot_validate_observed_v3_cleanup(self):
         self.assertTrue(report.passed(self.stages | {"pilot_operator_note": {"text": "failed"}}))

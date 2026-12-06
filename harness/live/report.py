@@ -21,8 +21,9 @@ INFRA_ERRORS = {
     "Kafka offset read timed out after two attempts": "kafka_offset_timeout",
     "Kafka producer quota read timed out after two attempts": "kafka_admin_timeout",
     "Lane observer sql query failed": "observer_sql_unavailable",
-    "Lane lifecycle controller did not report completion": "lifecycle_timeout",
     "Lane ConfigMap operation failed": "kubernetes_api_failure",
+    "Lease request failed": "kubernetes_lease_unavailable",
+    "Lease renewal interrupted this run": "kubernetes_lease_renewal_failed",
 }
 MANUAL_EVENTS = {"fault_order_diagnosis", "pilot_diagnosis", "pilot_operator_note"}
 
@@ -74,7 +75,7 @@ def summarize(events):
     for row in events:
         run = runs[row["run_id"]]
         kind = row["kind"]
-        stage = row["payload"] | {"stamp": row["stamp"]}
+        stage = row["payload"] | {"stamp": row["stamp"], "seq": row["seq"]}
         if kind in {"failed", "cleanup_error"} and kind in run:
             run.setdefault("additional_failures", []).append(stage)
         else:
@@ -124,12 +125,16 @@ def passed(stages):
 
 
 def outcome(stages):
+    if "pilot_lease_released" not in stages:
+        return "unfinished"
     if passed(stages):
         return "passed"
-    if "pilot_lease_released" not in stages and not {"failed", "cleanup_error", "pilot_recovered"} & stages.keys():
-        return "unfinished"
-    if any(failure_code(stages.get(key, {})) for key in ("failed", "cleanup_error")):
-        return "harness"
+    if "qualification_timeout" in stages:
+        return "verification"
+    failures = [stages[key] for key in ("failed", "cleanup_error") if key in stages]
+    if failures:
+        first = min(failures, key=lambda event: (event.get("seq", 0), event.get("stamp", 0)))
+        return "harness" if failure_code(first) else "verification"
     if "pilot_recovered" in stages:
         return "harness"
     return "verification"
@@ -160,17 +165,51 @@ def reviewed_counts(events):
     return counts([row for group in rows.values() for row in group])
 
 
+def campaign_label(campaign):
+    return campaign or "未標記 cohort"
+
+
+def cohorts(runs):
+    grouped = defaultdict(list)
+    for row in runs:
+        stages = row[2]
+        lease = stages["pilot_lease_acquired"]
+        if lease.get("repeat") in (1, 2, 3):
+            grouped[workflow(stages), lease.get("campaign")].append(row)
+    return grouped
+
+
 def repeat_summary(results):
     for fault, runs in sorted(results.items()):
-        campaigns = defaultdict(list)
-        for row in runs:
-            lease = row[2]["pilot_lease_acquired"]
-            if repeat := lease.get("repeat"):
-                campaigns[lease.get("campaign"), repeat].append(row)
-        for (campaign, repeat), attempts in campaigns.items():
-            summary = counts(attempts)
-            yield (f"- {fault} · {campaign or '初始排程'} · 第 {repeat} 輪共有 {summary['attempted']} 筆嘗試，"
-                   f"實際注入 {summary['injected']} 筆，完整通過 {summary['passed']} 筆。")
+        for (version, campaign), rows in cohorts(runs).items():
+            rounds = defaultdict(list)
+            for row in rows:
+                rounds[row[2]["pilot_lease_acquired"]["repeat"]].append(row)
+            for repeat, attempts in sorted(rounds.items()):
+                summary = counts(attempts)
+                yield (f"- {fault} · {version} · {campaign_label(campaign)} · 第 {repeat} 輪共有 "
+                       f"{summary['attempted']} 筆嘗試，實際注入 {summary['injected']} 筆，"
+                       f"完整通過 {summary['passed']} 筆。")
+
+
+def cohort_qualification(results, catalog):
+    for fault, definition in sorted(catalog.items()):
+        if not definition["pilot"]:
+            continue
+        entries = cohorts(results.get(fault, []))
+        if not entries:
+            yield {"mechanism": fault, "workflow": None, "campaign": None, "rounds": 0,
+                   "passed": 0, "qualified": False}
+        for (version, campaign), rows in entries.items():
+            leases = [row[2]["pilot_lease_acquired"] for row in rows]
+            order = [lease["repeat"] for lease in leases]
+            fields = ("condition", "intensity", "variant_images", "traffic")
+            same_plan = all(lane == rows[0][1] and all(lease.get(key) == leases[0].get(key) for key in fields)
+                            for (_, lane, _), lease in zip(rows, leases))
+            full_passes = sum(passed(row[2]) for row in rows)
+            yield {"mechanism": fault, "workflow": version, "campaign": campaign, "rounds": len(set(order)),
+                   "passed": full_passes, "qualified": bool(campaign and order == [1, 2, 3] and same_plan
+                       and all(outcome(row[2]) != "unfinished" for row in rows) and full_passes >= 2)}
 
 
 def cooccurring(stages, spec):
@@ -188,7 +227,8 @@ def cooccurring(stages, spec):
 def site_snapshot(events, cloud_budget):
     catalog = load_catalog()
     runs = []
-    for fault, attempts in summarize(events).items():
+    results = summarize(events)
+    for fault, attempts in results.items():
         for _, lane, stages in attempts:
             lease = stages["pilot_lease_acquired"]
             times = {name: utc(stage.get("started", stage.get("breach_start", stage.get("confirmed_at", stage["stamp"]))))
@@ -202,7 +242,8 @@ def site_snapshot(events, cloud_budget):
     if cloud_budget and cloud_budget.get("source") == "gcp_resource_inventory_estimate":
         cost = {"as_of": utc(cloud_budget["sampled_at"]), "accrued_cents": round(cloud_budget["accrued"] / 10_000),
                 "reserved_cents": round(cloud_budget["reserved"] / 10_000)}
-    return {"runs": sorted(runs, key=lambda run: run["last"]), "cost": cost, "reviewed": reviewed_counts(events)}
+    return {"runs": sorted(runs, key=lambda run: run["last"]), "cost": cost, "reviewed": reviewed_counts(events),
+            "qualification": list(cohort_qualification(results, catalog))}
 
 
 def markdown(events, cloud_budget=None):
@@ -252,6 +293,17 @@ def markdown(events, cloud_budget=None):
         totals = counts(rows)
         yield "| " + " | ".join([label, *(str(totals[field]) for field in fields)]) + " |"
     yield ""
+    yield "## 依協定判定合格"
+    yield ""
+    yield "同機制、同流程、同一具名 cohort 按排程完成第 1–3 輪，至少兩輪完整通過。重複輪次須有外部證據供審核，報告保留所有嘗試。"
+    yield ""
+    yield "| 機制 | 流程 | Cohort | 已記錄輪次 | 完整通過次數 | 判定 |"
+    yield "| --- | --- | --- | ---: | ---: | --- |"
+    for item in cohort_qualification(results, catalog):
+        result = "已合格" if item["qualified"] else "未合格"
+        yield (f"| {item['mechanism']} | {item['workflow'] or '—'} | {campaign_label(item['campaign'])} | "
+               f"{item['rounds']} | {item['passed']} | {result} |")
+    yield ""
     yield "## 編號輪次"
     yield ""
     yield from repeat_summary(results)
@@ -265,19 +317,13 @@ def markdown(events, cloud_budget=None):
     for fault, definition in catalog.items():
         if not definition["pilot"]:
             continue
-        attempts_by_round = defaultdict(int)
         for run, lane, stages in results.get(fault, []):
             lease = stages["pilot_lease_acquired"]
             repeat = lease.get("repeat")
             campaign = lease.get("campaign")
             label = f"`{run}`"
             if repeat:
-                attempts_by_round[campaign, repeat] += 1
-                attempt = attempts_by_round[campaign, repeat]
-                round_label = f"{'維護後' if campaign == 'post-maintenance' else '重跑'} {repeat}"
-                if attempt > 1:
-                    round_label += f" · 補跑 {attempt - 1}"
-                label = f"{round_label} · {label}"
+                label = f"{campaign_label(campaign)} · 第 {repeat} 輪 · {label}"
             cells = [fault, lane, label]
             for name in ("baseline", "inject", "qualified", "restore", "recovery", "cleanup"):
                 if stage := stages.get(name):
@@ -308,7 +354,7 @@ def markdown(events, cloud_budget=None):
             if "condition" in lease and "intensity" in lease:
                 facts.append(f"條件 `{lease['condition']}`、強度 `{lease['intensity']}`")
             if images := lease.get("variant_images"):
-                facts.append("基線使用映像 " + "、".join(f"`{image}`" for image in images.values()))
+                facts.append(f"基線驗證 {len(images)} 個變體映像 digest")
             if reset := stages.get("reset"):
                 facts.append("reset 通過 " + "、".join(f"`{check}`" for check in reset["checks"]))
                 if traffic := reset.get("traffic"):

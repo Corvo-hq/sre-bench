@@ -3,6 +3,7 @@ import argparse
 import json
 from math import ceil
 from pathlib import Path
+import re
 import signal
 import subprocess
 import time
@@ -157,12 +158,20 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
         print(json.dumps({"run": run, "lane": lane.name, "mechanism": args.fault,
                           "stage": event, **data}), flush=True)
 
+    catalog_traffic = {"browse-peak": "browse-step" if args.step_traffic else "browse-peak",
+                       "checkout-peak": "checkout-step"}.get(args.condition, "steady")
+    traffic = {"R06": catalog_traffic, "R10": "shipping-peak", "I35": "quote-expiry", "V28": "shipping-date",
+               "N11": "checkout-step", "K30": "checkout-step", "K31": "checkout-retry-burst",
+               "C04": "checkout-step" if args.condition == "peak" else "steady",
+               "I34": "browse-peak" if args.condition == "browse-peak" else "checkout-step",
+               "C01": "browse-peak" if args.condition == "peak" else "steady"}.get(args.fault, "steady")
+
     with journal.transaction() as db:
         db.execute("INSERT INTO leases VALUES(?,?,?)", (lane.name, run, time.time() + 3600))
         journal.record(db, run, "pilot_lease_acquired", lane=lane.name, mechanism=args.fault,
                        variant_images=images, condition=args.condition, intensity=args.intensity,
                        repeat=args.repeat, campaign=args.campaign, workflow="observed-v3",
-                       workloads=list(workloads))
+                       traffic=traffic, workloads=list(workloads))
     stage = "reset"
     cleanup_ok = False
     topic = None
@@ -246,13 +255,6 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
             record("legacy_fixture_intent")
             shipping_legacy.install(controls, lane)
             record("legacy_shipping_smoke")
-        catalog_traffic = {"browse-peak": "browse-step" if args.step_traffic else "browse-peak",
-                           "checkout-peak": "checkout-step"}.get(args.condition, "steady")
-        traffic = {"R06": catalog_traffic, "R10": "shipping-peak", "I35": "quote-expiry", "V28": "shipping-date",
-                   "N11": "checkout-step", "K30": "checkout-step", "K31": "checkout-retry-burst",
-                   "C04": "checkout-step" if args.condition == "peak" else "steady",
-                   "I34": "browse-peak" if args.condition == "browse-peak" else "checkout-step",
-                   "C01": "browse-peak" if args.condition == "peak" else "steady"}.get(args.fault, "steady")
         topic, previous, fresh_checks = prepare(
             controls, lane, run, args.journal.parent / "k656-workspaces",
             remember_generation,
@@ -457,6 +459,12 @@ def verify_cleanup(controls, lifecycle, lane, run, workloads, topic, previous, c
         raise RuntimeError("The lane profile is still active")
 
 
+def campaign_arg(text):
+    if not isinstance(text, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", text) or len(text) > 48:
+        raise argparse.ArgumentTypeError("Use a cohort name of up to 48 lowercase letters, digits and hyphens")
+    return text
+
+
 def image_arg(text):
     workload, sep, digest = text.partition("=")
     if not sep or workload not in BASE_IMAGES or not digest:
@@ -478,7 +486,7 @@ def main():
     parser.add_argument("--step-traffic", action="store_true", help="Run R06 browse peak at 40 requests per second")
     parser.add_argument("--catalog-cpu-observer", action="store_true", help="Use the staged R06 Catalog CPU observer image")
     parser.add_argument("--repeat", type=int, choices=(1, 2, 3), help="Round number of the pilot")
-    parser.add_argument("--campaign", choices=("post-maintenance",), help="Group rounds in the pilot report")
+    parser.add_argument("--campaign", type=campaign_arg, help="Predeclared cohort name for the pilot report")
     parser.add_argument("--observer", action="store_true", help="Verify private HTTPS and reconcile through the lane observer")
     args = parser.parse_args()
     if args.campaign and args.repeat is None:
