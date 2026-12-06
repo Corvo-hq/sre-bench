@@ -6,6 +6,8 @@ P01 OpenSRE、P02 Nuphos、P03 Claude Code ＋ SigNoz MCP、P04 HolmesGPT 在同
 
 第 2 步以官方安裝方式、鎖檔和固定的映像 digest 建立可重跑腳本。固定 UI、CLI runtime、模型、Helm chart 和相依項，每輪記錄實際版本、binary 或映像雜湊、安裝腳本 SHA 及去敏設定雜湊。遇到缺 pin、版本不符或須修改上游程式才能走官方入口，停止該產品的正式計分。冷裝從空白環境計到通過唯讀工具及告警 smoke，另計暖裝、人工步驟、權限、費用及卡點。
 
+本機安裝腳本預設以 `--plan` 列出四個固定版映像的建置命令與版本檢查。核准後用 `--build` 建置，並在啟動各產品前比對輸出的映像 ID 和來源 revision。Nuphos 的自架元件透過 Compose override 使用固定映像和內部網路。 [安裝腳本](../scripts/build-products-v2.sh) · [Nuphos Compose override](../infra/products-v2/nuphos.compose.yml)
+
 | 產品 | 官方安裝路徑與版本 | 真實告警入口和起始指令 |
 | --- | --- | --- |
 | P01 OpenSRE | 官方本機 CLI，固定源碼 `214e4a4c6d4756092687378dd41b7841398bf0ad` 與 Python 相依項，走自備模型 gateway。 | **轉接啟動**。私有 receiver 收到真實 Alertmanager webhook 後，以 stdin 傳共同指令給 `opensre --json ask --allowed-tool mcp__sandbox__propose_patch -`。Alertmanager connector 提供唯讀查詢。產品的常駐 Slack gateway 需要另行核准 workspace，首輪用本機 headless CLI。 [上游 CLI](https://github.com/Tracer-Cloud/opensre/blob/214e4a4c6d4756092687378dd41b7841398bf0ad/docs/guides/headless-cli.mdx) · [Alertmanager connector](https://github.com/Tracer-Cloud/opensre/blob/214e4a4c6d4756092687378dd41b7841398bf0ad/docs/integrations/incidents/alertmanager.mdx) |
@@ -53,7 +55,9 @@ Coordinator 與本機容器的產品分離。產品可寫的範圍是單輪工�
 
 遙測代理只開固定 datasource、方法及原生查詢 API。Grafana 限本輪 datasource 探索、`/api/ds/query`、必要的 datasource proxy 和告警讀取。解析 PromQL、LogQL、TraceQL 並在查詢或資料層強制單 lane 與時間窗；探索、標籤、聚合、trace detail 與告警回傳同樣受限。拒絕無法安全限定的表達式和路徑。保留原生回傳格式，套用同一遮蔽及筆數、大小和速率上限。
 
-**供應商工具政策**。Gateway 預設拒絕，只接受固定的推論與 token 計數路徑。以結構驗證工具、內容區塊和選項；拒絕請求發送前已存在的 provider tool call／result 或未知區塊。按產品與當輪工具清單驗證本機工具宣告及 `tool_choice`。Anthropic 只接受帶 `input_schema` 的本機 custom tools；OpenAI 相容路徑只接受本機 `function`。在轉換前與送往上游前都驗證。拒絕所有由供應商執行的工具，包括 `web_search_*`、`web_fetch_*`、`code_execution_*`、伺服器端工具搜尋與未知類型，也拒絕 `mcp_servers`、遠端連接器、外部檔案／URL 來源及未允許的路徑、欄位或 beta header。整筆回 `provider_tool_disallowed`，不送上游、不扣費。Journal 記錄產品、規則和時間，合法本機工具的往返完整保留。 [Anthropic web search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) · [Anthropic web fetch](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool)
+**供應商工具政策**。Gateway 預設拒絕，只接受固定的推論與 token 計數路徑。以結構驗證工具、內容區塊和選項；拒絕請求發送前已存在的 provider tool call／result 或未知區塊。按產品與當輪工具清單驗證本機工具宣告及 `tool_choice`。Anthropic 只接受帶 `input_schema` 的本機 custom tools；首輪只開 Anthropic Messages。若固定版需要 OpenAI 相容路徑，實作時只允許本機 `function`，並在轉換前與送往上游前都驗證。拒絕所有由供應商執行的工具，包括 `web_search_*`、`web_fetch_*`、`code_execution_*`、伺服器端工具搜尋與未知類型，也拒絕 `mcp_servers`、遠端連接器、外部檔案／URL 來源及未允許的路徑、欄位或 beta header。整筆回 `provider_tool_disallowed`，不送上游、不扣費。Journal 記錄產品、規則和時間，合法本機工具的往返完整保留。 [Anthropic web search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) · [Anthropic web fetch](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool)
+
+正式 coordinator 透過 `RunService.open(..., model_policy=ProductModelPolicy(product_id, tool_names))` 將固定工具名單綁到單輪憑證。政策接受 Anthropic Messages 和 token 計數的固定 POST 路徑，以及 SDK 的精確 `?beta=true` 路徑別名。上游 URL 使用標準 API 路徑，所有 `anthropic-beta` header 皆拒絕。可用 `python -m unittest discover -s tests -p test_product_model_policy.py` 在本機確認政策、工具往返與計量。固定版用戶端的實際路徑、headers 與工具宣告在產品接線預演核對。
 
 P02 的 Claude ACP runtime 使用固定版會載入的單輪 user settings，明確拒絕 `WebSearch`、`WebFetch`、編輯與寫檔工具，驗證實際模式、工具與 BYO gateway。原生 Grafana skill 需要本機 shell 呼叫 Nuphos backend。P02 只在無特權、唯讀 checkout 容器內開這個本機工具；agent 只可經受限入口讀單輪 Grafana，入口用 viewer 身分，固定 team／instance／路徑，封閉 backend 管理面、MongoDB、RustFS、叢集與公開網路。若原生查詢或權限需要解除隔離，暫停 P02。 [固定版 ACP 設定載入](https://github.com/nuphos/nuphos/blob/3575b08463fda1ab1a8daad7a272fd30b32ce464/apps/runtime/image/claude-agent-acp/patch-adapter.mjs) · [Grafana viewer 權限](https://github.com/nuphos/nuphos/blob/3575b08463fda1ab1a8daad7a272fd30b32ce464/apps/backend/src/middleware/auth/core.ts)
 

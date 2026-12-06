@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 from uuid import uuid4
 
+from .product_model_policy import MESSAGE_FIELDS
 from .storage import Journal
 
 PILOT_USD_MICRO = 350_000_000
@@ -297,10 +298,6 @@ class Anthropic:
         return Reply(request_id, model, Usage.parse(usage), content, True)
 
 
-MESSAGE_FIELDS = {
-    "model", "messages", "max_tokens", "system", "tools", "tool_choice", "thinking", "temperature",
-    "top_p", "top_k", "stop_sequences", "stream", "output_config", "cache_control",
-}
 MESSAGE_BLOCKS = {"text", "tool_result", "tool_use", "thinking", "redacted_thinking"}
 
 
@@ -337,7 +334,10 @@ class Gateway:
         self.upstream = upstream
         self.clock = clock
 
-    def request(self, run_id: str, model: str, payload: dict, deadline: float, check, count_only=False) -> Reply | int:
+    def request(self, run_id: str, model: str, payload: dict, deadline: float, check, count_only=False,
+                *, model_policy=None) -> Reply | int:
+        if model_policy is not None:
+            model_policy.validate(payload)
         validate_message(payload | {"max_tokens": payload.get("max_tokens", 1)}, model)
         if not count_only and "max_tokens" not in payload:
             raise ValueError("Missing max_tokens")
