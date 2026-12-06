@@ -35,6 +35,19 @@ class QueryTests(unittest.TestCase):
             self.assertRegex(body, params["observer_events"])
         self.assertIsNone(re.search(params["observer_events"], "application deadline exceeded"))
 
+    def test_product_traces_exclude_control_services_even_when_requested(self):
+        service = "sre-bench-publisher"
+        sql, params = server.telemetry_query("traces", {**self.scope, "service": service})
+        self.assertIn("AND NOT startsWith(serviceName, 'sre-bench-')", sql)
+        self.assertEqual(params["service"], service)
+
+    def test_metric_samples_and_names_exclude_both_service_name_sources(self):
+        for signal, filters in (("metrics", {"metric": "http.duration"}), ("metric-names", {})):
+            with self.subTest(signal=signal):
+                sql, _ = server.telemetry_query(signal, {**self.scope, **filters})
+                self.assertIn("AND NOT startsWith(resource_attrs['service.name'], 'sre-bench-')", sql)
+                self.assertIn("AND NOT startsWith(JSONExtractString(labels, 'service.name'), 'sre-bench-')", sql)
+
     def test_scope_limits(self):
         for override in (
             {"lane": "all"},

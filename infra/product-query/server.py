@@ -100,6 +100,7 @@ def telemetry_query(signal, fields):
                 AND resources_string['srebench.lane'] = {{lane:String}}
                 AND ({{service:String}} = '' OR serviceName = {{service:String}})
                 AND ({{trace_id:String}} = '' OR trace_id = {{trace_id:String}})
+                AND NOT startsWith(serviceName, 'sre-bench-')
                 AND ({{contains:String}} = '' OR positionCaseInsensitiveUTF8(name, {{contains:String}}) > 0)
             ORDER BY timestamp DESC LIMIT {{limit:UInt16}}
         """
@@ -108,6 +109,8 @@ def telemetry_query(signal, fields):
         # Collapse duplicates before joining samples to their series.
         scope = """
             (resource_attrs['srebench.lane'] = {lane:String} OR JSONExtractString(labels, 'srebench.lane') = {lane:String})
+            AND NOT startsWith(resource_attrs['service.name'], 'sre-bench-')
+            AND NOT startsWith(JSONExtractString(labels, 'service.name'), 'sre-bench-')
             AND ({service:String} = '' OR resource_attrs['service.name'] = {service:String}
                 OR JSONExtractString(labels, 'service.name') = {service:String})
         """
