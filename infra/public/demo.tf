@@ -59,13 +59,15 @@ locals {
   # Only operations which can execute without a harness write lease need a direct lane origin.
   demo_services = jsondecode(file("${path.module}/../demo/services.json"))
   demo_hosts = var.expose_demo ? {
-    for app in concat(["demo"], keys(local.demo_services)) : app => "bench-${app}.corvoai.io"
-    if app == "demo" || var.expose_demo_api
+    for app in concat(["demo"], var.public_browsing ? ["demo-control"] : [], var.expose_demo_api ? keys(local.demo_services) : []) : app => "bench-${app}.corvoai.io"
   } : {}
+  demo_access_hosts = {
+    for app, host in local.demo_hosts : app => host if !contains(local.anonymous_hosts, app)
+  }
   demo_host = "demo-console.${local.namespace}.svc.cluster.local"
   demo_link_hosts = merge(
     local.demo_hosts,
-    { for name, host in var.hostnames : name => host if contains(["shop_1", "shop_2"], name) || (var.expose_observability && contains(["signoz", "prometheus"], name)) }
+    { for name, host in var.hostnames : name => host if contains(["cases", "shop_1", "shop_2"], name) || (var.expose_observability && contains(["signoz", "prometheus"], name)) }
   )
   demo_service_selectors = {
     quote    = "sre-bench-quote-proxy"
@@ -159,7 +161,11 @@ resource "kubernetes_deployment_v1" "demo" {
           }
           env {
             name  = "DEMO_HOSTS"
-            value = jsonencode({ for key, host in local.demo_hosts : host => key })
+            value = jsonencode({ for key, host in local.demo_access_hosts : host => (key == "demo-control" ? "demo" : key) })
+          }
+          env {
+            name  = "DEMO_PUBLIC_HOST"
+            value = var.public_browsing ? local.demo_hosts["demo"] : ""
           }
           env {
             name  = "DEMO_CATALOGUE_ONLY"
@@ -175,12 +181,20 @@ resource "kubernetes_deployment_v1" "demo" {
           }
           env {
             name  = "ACCESS_AUDIENCES"
-            value = jsonencode({ for key, host in local.demo_hosts : key => cloudflare_zero_trust_access_application.public[key].aud })
+            value = jsonencode({ for key, host in local.demo_access_hosts : host => cloudflare_zero_trust_access_application.public[key].aud })
           }
           volume_mount {
             name       = "cases"
             mount_path = "/catalogue"
             read_only  = true
+          }
+          dynamic "volume_mount" {
+            for_each = var.public_browsing ? [1] : []
+            content {
+              name       = "public-results"
+              mount_path = "/public-results"
+              read_only  = true
+            }
           }
           dynamic "volume_mount" {
             for_each = var.demo_catalogue_only ? [] : [1]
@@ -213,7 +227,7 @@ resource "kubernetes_deployment_v1" "demo" {
               }
             }
             resources {
-              requests = { cpu = "50m", memory = "96Mi" }
+              requests = { cpu = "30m", memory = "96Mi" }
               limits   = { cpu = "500m", memory = "256Mi" }
             }
             env {
@@ -255,6 +269,19 @@ resource "kubernetes_deployment_v1" "demo" {
           secret {
             secret_name = "demo-catalogue"
             optional    = true
+          }
+        }
+        dynamic "volume" {
+          for_each = var.public_browsing ? [1] : []
+          content {
+            name = "public-results"
+            config_map {
+              name = kubernetes_config_map_v1.proxy[0].metadata[0].name
+              items {
+                key  = "product-results.json"
+                path = "product-results.json"
+              }
+            }
           }
         }
         dynamic "volume" {

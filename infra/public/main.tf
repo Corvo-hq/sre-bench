@@ -59,6 +59,16 @@ variable "email_pin_approved" {
   }
 }
 
+variable "public_browsing" {
+  type        = bool
+  default     = false
+  description = "Publish the read-only demo and report while keeping the operator console behind email PIN."
+  validation {
+    condition     = !var.public_browsing || (var.publish_demo && var.access_idp_mode == "email_pin")
+    error_message = "Public browsing requires demo publication and the confirmed company email PIN policy."
+  }
+}
+
 variable "access_team" {
   type        = string
   description = "The team label in <team>.cloudflareaccess.com."
@@ -174,6 +184,11 @@ locals {
   exposed_hosts = {
     for app, host in var.hostnames : app => host if var.expose_observability || !contains(["signoz", "prometheus"], app)
   }
+  anonymous_hosts = var.public_browsing ? toset(["cases", "demo"]) : toset([])
+  access_hosts = {
+    for app, host in merge(tomap(var.hostnames), local.demo_hosts) : app => host
+    if !contains(local.anonymous_hosts, app)
+  }
 }
 
 resource "cloudflare_zero_trust_access_policy" "employees" {
@@ -189,7 +204,7 @@ resource "cloudflare_zero_trust_access_policy" "employees" {
 }
 
 resource "cloudflare_zero_trust_access_application" "public" {
-  for_each = merge(tomap(var.hostnames), local.demo_hosts)
+  for_each = local.access_hosts
 
   account_id                  = var.account_id
   name                        = "${local.name} ${each.key}"
@@ -221,7 +236,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "public" {
         service  = local.origins[app]
         origin_request = {
           http_host_header = contains(keys(local.demo_hosts), app) ? host : null
-          access = {
+          access = contains(local.anonymous_hosts, app) ? null : {
             required  = true
             team_name = var.access_team
             aud_tag   = [cloudflare_zero_trust_access_application.public[app].aud]

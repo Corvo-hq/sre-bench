@@ -1,6 +1,10 @@
 # K656 Demo
 
-入口為 [bench-demo.corvoai.io](https://bench-demo.corvoai.io/)。各站使用既有的 Cloudflare Access，僅允許 `@corvoai.io` 的 One-time PIN。每站有自己的 Access audience。Tunnel 與 Demo origin 都驗證 RS256 簽章、簽發者、audience 與到期時間。Demo origin 從既有 Access team 的 JWKS 端點取得輪替的公開金鑰。ClusterIP 的 NetworkPolicy 只允許 Tunnel connector 連入。
+[案例目錄](https://bench-demo.corvoai.io/)和[報告](https://bench-cases.corvoai.io/)開放瀏覽。[員工操作](https://bench-demo-control.corvoai.io/)仍使用 Cloudflare Access，只允許 `@corvoai.io` 的 One-time PIN。員工操作與各服務的受保護入口各有自己的 Access audience。Tunnel 與 Demo origin 都驗證 RS256 簽章、簽發者、audience 與到期時間。Demo origin 從既有 Access team 的 JWKS 端點取得輪替的公開金鑰。ClusterIP 的 NetworkPolicy 只允許 Tunnel connector 連入。
+
+部署時設 `public_browsing=true`。在變更前以 Cloudflare API 確認新操作域名無其他 DNS 或重疊 Access app，且區域憑證涵蓋它。檢查 Terraform plan 中的 Access、Tunnel、DNS 與叢集變更都對應本次兩個站點，再確認 worker journal 無活動 demo run。公開控制台僅服務靜態檔案、設定、題目投影與核准的產品摘要，所有 POST 回 403。操作域名保留每站 audience 驗證、同站 `Origin` 檢查、共用 Lease 與預算門檻。個別服務操作域名仍依原設定管理。
+
+核准公開的產品結果可以 `cases_dir/product-results.json` 發布，格式為 JSON 陣列。每筆包含 `product_id`、`status`（`completed` 或 `failed`）、UTC `observed_at` 和最多 1,200 字的 `summary`。由發布者先審核摘要，確定可供公開。原始產品回應、私有 journal 和遙測留在執行端。未提供快照時，公開頁會顯示尚無公開結果。
 
 ## 服務盤點
 
@@ -118,7 +122,7 @@ Pod 收到 SIGTERM 時會停止接單，通知各 lane 的原 run 還原並等�
 
 ## 操作 Demo
 
-1. 開啟控制台，用公司信箱的 PIN 登入。
+1. 從公開控制台點「員工操作（PIN）」，用公司信箱的 PIN 登入。
 2. 選擇 `R06` 和控制台顯示可用的 lane，點「注入」。先暖機 75 秒，再取得 600 秒連續健康基線。基線或訊號需要重等時，從點選到「注入已生效」最多約 30 分鐘。
 3. 畫面顯示「注入已生效」後，沿 Prometheus 或 SigNoz 連結查看同一個 lane 的變化。控制台顯示 harness 最新完整觀測窗的結帳成功率、結帳 p95 和 30 秒內入帳率。Verifier 要求連續兩個 15 秒窗同時出現故障訊號與 SLO breach。確認後最多保留 180 秒。
 4. 點「還原」。還原生效後先等 30 秒穩定，再等 300 秒連續健康。訂單核對、原映像與 Kafka topic 復原後，再確認 300 秒連續健康並關閉觀測世代。畫面顯示「健康，已清理」時才交還 lane。

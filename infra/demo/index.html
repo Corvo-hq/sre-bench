@@ -12,7 +12,7 @@
   <main>
     <p id="notice" role="status">正在載入</p>
     <section id="console" hidden>
-      <header class="intro"><h1>故障演練</h1><p>選擇案例和 lane，查看預期訊號與即時 SLO。</p></header>
+      <header class="intro"><h1>故障演練</h1><p id="intro-description">選擇案例和 lane，查看預期訊號與即時 SLO。</p></header>
       <details class="directory"><summary>商店與 API 服務</summary><nav id="directory" aria-label="API 服務"></nav></details>
       <div class="grid">
         <section class="card" aria-labelledby="catalogue-title">
@@ -24,12 +24,12 @@
         <div class="stack">
           <section class="card" aria-labelledby="run-title">
             <div class="card-title"><h2 id="run-title">演練操作</h2><span class="tag" id="action-state">等待 harness 接線</span></div>
-            <label>Lane <select id="run-lane"><option>lane-01</option><option>lane-02</option></select></label>
+            <label id="run-controls">Lane <select id="run-lane"><option>lane-01</option><option>lane-02</option></select></label>
             <div id="case-detail"><p>請從案例目錄選擇一題。</p></div>
             <p id="run-detail" role="status"></p>
-            <div class="actions"><button id="inject" disabled>注入</button><button id="restore" class="secondary" disabled>還原</button></div>
+            <div class="actions" id="actions"><button id="inject" disabled>注入</button><button id="restore" class="secondary" disabled>還原</button></div>
           </section>
-          <section class="card" aria-labelledby="slo-title">
+          <section class="card" id="slo-card" aria-labelledby="slo-title">
             <div class="card-title"><h2 id="slo-title">即時 SLO</h2><span class="muted" id="slo-at"></span></div>
             <div id="slo" class="metrics"></div>
             <p class="obs-links"><a id="traces">SigNoz Traces ↗</a><a id="metrics">Prometheus ↗</a></p>

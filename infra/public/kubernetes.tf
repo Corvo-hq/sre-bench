@@ -29,6 +29,9 @@ resource "kubernetes_config_map_v1" "proxy" {
 
   data = merge(
     { for f in local.site_files : f => file("${var.cases_dir}/${f}") },
+    var.public_browsing ? {
+      "product-results.json" = fileexists("${var.cases_dir}/product-results.json") ? file("${var.cases_dir}/product-results.json") : "[]"
+    } : {},
     {
       "prometheus.html" = file("${path.module}/prometheus.html")
       "signoz.html"     = templatefile("${path.module}/signoz.html.tftpl", { org_id = var.signoz_org_id == null ? "" : var.signoz_org_id })

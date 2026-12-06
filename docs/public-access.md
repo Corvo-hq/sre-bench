@@ -18,7 +18,7 @@ H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Uni
 
 ## 發布
 
-1. 等 H304 確認 IdP。Google 須為受公司管理的 Google Workspace（`google-apps`），模式 `google`，Access 須認可 MFA。經 H304 授權採用驗證碼時，先確認外部轉寄、外部成員或共用信箱皆無法藉此登入，再填 `email_pin`、`email_pin_approved=true` 和 One-time PIN ID。兩種模式都只允許 `@corvoai.io` 的 24 小時工作階段。每個 hostname 有獨立 Access application，Tunnel 也會檢查該 app 專屬的 JWT audience。
+1. 等 H304 確認 IdP。Google 須為受公司管理的 Google Workspace（`google-apps`），模式 `google`，Access 須認可 MFA。經 H304 授權採用驗證碼時，先確認外部轉寄、外部成員或共用信箱皆無法藉此登入，再填 `email_pin`、`email_pin_approved=true` 和 One-time PIN ID。兩種模式都只允許 `@corvoai.io` 的 24 小時工作階段。各受保護 hostname 有獨立 Access application，Tunnel 也會檢查該 app 專屬的 JWT audience。`public_browsing=true` 時，報告站與案例目錄供匿名瀏覽，員工操作移至 `bench-demo-control.corvoai.io`。
 2. 準備 Cloudflare token，帳戶權限為 Cloudflare Tunnel Edit、Access Apps and Policies Edit、Access Identity Providers Read、Access Organizations Read。Zone 權限為 DNS Edit、Zone Read、SSL and Certificates Read，範圍只限 corvoai.io。帳戶層級權限涵蓋整個帳戶。Token 使用 24 小時效期並限部署工作站的出口 IP，發布、維護或回收完成後在 Cloudflare 撤銷並記錄時間。從權限為 0600 的檔案載入，保持 shell trace 關閉。驗證並抄錄查詢回傳的非秘密欄位到工作目錄外的 `public.tfvars.json`。
 
    ```bash

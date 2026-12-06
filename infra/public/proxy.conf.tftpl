@@ -43,7 +43,7 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" always;
 
-    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    if ($request_method !~ ^(GET|HEAD)$) { return 403; }
 
     location = / {
         try_files /index.html =404;

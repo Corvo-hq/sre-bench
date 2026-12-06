@@ -27,10 +27,10 @@ async function request(path, options, showRunState = false) {
     return data;
 }
 
-function setLinks(links, active) {
+function setLinks(links) {
     for (const [key, url] of Object.entries(links)) {
-        if (key === active) continue;
-        const title = { demo: "控制台", signoz: "SigNoz", prometheus: "Prometheus", shop_1: "商店 1", shop_2: "商店 2" }[key];
+        if (new URL(url).hostname === window.location.hostname) continue;
+        const title = { demo: "案例目錄", "demo-control": "員工操作（PIN）", cases: "報告", signoz: "SigNoz", prometheus: "Prometheus", shop_1: "商店 1", shop_2: "商店 2" }[key];
         const link = node("a", title || key);
         link.href = url;
         if (title) element("links").append(link);
@@ -39,14 +39,32 @@ function setLinks(links, active) {
     if (links.demo) element("heading").href = links.demo;
 }
 
+async function showProductResults(config) {
+    const list = element("products");
+    function row(product, status, summary) {
+        const item = node("li", "");
+        const result = node("div", "");
+        result.append(node("strong", tools[product]));
+        if (summary) result.append(node("p", summary));
+        item.append(result, node("span", status, "tag"));
+        list.append(item);
+    }
+    try {
+        const results = config.links["demo-control"] ? (await request("/api/product-results")).results : [];
+        for (const product of config.products) {
+            const published = results.filter((value) => value.product_id === product);
+            if (!published.length) row(product, "尚無公開結果");
+            for (const value of published) row(product, value.status === "completed" ? "完成" : "失敗", value.summary);
+        }
+    } catch (error) {
+        list.append(node("li", error.message));
+    }
+}
+
 async function consolePage(config) {
     element("console").hidden = false;
     if (config.links.signoz) element("traces").href = new URL("/traces-explorer", config.links.signoz);
-    for (const product of config.products) {
-        const row = node("li", "");
-        row.append(node("span", tools[product]), node("span", "待接線", "tag"));
-        element("products").append(row);
-    }
+    showProductResults(config);
     let cases = [];
     let selected;
     let run;
@@ -164,7 +182,11 @@ async function consolePage(config) {
     }
     element("search").addEventListener("input", render);
     element("dataset").addEventListener("change", render);
-    if (config.catalogueOnly) {
+    if (config.publicBrowse) {
+        element("intro-description").textContent = "瀏覽案例與預期訊號。公司員工可登入操作演練。";
+        element("run-title").textContent = "案例詳情";
+        for (const id of ["action-state", "run-controls", "actions", "slo-card"]) element(id).hidden = true;
+    } else if (config.catalogueOnly) {
         buttons();
         element("action-state").textContent = "目前僅開放案例瀏覽";
         element("run-detail").textContent = "注入與還原等待共用演練排程接線。";
@@ -237,7 +259,7 @@ function apiPage(config) {
 
 request("/api/config").then((config) => {
     element("notice").hidden = true;
-    setLinks(config.links, config.service);
+    setLinks(config.links);
     return config.service === "demo" ? consolePage(config) : apiPage(config);
 }).catch((error) => {
     element("notice").textContent = error.message;
