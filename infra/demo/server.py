@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 from threading import BoundedSemaphore, Thread
 from urllib.parse import parse_qs, urlsplit
@@ -309,7 +310,13 @@ class Handler(BaseHTTPRequestHandler):
             CALLS.release()
 
 
+def stop_server(*_):
+    raise SystemExit(0)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop_server)
     if not CATALOGUE_ONLY:
         Thread(target=worker_listener, args=(BRIDGE,), daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()
+    with ThreadingHTTPServer(("0.0.0.0", 8090), Handler) as server:
+        server.serve_forever()
