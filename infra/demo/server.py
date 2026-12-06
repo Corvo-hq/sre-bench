@@ -25,6 +25,7 @@ ORIGINS = json.loads(os.environ["DEMO_LINKS"])
 ISSUER = os.environ["ACCESS_ISSUER"]
 AUDIENCES = json.loads(os.environ["ACCESS_AUDIENCES"])
 CATALOGUE = Path(os.environ.get("DEMO_CATALOGUE", "/catalogue/cases.json"))
+PRODUCT_RESULTS = Path("/product-results/product-results.json")
 CATALOGUE_ONLY = os.environ.get("DEMO_CATALOGUE_ONLY") == "true"
 CALLS = BoundedSemaphore(2)
 BRIDGE = Bridge()
@@ -169,6 +170,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(503, {"error": "案例目錄尚未掛載"})
             else:
                 self.reply(200, cases)
+            return
+        if self.path == "/api/product-results" and service == "demo":
+            try:
+                results = json.loads(PRODUCT_RESULTS.read_text())
+            except FileNotFoundError:
+                self.reply(200, None)
+            except (OSError, ValueError):
+                self.reply(503, {"error": "產品實測結果暫時無法讀取"})
+            else:
+                self.reply(200, results)
             return
         static = {
             "/": ("index.html", "text/html; charset=utf-8"),

@@ -97,6 +97,18 @@ locals {
   )
 }
 
+resource "kubernetes_config_map_v1" "demo_product_results" {
+  count = var.expose_demo && can(file("${coalesce(var.cases_dir, "/dev/null")}/product-results.json")) ? 1 : 0
+
+  metadata {
+    name      = "demo-product-results"
+    namespace = kubernetes_namespace_v1.public.metadata[0].name
+    labels    = local.demo
+  }
+
+  data = { "product-results.json" = file("${var.cases_dir}/product-results.json") }
+}
+
 resource "kubernetes_deployment_v1" "demo" {
   count = var.expose_demo ? 1 : 0
 
@@ -182,6 +194,11 @@ resource "kubernetes_deployment_v1" "demo" {
             mount_path = "/catalogue"
             read_only  = true
           }
+          volume_mount {
+            name       = "product-results"
+            mount_path = "/product-results"
+            read_only  = true
+          }
           dynamic "volume_mount" {
             for_each = var.demo_catalogue_only ? [] : [1]
             content {
@@ -255,6 +272,13 @@ resource "kubernetes_deployment_v1" "demo" {
           secret {
             secret_name = "demo-catalogue"
             optional    = true
+          }
+        }
+        volume {
+          name = "product-results"
+          config_map {
+            name     = "demo-product-results"
+            optional = true
           }
         }
         dynamic "volume" {

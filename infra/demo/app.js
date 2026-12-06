@@ -39,14 +39,33 @@ function setLinks(links, active) {
     if (links.demo) element("heading").href = links.demo;
 }
 
+async function loadProductResults() {
+    const context = element("products-context");
+    try {
+        const results = await request("/api/product-results");
+        if (!results) {
+            context.textContent = "尚無產品接線實測結果。";
+            return;
+        }
+        context.textContent = `${results.case_id} · ${results.lane} · ${results.run_id}`;
+        const count = (value) => value === null ? "未記錄" : value.toLocaleString("zh-TW");
+        for (const product of results.products) {
+            const row = node("li", "");
+            const verdict = product.status === "failed" ? "未完成" : product.root_cause_hit ? "命中" : "未命中";
+            row.append(node("strong", tools[product.product_id]),
+                node("p", product.summary),
+                node("p", `根因 ${verdict} · ${product.elapsed_seconds.toFixed(1)} 秒 · 輸入 ${count(product.input_tokens)} / 輸出 ${count(product.output_tokens)} token`, "muted"));
+            element("products").append(row);
+        }
+    } catch {
+        context.textContent = "載入產品實測結果失敗。";
+    }
+}
+
 async function consolePage(config) {
     element("console").hidden = false;
     if (config.links.signoz) element("traces").href = new URL("/traces-explorer", config.links.signoz);
-    for (const product of config.products) {
-        const row = node("li", "");
-        row.append(node("span", tools[product]), node("span", "待接線", "tag"));
-        element("products").append(row);
-    }
+    void loadProductResults();
     let cases = [];
     let selected;
     let run;

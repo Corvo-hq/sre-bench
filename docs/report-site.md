@@ -23,3 +23,7 @@ scripts/public-cases.py "$cases_dir" --pilot-snapshot report/data/pilot.json \
 題庫檔參數 `--holdout` 可省略。指定題庫時，報告取正式候選和健康對照的案號、機制、難度、合成流量與觸發條件。正式候選的靜態產物放在版本庫之外，交由 Access 保護的入口供團隊瀏覽。
 
 部署沿用 [K656 公開入口](public-access.md)，`cases_dir` 指向建置輸出。既有環境更新時，保留上次生效的發佈參數，產生並審閱 Terraform 計畫，再套用 `public-proxy` 的 ConfigMap 與滾動更新。首頁、`/pilot-report.html`、`/mechanisms.json`、`/report.css`、`/report.js` 和 `/formal-cases.json` 一起部署。
+
+發佈 R06 的接線實測時，為建置命令加上 `--product-results "$reviewed_results"`。輸入是單一合格事件的 JSON，含 `case_id`、`lane`、`run_id` 與四筆 `products`。每筆保留 `product_id`、`status`、`summary`、`root_cause_hit`、`elapsed_seconds`、`input_tokens`、`output_tokens`。逐筆檢查摘要及根因判定後再發布，失敗的根因和未知的 token 欄位用 `null`。
+
+靜態報告在首頁顯示結果。建置同時輸出 `product-results.json`，由 Terraform 掛載至新版控制台的唯讀目錄，沿用 Access 由 `/api/product-results` 提供給已登入使用者。更新控制台映像前先確認沒有 demo worker 持有 lane Lease。部署只使用建置的資料，私有 journal、原始觀測與憑證留在協調程序。

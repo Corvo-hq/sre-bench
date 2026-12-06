@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from html import escape
 import json
+import math
 from pathlib import Path
 import re
 from shutil import copyfile
@@ -17,6 +18,7 @@ SITE = ROOT / "report"
 TAIPEI = timezone(timedelta(hours=8))
 STAGES = ("baseline", "inject", "qualified", "restore", "recovery", "cleanup")
 PRODUCTS = ("OpenSRE", "Nuphos", "SigNoz", "HolmesGPT")
+PRODUCT_LABELS = dict(zip(("opensre", "nuphos-claude", "signoz-agent", "holmesgpt"), PRODUCTS))
 RUN_ID = re.compile(r"[a-f0-9]{32}")
 COST = re.compile(r"([\dT:+-]+) 樣本已發生金額約 USD ([\d.]+)，預留金額約 USD ([\d.]+)")
 
@@ -211,7 +213,57 @@ def timeline(by_mechanism):
     return "".join(marks)
 
 
-def build(output, catalog, snapshot, holdout_path):
+def read_product_results(path):
+    if path is None:
+        return None
+    source = read_json(path)
+    lane, run_id = source["lane"], source["run_id"]
+    if source["case_id"] != "R06" or lane not in {"lane-01", "lane-02"} or not RUN_ID.fullmatch(run_id):
+        raise ValueError("Invalid R06 product incident")
+    products = {}
+    for row in source["products"]:
+        product, status = row["product_id"], row["status"]
+        summary, hit, elapsed = row["summary"], row["root_cause_hit"], row["elapsed_seconds"]
+        tokens = row["input_tokens"], row["output_tokens"]
+        valid_verdict = type(hit) is bool if status == "completed" else hit is None
+        if (product not in PRODUCT_LABELS or product in products or status not in {"completed", "failed"}
+                or not isinstance(summary, str) or not 0 < len(summary) <= 1200
+                or not valid_verdict
+                or type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0
+                or any(value is not None and (type(value) is not int or value < 0) for value in tokens)):
+            raise ValueError("Invalid R06 product result")
+        products[product] = dict(product_id=product, status=status, summary=summary, root_cause_hit=hit,
+                                 elapsed_seconds=round(elapsed, 1), input_tokens=tokens[0], output_tokens=tokens[1])
+    if products.keys() != PRODUCT_LABELS.keys():
+        raise ValueError("Expected one result per R06 product")
+    return dict(case_id="R06", lane=lane, run_id=run_id, products=[products[key] for key in PRODUCT_LABELS])
+
+
+def product_section(incident):
+    if incident is None:
+        return '<p>尚無產品接線實測結果。</p>'
+
+    def count(value):
+        return f"{value:,}" if value is not None else "未記錄"
+
+    rows = []
+    for row in incident["products"]:
+        verdict = {True: "命中", False: "未命中", None: "未完成"}[row["root_cause_hit"]]
+        rows.append(f'<tr><th scope="row">{PRODUCT_LABELS[row["product_id"]]}</th>'
+                    f'<td>{escape(row["summary"])}</td><td>{verdict}</td><td>{row["elapsed_seconds"]:.1f} 秒</td>'
+                    f'<td>{count(row["input_tokens"])}</td><td>{count(row["output_tokens"])}</td></tr>')
+    return (f'<p>R06 · {incident["lane"]} · <code>{incident["run_id"]}</code></p>'
+            '<p>四款產品各分析同一輪 R06。根因命中指指出商品目錄服務受到 CPU 配額或限制而節流。'
+            '耗時從啟動分析到記錄結果，token 使用量取自模型 gateway。'
+            '這次演練用於驗證接線，各產品的觀測與輸出上限不同。</p>'
+            '<div class="panel table-scroll" tabindex="0" role="region" aria-label="R06 產品診斷結果">'
+            '<table class="comparison-table"><thead><tr><th scope="col">產品</th><th scope="col">診斷回應</th>'
+            '<th scope="col">根因</th><th scope="col">耗時</th><th scope="col">輸入 token</th>'
+            '<th scope="col">輸出 token</th></tr></thead><tbody>'
+            + "".join(rows) + "</tbody></table></div>")
+
+
+def build(output, catalog, snapshot, holdout_path, incident=None):
     zh = read_json(SITE / "data" / "zh-Hant.json")
     categories = zh["categories"]
     mechanisms = {}
@@ -276,7 +328,7 @@ def build(output, catalog, snapshot, holdout_path):
                   timeline=timeline(by_mechanism), category_options=options,
                   cards="".join(card(m, by_mechanism[m["id"]], categories) for m in mechanisms.values()),
                   formal_link=link, formal_count=len(cases), formal_summary=formal_summary,
-                  products_table="".join(f'<tr><th scope="row">{name}</th><td colspan="3">待評測</td></tr>' for name in PRODUCTS))
+                  product_section=product_section(incident))
     output.mkdir(parents=True, exist_ok=True)
     qualifications = defaultdict(list)
     for item in snapshot.get("qualification", []):
@@ -287,6 +339,7 @@ def build(output, catalog, snapshot, holdout_path):
         (output / filename).write_text(rendered, encoding="utf-8")
     for filename in ("report.css", "report.js"):
         copyfile(SITE / filename, output / filename)
+    write_json(output / "product-results.json", incident)
     write_json(output / "mechanisms.json", catalog)
     write_json(output / "formal-cases.json", {"cases": cases, "categories": categories,
         "labels": zh["candidate_labels"],
@@ -303,6 +356,7 @@ def main():
     parser.add_argument("--pilot-json", type=Path)
     parser.add_argument("--pilot-markdown", type=Path)
     parser.add_argument("--holdout", type=Path, help="Optional local suite.json for the Access-protected site")
+    parser.add_argument("--product-results", type=Path, help="Reviewed R06 product results for the Access-protected sites")
     parser.add_argument("--write-pilot-snapshot", type=Path, help="Save the normalized pilot-only JSON for review")
     args = parser.parse_args()
     try:
@@ -317,7 +371,7 @@ def main():
             snapshot = pilot_snapshot(events, markdown)
         else:
             snapshot = read_json(SITE / "data" / "pilot.json")
-        build(args.output, catalog, snapshot, args.holdout)
+        build(args.output, catalog, snapshot, args.holdout, read_product_results(args.product_results))
         if args.write_pilot_snapshot:
             write_json(args.write_pilot_snapshot, snapshot, indent=2)
     except (OSError, ValueError, KeyError, TypeError) as error:
