@@ -47,6 +47,7 @@ RUN pip install --no-cache-dir uv==0.13.0 poetry==2.2.1 poetry-plugin-export==1.
  && /opt/product/venv/bin/holmes investigate alertmanager --help >/dev/null
 
 FROM source AS signoz-agent
+ARG TARGETARCH
 COPY --from=go /usr/local/go /usr/local/go
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /opt/npm
@@ -58,9 +59,12 @@ RUN go mod verify \
  && /opt/product/bin/signoz-mcp-server --version \
  && install -m 0755 /usr/local/bin/node /opt/product/bin/node
 COPY infra/products-v2/claude-code/package*.json /opt/product/claude-code/
-RUN node /opt/npm/bin/npm-cli.js --prefix /opt/product/claude-code ci --omit=dev --no-audit --no-fund \
- && DISABLE_AUTOUPDATER=1 /opt/product/claude-code/node_modules/.bin/claude --version \
- | grep -E '^2[.]1[.]337([[:space:]]|$)'
+# Use the lockfile's platform binary directly, without the wrapper's postinstall.
+RUN set -eu; \
+    case "$TARGETARCH" in amd64) claude_arch=x64 ;; arm64) claude_arch=arm64 ;; *) exit 1 ;; esac; \
+    node /opt/npm/bin/npm-cli.js --prefix /opt/product/claude-code ci --ignore-scripts --omit=dev --no-audit --no-fund; \
+    ln -s "../claude-code/node_modules/@anthropic-ai/claude-code-linux-$claude_arch/claude" /opt/product/bin/claude; \
+    DISABLE_AUTOUPDATER=1 /opt/product/bin/claude --version | grep -E '^2[.]1[.]337([[:space:]]|$)'
 
 FROM ${PRODUCT} AS built
 FROM python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34

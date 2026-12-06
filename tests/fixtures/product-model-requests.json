@@ -1,0 +1,254 @@
+{
+  "opensre": {
+    "path": "/v1/messages",
+    "header_names": [
+      "accept",
+      "accept-encoding",
+      "anthropic-version",
+      "authorization",
+      "connection",
+      "content-length",
+      "content-type",
+      "host",
+      "user-agent",
+      "x-stainless-arch",
+      "x-stainless-async",
+      "x-stainless-helper-method",
+      "x-stainless-lang",
+      "x-stainless-os",
+      "x-stainless-package-version",
+      "x-stainless-read-timeout",
+      "x-stainless-retry-count",
+      "x-stainless-runtime",
+      "x-stainless-runtime-version",
+      "x-stainless-stream-helper",
+      "x-stainless-timeout"
+    ],
+    "headers": {
+      "user-agent": "Anthropic/Python 2.8.0",
+      "anthropic-version": "2026-10-21"
+    },
+    "body": {
+      "max_tokens": 25000,
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "Synthetic content", "cache_control": {"type": "ephemeral"}}]}
+      ],
+      "model": "claude-sonnet-4-6",
+      "system": [
+        {"type": "text", "text": "Synthetic content", "cache_control": {"type": "ephemeral"}}
+      ],
+      "tools": [
+        {"type": "custom", "name": "tool_search", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"query": {"type": "string"}, "names": {"type": "array"}, "limit": {"type": "integer"}}}},
+        {"type": "custom", "name": "skill_view", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string"}, "query": {"type": "string"}, "reference": {"type": "string"}}}},
+        {"type": "custom", "name": "ask_user_choice", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"title": {"type": "string"}, "options": {"type": "array"}, "note": {"type": "string"}, "questions": {"type": "array"}, "multi_select": {"type": "boolean"}, "allow_custom": {"type": "boolean"}}}},
+        {"type": "custom", "name": "update_plan", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"explanation": {"type": "string"}, "plan": {"type": "array"}, "plan_only": {"type": "boolean"}}}},
+        {"type": "custom", "name": "cli_exec", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"payload": {"type": "string"}}}},
+        {"type": "custom", "name": "shell_run", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"command": {"type": "string"}, "quiet": {"type": "boolean"}, "max_output_tokens": {"type": "integer"}}}},
+        {"type": "custom", "name": "read_file", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}}},
+        {"type": "custom", "name": "search_files", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}, "glob": {"type": "string"}, "ignore_case": {"type": "boolean"}, "context_lines": {"type": "integer"}}}},
+        {"type": "custom", "name": "list_files", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"path": {"type": "string"}, "pattern": {"type": "string"}}}},
+        {"type": "custom", "name": "apply_patch", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"input": {"type": "string"}}}},
+        {"type": "custom", "name": "check_hosted_gateway", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {}}},
+        {"type": "custom", "name": "start_hosted_gateway", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {}}},
+        {"type": "custom", "name": "ask_hosted_gateway", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"prompt": {"type": "string"}, "facts": {"type": "object"}, "prompt_id": {"type": "string"}, "request_id": {"type": "string"}, "conversation": {"type": "string"}}}},
+        {"type": "custom", "name": "scan_local_git_workspace", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"root": {"type": "string"}, "days": {"type": "integer"}}}},
+        {"type": "custom", "name": "analyze_local_repositories", "description": "Synthetic tool", "input_schema": {"type": "object", "additionalProperties": false, "properties": {"reason": {"type": "string"}, "github_error": {"type": "string"}, "repository": {"type": "string"}, "paths": {"type": "array"}, "root": {"type": "string"}, "days": {"type": "integer"}}}},
+        {"type": "custom", "name": "analyze_github_ci_reliability", "description": "Synthetic tool", "cache_control": {"type": "ephemeral"}, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"owner": {"type": "string"}, "repo": {"type": "string"}, "days": {"type": "integer"}, "workspace": {"type": "string"}}}},
+        {"type": "custom", "name": "cancel_hosted_gateway_prompt", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"prompt_id": {"type": "string"}}}},
+        {"type": "custom", "name": "code_implement", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"task": {"type": "string"}}}},
+        {"type": "custom", "name": "count_files", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"path": {"type": "string"}, "pattern": {"type": "string"}}}},
+        {"type": "custom", "name": "edit_scheduled_loop", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"loop": {"type": "string"}, "time": {"type": "string"}, "weekdays": {"type": "boolean"}, "cron": {"type": "string"}, "timezone": {"type": "string"}, "prompt": {"type": "string"}, "name": {"type": "string"}, "mode": {"type": "string"}, "private": {"type": "boolean"}}}},
+        {"type": "custom", "name": "list_scheduled_loops", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"include_disabled": {"type": "boolean"}}}},
+        {"type": "custom", "name": "memory_forget", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string"}}}},
+        {"type": "custom", "name": "memory_recall", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer"}}}},
+        {"type": "custom", "name": "memory_remember", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string"}, "type": {"type": "string"}, "description": {"type": "string"}, "content": {"type": "string"}, "source": {"type": "string"}, "evidence": {"type": "string"}}}},
+        {"type": "custom", "name": "propose_scheduled_delivery", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"kind": {"type": "string"}, "cron": {"type": "string"}, "timezone": {"type": "string"}, "provider": {"type": "string"}, "chat_id": {"type": "string"}, "prompt": {"type": "string"}, "briefing_text": {"type": "string"}, "skill_name": {"type": "string"}, "owner": {"type": "string"}, "repo": {"type": "string"}, "branch": {"type": "string"}, "pr_number": {"type": "string"}, "city": {"type": "string"}}}},
+        {"type": "custom", "name": "read_structured_file", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"path": {"type": "string"}, "key": {"type": "string"}}}},
+        {"type": "custom", "name": "repository_preferences", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"action": {"type": "string"}, "repository": {"type": "string"}, "note": {"type": "string"}}}},
+        {"type": "custom", "name": "resolve_merge_conflicts", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "properties": {"pull_request": {"type": "string"}, "workspace": {"type": "string"}, "ref": {"type": "string"}, "decisions": {"type": "object"}, "instructions": {"type": "string"}, "model": {"type": "string"}, "wait_for_checks": {"type": "boolean"}}}},
+        {"type": "custom", "name": "run_scheduled_loop", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"loop": {"type": "string"}}}},
+        {"type": "custom", "name": "scan_github_ci_health", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"owners": {"type": "array"}, "visibility": {"type": "string"}, "include_all_branches": {"type": "boolean"}, "since_days": {"type": "integer"}, "concurrency": {"type": "integer"}}}},
+        {"type": "custom", "name": "schedule_prompt_loop", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"prompt": {"type": "string"}, "time": {"type": "string"}, "weekdays": {"type": "boolean"}, "cron": {"type": "string"}, "timezone": {"type": "string"}, "name": {"type": "string"}, "mode": {"type": "string"}, "private": {"type": "boolean"}}}},
+        {"type": "custom", "name": "session_goal_complete", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"items": {"type": "array"}}}},
+        {"type": "custom", "name": "session_goal_set", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"condition": {"type": "string"}, "items": {"type": "array"}, "max_turns": {"type": "integer"}}}},
+        {"type": "custom", "name": "stop_hosted_gateway", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {}}},
+        {"type": "custom", "name": "stop_scheduled_loop", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"loop": {"type": "string"}, "action": {"type": "string"}}}},
+        {"type": "custom", "name": "work_task_add", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"title": {"type": "string"}, "project": {"type": "string"}, "priority": {"type": "string"}, "owner": {"type": "string"}, "notes": {"type": "string"}, "due_at": {"type": "string"}, "remind_at": {"type": "string"}, "channel_provider": {"type": "string"}, "channel_id": {"type": "string"}, "channel_targets": {"type": "array"}, "timezone": {"type": "string"}}}},
+        {"type": "custom", "name": "work_task_complete", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"selectors": {"type": "array"}}}},
+        {"type": "custom", "name": "work_task_list", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"status": {"type": "string"}, "project": {"type": "string"}, "owner": {"type": "string"}, "limit": {"type": "integer"}}}},
+        {"type": "custom", "name": "work_task_prioritize", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"project": {"type": "string"}, "owner": {"type": "string"}, "candidates": {"type": "array"}, "limit": {"type": "integer"}}}},
+        {"type": "custom", "name": "work_task_schedule_checkin", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"cron": {"type": "string"}, "timezone": {"type": "string"}, "provider": {"type": "string"}, "chat_id": {"type": "string"}, "channel_targets": {"type": "array"}, "project": {"type": "string"}, "limit": {"type": "integer"}}}},
+        {"type": "custom", "name": "work_task_update", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "additionalProperties": false, "properties": {"selector": {"type": "string"}, "status": {"type": "string"}, "priority": {"type": "string"}, "owner": {"type": "string"}, "project": {"type": "string"}, "due_at": {"type": "string"}, "remind_at": {"type": "string"}, "notes": {"type": "string"}, "channel_provider": {"type": "string"}, "channel_id": {"type": "string"}, "channel_targets": {"type": "array"}, "timezone": {"type": "string"}}}},
+        {"type": "custom", "name": "execute_python_code", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "properties": {"code": {"type": "string"}, "inputs": {"type": "object"}, "timeout": {"type": "integer"}, "allow_network": {"type": "boolean"}}}},
+        {"type": "custom", "name": "get_sre_guidance", "description": "Synthetic tool", "defer_loading": true, "input_schema": {"type": "object", "properties": {"topic": {"type": "string"}, "keywords": {"type": "array"}, "max_topics": {"type": "integer"}}}}
+      ],
+      "stream": true
+    }
+  },
+  "nuphos-claude": {
+    "path": "/v1/messages?beta=true",
+    "header_names": [
+      "accept",
+      "accept-encoding",
+      "anthropic-beta",
+      "anthropic-dangerous-direct-browser-access",
+      "anthropic-version",
+      "connection",
+      "content-length",
+      "content-type",
+      "host",
+      "user-agent",
+      "x-api-key",
+      "x-app",
+      "x-claude-code-session-id",
+      "x-stainless-arch",
+      "x-stainless-lang",
+      "x-stainless-os",
+      "x-stainless-package-version",
+      "x-stainless-retry-count",
+      "x-stainless-runtime",
+      "x-stainless-runtime-version",
+      "x-stainless-timeout"
+    ],
+    "headers": {
+      "user-agent": "claude-cli/2.1.336 (external, sdk-ts, agent-sdk/0.3.336)",
+      "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,effort-2025-11-24",
+      "anthropic-dangerous-direct-browser-access": "true",
+      "anthropic-version": "2023-06-01"
+    },
+    "body": {
+      "model": "claude-sonnet-4-6",
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content", "cache_control": {"type": "ephemeral"}}]}
+      ],
+      "system": [
+        {"type": "text", "text": "Synthetic content"},
+        {"type": "text", "text": "Synthetic content", "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "Synthetic content", "cache_control": {"type": "ephemeral"}}
+      ],
+      "tools": [
+        {"name":"Bash","description":"Synthetic tool","input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"properties":{"command":{"type":"string"},"timeout":{"type":"number"},"description":{"type":"string"},"run_in_background":{"type":"boolean"},"dangerouslyDisableSandbox":{"type":"boolean"}}}},
+        {"name":"Skill","description":"Synthetic tool","input_schema":{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"properties":{"skill":{"type":"string"},"args":{"type":"string"}}}},
+        {"name":"mcp__kube__kube_get","description":"Synthetic tool","input_schema":{"type":"object","properties":{"query":{"type":"string"}}}}
+      ],
+      "metadata": {
+        "user_id": "synthetic-user"
+      },
+      "max_tokens": 4096,
+      "thinking": {
+        "type": "adaptive"
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "stream": true
+    }
+  },
+  "signoz-agent": {
+    "path": "/v1/messages?beta=true",
+    "header_names": [
+      "accept",
+      "accept-encoding",
+      "anthropic-beta",
+      "anthropic-dangerous-direct-browser-access",
+      "anthropic-version",
+      "connection",
+      "content-length",
+      "content-type",
+      "host",
+      "user-agent",
+      "x-api-key",
+      "x-app",
+      "x-claude-code-session-id",
+      "x-stainless-arch",
+      "x-stainless-lang",
+      "x-stainless-os",
+      "x-stainless-package-version",
+      "x-stainless-retry-count",
+      "x-stainless-runtime",
+      "x-stainless-runtime-version",
+      "x-stainless-timeout"
+    ],
+    "headers": {
+      "user-agent": "claude-cli/2.1.337 (external, sdk-cli)",
+      "anthropic-beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,thinking-token-count-2026-05-13,effort-2025-11-24",
+      "anthropic-dangerous-direct-browser-access": "true",
+      "anthropic-version": "2023-06-01"
+    },
+    "body": {
+      "model": "claude-sonnet-4-6",
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content"}, {"type": "text", "text": "Synthetic content", "cache_control": {"type": "ephemeral"}}]}
+      ],
+      "system": [
+        {"type": "text", "text": "Synthetic content"},
+        {"type": "text", "text": "Synthetic content", "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": "Synthetic content", "cache_control": {"type": "ephemeral"}}
+      ],
+      "tools": [
+        {"name":"mcp__signoz__signoz_query_metrics","description":"Synthetic tool","input_schema":{"type":"object","properties":{"query":{"type":"string"}}}}
+      ],
+      "metadata": {
+        "user_id": "synthetic-user"
+      },
+      "max_tokens": 4096,
+      "thinking": {
+        "type": "adaptive",
+        "display": "omitted"
+      },
+      "context_management": {
+        "edits": [
+          {
+            "type": "clear_thinking_20251015",
+            "keep": "all"
+          }
+        ]
+      },
+      "output_config": {
+        "effort": "high"
+      },
+      "stream": true
+    }
+  },
+  "holmesgpt": {
+    "path": "/v1/messages",
+    "header_names": [
+      "accept",
+      "accept-encoding",
+      "anthropic-version",
+      "connection",
+      "content-length",
+      "content-type",
+      "host",
+      "user-agent",
+      "x-api-key"
+    ],
+    "headers": {
+      "user-agent": "litellm/1.103.10",
+      "anthropic-version": "2023-06-01"
+    },
+    "body": {
+      "model": "claude-sonnet-4-6",
+      "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "Synthetic content", "cache_control": {"type": "ephemeral"}}]}
+      ],
+      "temperature": 1e-08,
+      "max_tokens": 4096,
+      "tools": [
+        {"name":"kubernetes_jq_query","type":"custom","description":"Synthetic tool","input_schema":{"type":"object","additionalProperties":false,"properties":{"namespace":{},"label_selector":{},"field_selector":{},"kind":{"type":"string"},"jq_expr":{"type":"string"}}}},
+        {"name":"kubernetes_tabular_query","type":"custom","description":"Synthetic tool","input_schema":{"type":"object","additionalProperties":false,"properties":{"namespace":{},"label_selector":{},"field_selector":{},"filter_pattern":{},"kind":{"type":"string"},"columns":{"type":"string"}}}},
+        {"name":"kubernetes_count","type":"custom","description":"Synthetic tool","input_schema":{"type":"object","additionalProperties":false,"properties":{"namespace":{},"label_selector":{},"field_selector":{},"kind":{"type":"string"},"jq_expr":{"type":"string"}}}},
+        {"name":"get_prometheus_target","type":"custom","description":"Synthetic tool","input_schema":{"type":"object","additionalProperties":false,"properties":{"prometheus_namespace":{"type":"string"},"prometheus_service_name":{"type":"string"},"target_name":{"type":"string"}}}},
+        {"name":"TodoWrite","type":"custom","description":"Synthetic tool","input_schema":{"type":"object","additionalProperties":false,"properties":{"todos":{"type":"array"}}}},
+        {"name":"fetch_skill","type":"custom","description":"Synthetic tool","input_schema":{"type":"object","additionalProperties":false,"properties":{"skill_id":{"type":"string"}}}},
+        {"name":"fetch_pod_logs","type":"custom","description":"Synthetic tool","input_schema":{"type":"object","additionalProperties":false,"properties":{"pod_name":{"type":"string"},"namespace":{"type":"string"},"start_time":{},"end_time":{},"limit":{},"filter":{},"exclude_filter":{}}}}
+      ],
+      "tool_choice": {
+        "type": "auto"
+      },
+      "system": [
+        {"type": "text", "text": "Synthetic content"}
+      ]
+    }
+  }
+}

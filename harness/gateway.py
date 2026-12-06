@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 from uuid import uuid4
 
-from .product_model_policy import MESSAGE_FIELDS
+from .product_model_policy import MAX_OUTPUT_TOKENS, MESSAGE_FIELDS
 from .storage import Journal
 
 PILOT_USD_MICRO = 350_000_000
@@ -304,7 +304,7 @@ MESSAGE_BLOCKS = {"text", "tool_result", "tool_use", "thinking", "redacted_think
 def validate_message(payload: dict, model: str):
     if model not in PRICES or payload.get("model") != model or set(payload) - MESSAGE_FIELDS:
         raise PermissionError("Model or upstream field is outside the gateway contract")
-    if type(payload.get("max_tokens")) is not int or not 0 < payload["max_tokens"] <= 12_000:
+    if type(payload.get("max_tokens")) is not int or not 0 < payload["max_tokens"] <= MAX_OUTPUT_TOKENS:
         raise ValueError("Invalid max_tokens")
     if "stream" in payload and type(payload["stream"]) is not bool:
         raise ValueError("Invalid stream mode")
@@ -337,7 +337,7 @@ class Gateway:
     def request(self, run_id: str, model: str, payload: dict, deadline: float, check, count_only=False,
                 *, model_policy=None) -> Reply | int:
         if model_policy is not None:
-            model_policy.validate(payload)
+            payload = model_policy.prepare(payload)
         validate_message(payload | {"max_tokens": payload.get("max_tokens", 1)}, model)
         if not count_only and "max_tokens" not in payload:
             raise ValueError("Missing max_tokens")

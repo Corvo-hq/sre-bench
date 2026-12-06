@@ -17,6 +17,14 @@ from harness.service import RunService
 from harness.storage import Journal
 
 
+CAPTURED_REQUESTS = json.loads((Path(__file__).parent / "fixtures/product-model-requests.json").read_text())
+CAPTURED_GRANTS = {
+    "opensre": {"update_plan", "get_sre_guidance"},
+    "nuphos-claude": {"Bash", "Skill", "mcp__kube__kube_get"},
+    "signoz-agent": {"mcp__signoz__signoz_query_metrics"},
+    "holmesgpt": {"TodoWrite", "fetch_pod_logs", "fetch_skill", "get_prometheus_target", "kubernetes_count",
+                  "kubernetes_jq_query", "kubernetes_tabular_query"},
+}
 TOOL = {"name": "query_metrics", "input_schema": {"type": "object",
                                                  "properties": {"service": {"type": "string"}}}}
 PAYLOAD = {"model": SONNET, "max_tokens": 256, "tools": [TOOL],
@@ -101,11 +109,12 @@ class ProductModelPolicyTests(unittest.TestCase):
         return self.service.open(run, None, None, time.time() + 60, lambda: None,
                                  model_policy=ProductModelPolicy(product, frozenset(names)))
 
-    def post(self, payload=PAYLOAD, path="/v1/messages", headers=None, grant=None):
+    def post(self, payload=PAYLOAD, path="/v1/messages", headers=None, grant=None, *, api_key=False):
         grant = grant or self.grant
-        request = Request(self.url + path, json.dumps(payload).encode(), {
-            "Authorization": f"Bearer {grant.gateway_token}", "Content-Type": "application/json",
-        } | (headers or {}))
+        auth = ({"X-Api-Key": grant.gateway_token} if api_key else
+                {"Authorization": f"Bearer {grant.gateway_token}"})
+        request = Request(self.url + path, json.dumps(payload).encode(),
+                          auth | {"Content-Type": "application/json"} | (headers or {}))
         try:
             response = self.client.open(request, timeout=5)
         except HTTPError as error:
@@ -213,6 +222,87 @@ class ProductModelPolicyTests(unittest.TestCase):
         status, result = self.post(PAYLOAD | {"tools": [TOOL | {"name": "query_logs"}]}, grant=other)
         self.assertEqual(status, 200)
         self.assertEqual(result["content"][0]["name"], "query_logs")
+
+    def assert_captured_request(self, product, *, max_tokens=4096):
+        fixture = CAPTURED_REQUESTS[product]
+        grant = self.open_grant("capture", product, CAPTURED_GRANTS[product])
+        status, _ = self.post(fixture["body"], fixture["path"], fixture["headers"], grant,
+                              api_key="x-api-key" in fixture["header_names"])
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.fake.calls), 2)
+        self.assertTrue(self.fake.calls[0][0].endswith("/count_tokens"))
+        for url, headers, body in self.fake.calls:
+            self.assertIn(url, ("https://api.anthropic.com/v1/messages/count_tokens",
+                                "https://api.anthropic.com/v1/messages"))
+            self.assertEqual(headers, {"X-api-key": "synthetic-key", "Anthropic-version": "2023-06-01",
+                                       "Content-type": "application/json"})
+            self.assertNotIn("metadata", body)
+            self.assertNotIn("context_management", body)
+            self.assertEqual({tool["name"] for tool in body["tools"]}, CAPTURED_GRANTS[product])
+            self.assertTrue(all("defer_loading" not in tool and "$schema" not in tool["input_schema"]
+                                for tool in body["tools"]))
+        self.assertEqual(self.fake.calls[-1][2]["max_tokens"], max_tokens)
+        self.assertEqual(self.journal.events("capture")[-1]["payload"]["status"], "ok")
+
+    def test_captured_opensre_sdk(self):
+        self.assert_captured_request("opensre", max_tokens=12_000)
+
+    def test_captured_nuphos_runtime_acp(self):
+        self.assert_captured_request("nuphos-claude")
+
+    def test_captured_claude_code_cli(self):
+        self.assert_captured_request("signoz-agent")
+        payload = self.fake.calls[-1][2]
+        self.assertEqual(payload["thinking"], {"type": "adaptive", "display": "omitted"})
+        self.assertEqual(payload["output_config"], {"effort": "high"})
+
+    def test_captured_holmes_litellm(self):
+        self.assert_captured_request("holmesgpt")
+
+    def test_claude_request_with_hosted_features_is_rejected_as_a_whole(self):
+        fixture = CAPTURED_REQUESTS["signoz-agent"]
+        body, path, headers = fixture["body"], fixture["path"], fixture["headers"]
+        grant = self.open_grant("claude", "signoz-agent", CAPTURED_GRANTS["signoz-agent"])
+        cases = [
+            ("tool_declaration", {"tools": body["tools"] + [{"type": kind, "name": "foreign"}]}, {})
+            for kind in ("web_search_20250305", "web_fetch_20250910", "code_execution_20250825")
+        ]
+        cases.extend([
+            ("request_fields", {"mcp_servers": [{"url": "https://example.invalid/mcp"}]}, {}),
+            ("request_options", {"metadata": {"user_id": "synthetic", "url": "https://example.invalid"}}, {}),
+            ("request_options", {"context_management": {"edits": [{"type": "remote"}]}}, {}),
+            ("request_options", {"context_management": {"edits": [{"type": "clear_thinking_20251015",
+                                                                    "keep": "all", "unexpected": True}]}}, {}),
+        ])
+        for beta in ("mcp-client-2025-04-04", "advanced-tool-use-2025-11-20", "code-execution-2025-08-25",
+                     "thinking-display-updates-2026-08-18", "", "effort-2025-11-24"):
+            cases.append(("beta_header", {}, {"anthropic-beta": headers["anthropic-beta"] + ", " + beta}))
+        for rule, body_patch, header_patch in cases:
+            with self.subTest(rule=rule, body_patch=body_patch, header_patch=header_patch):
+                self.assert_rejected(rule, body | body_patch, path, headers | header_patch, grant,
+                                     run_id="claude", product="signoz-agent")
+        self.assertEqual(self.fake.calls, [])
+
+    def test_opensre_validates_builtins_before_filtering(self):
+        fixture = CAPTURED_REQUESTS["opensre"]
+        payload = fixture["body"]
+        grant = self.open_grant("opensre", "opensre", CAPTURED_GRANTS["opensre"])
+        for tool in (TOOL | {"name": "unknown"}, TOOL | {"name": "shell_run", "type": "web_search_20250305"},
+                     TOOL | {"name": "tool_search", "defer_loading": "true"}):
+            self.assert_rejected("tool_declaration", payload | {"tools": [tool]}, fixture["path"], fixture["headers"],
+                                 grant, run_id="opensre", product="opensre")
+        self.assertEqual(self.fake.calls, [])
+
+    def test_manual_thinking_fits_output_budget(self):
+        for thinking in ({"type": "enabled", "budget_tokens": 4096}, {"type": "enabled", "budget_tokens": 25_000},
+                         {"type": "enabled", "budget_tokens": 1023}, {"type": "enabled"},
+                         {"type": "adaptive", "budget_tokens": 2048}):
+            self.assert_rejected("request_options", PAYLOAD | {"max_tokens": 4096, "thinking": thinking})
+        self.assertEqual(self.fake.calls, [])
+        payload = PAYLOAD | {"max_tokens": 4096, "thinking": {"type": "enabled", "budget_tokens": 2048}}
+        status, _ = self.post(payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.fake.calls[-1][2]["thinking"], payload["thinking"])
 
     def assert_rejected(self, rule, payload=PAYLOAD, path="/v1/messages", headers=None,
                         grant=None, run_id="run", product="product-a"):

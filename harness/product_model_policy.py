@@ -7,6 +7,29 @@ MESSAGE_FIELDS = {
     "model", "messages", "max_tokens", "system", "tools", "tool_choice", "thinking", "temperature",
     "top_p", "top_k", "stop_sequences", "stream", "output_config", "cache_control",
 }
+MAX_OUTPUT_TOKENS = 12_000
+CLAUDE_CLIENTS = {"nuphos-claude", "signoz-agent"}
+CLAUDE_BETAS = {
+    "claude-code-20250219",
+    "interleaved-thinking-2025-05-14",
+    "context-management-2025-06-27",
+    "thinking-token-count-2026-05-13",
+    "effort-2025-11-24",
+}
+CLAUDE_CONTEXT = {"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]}
+# The pinned OpenSRE CLI advertises these built-ins even with an empty workspace.
+# Known built-ins outside the grant can be removed. Unknown declarations still fail closed.
+OPENSRE_BUILTINS = frozenset("""
+    analyze_github_ci_reliability analyze_local_repositories apply_patch ask_hosted_gateway
+    ask_user_choice cancel_hosted_gateway_prompt check_hosted_gateway cli_exec code_implement
+    count_files edit_scheduled_loop execute_python_code get_sre_guidance list_files list_scheduled_loops
+    memory_forget memory_recall memory_remember propose_scheduled_delivery read_file
+    read_structured_file repository_preferences resolve_merge_conflicts run_scheduled_loop
+    scan_github_ci_health scan_local_git_workspace schedule_prompt_loop search_files
+    session_goal_complete session_goal_set shell_run skill_view start_hosted_gateway
+    stop_hosted_gateway stop_scheduled_loop tool_search update_plan work_task_add
+    work_task_complete work_task_list work_task_prioritize work_task_schedule_checkin work_task_update
+""".split())
 MODEL_ROUTES = {
     "/v1/messages": "/v1/messages",
     "/v1/messages/count_tokens": "/v1/messages/count_tokens",
@@ -80,27 +103,56 @@ class ProductModelPolicy:
         if path not in MODEL_ROUTES:
             raise ProviderToolDisallowed("route")
         if headers is not None:
-            if headers.get_all("anthropic-beta"):
-                raise ProviderToolDisallowed("beta_header")
-            if headers.get_all("anthropic-version", []) not in ([], ["2023-06-01"]):
+            beta = headers.get_all("anthropic-beta", [])
+            if beta:
+                names = [name.strip() for name in beta[0].split(",")]
+                if (self.product_id not in CLAUDE_CLIENTS or len(beta) != 1
+                        or len(names) != len(set(names)) or not set(names) <= CLAUDE_BETAS):
+                    raise ProviderToolDisallowed("beta_header")
+            version = headers.get_all("anthropic-version", [])
+            if version not in ([], ["2023-06-01"]) and not (
+                self.product_id == "opensre" and version == ["2026-10-21"]
+            ):
                 raise ProviderToolDisallowed("version_header")
         return MODEL_ROUTES[path]
 
-    def validate(self, payload):
-        if not fields(payload, MESSAGE_FIELDS):
+    def prepare(self, payload):
+        fields_allowed = MESSAGE_FIELDS
+        if self.product_id in CLAUDE_CLIENTS:
+            fields_allowed = MESSAGE_FIELDS | {"metadata", "context_management"}
+        if not fields(payload, fields_allowed):
             raise ProviderToolDisallowed("request_fields")
-        tools = payload.get("tools", [])
+        if "metadata" in payload:
+            metadata = payload["metadata"]
+            if (not fields(metadata, {"user_id"}) or not isinstance(metadata.get("user_id"), str)
+                    or not 0 < len(metadata["user_id"]) <= 1024):
+                raise ProviderToolDisallowed("request_options")
+        if "context_management" in payload and payload["context_management"] != CLAUDE_CONTEXT:
+            raise ProviderToolDisallowed("request_options")
+        clean = {key: value for key, value in payload.items() if key in MESSAGE_FIELDS}
+        if (self.product_id == "opensre" and type(clean.get("max_tokens")) is int
+                and clean["max_tokens"] == 25_000):
+            # This pinned SDK builder hardcodes its default. Keep the shared ceiling.
+            clean["max_tokens"] = MAX_OUTPUT_TOKENS
+        tools = clean.get("tools", [])
         if not isinstance(tools, list):
             raise ProviderToolDisallowed("tool_declaration")
-        names = {self._declaration(tool) for tool in tools}
-        if len(names) != len(tools):
-            raise ProviderToolDisallowed("tool_declaration")
-        if "tool_choice" in payload:
-            self._choice(payload["tool_choice"], names)
+        declarations = {}
+        for tool in tools:
+            tool = self._declaration(tool)
+            name = tool["name"]
+            if name in declarations:
+                raise ProviderToolDisallowed("tool_declaration")
+            declarations[name] = tool
+        names = self.tool_names & declarations.keys()
+        if "tools" in clean:
+            clean["tools"] = [tool for name, tool in declarations.items() if name in names]
+        if "tool_choice" in clean:
+            self._choice(clean["tool_choice"], names)
         system = payload.get("system", "")
         if not isinstance(system, str) and not (isinstance(system, list) and all(map(text_block, system))):
             raise ProviderToolDisallowed("system_content")
-        self._options(payload)
+        self._options(clean)
         messages = payload.get("messages")
         if not isinstance(messages, list) or not messages:
             raise ProviderToolDisallowed("message_shape")
@@ -114,20 +166,30 @@ class ProductModelPolicy:
                 raise ProviderToolDisallowed("message_content")
             for block in content:
                 self._block(block, message["role"])
+        return clean
 
     def _declaration(self, tool):
+        if self.product_id == "opensre" and isinstance(tool, dict) and "defer_loading" in tool:
+            if tool["defer_loading"] is not True:
+                raise ProviderToolDisallowed("tool_declaration")
+            tool = {key: value for key, value in tool.items() if key != "defer_loading"}
         if not fields(tool, CLIENT_TOOL_FIELDS) or tool.get("type", "custom") != "custom":
             raise ProviderToolDisallowed("tool_declaration")
         name = tool.get("name")
         schema = tool.get("input_schema")
-        if (not isinstance(name, str) or name not in self.tool_names
+        if (self.product_id == "nuphos-claude" and name in ("Bash", "Skill") and isinstance(schema, dict)
+                and schema.get("$schema") == "https://json-schema.org/draft/2020-12/schema"):
+            schema = {key: value for key, value in schema.items() if key != "$schema"}
+            tool = tool | {"input_schema": schema}
+        known = self.tool_names | OPENSRE_BUILTINS if self.product_id == "opensre" else self.tool_names
+        if (not isinstance(name, str) or name not in known
                 or not local_schema(schema) or schema.get("type") != "object"):
             raise ProviderToolDisallowed("tool_declaration")
         if ("cache_control" in tool and not cache_control(tool["cache_control"])
                 or "strict" in tool and type(tool["strict"]) is not bool
                 or "description" in tool and not isinstance(tool["description"], str)):
             raise ProviderToolDisallowed("tool_declaration")
-        return name
+        return tool
 
     @staticmethod
     def _choice(choice, names):
@@ -159,8 +221,15 @@ class ProductModelPolicy:
             thinking = payload["thinking"]
             if (not fields(thinking, {"type", "budget_tokens", "display"})
                     or thinking.get("type") not in ("enabled", "disabled", "adaptive")
-                    or "budget_tokens" in thinking and type(thinking["budget_tokens"]) is not int
                     or "display" in thinking and thinking["display"] not in ("summarized", "omitted")):
+                raise ProviderToolDisallowed("request_options")
+            if thinking["type"] == "enabled":
+                budget = thinking.get("budget_tokens")
+                limit = payload.get("max_tokens", MAX_OUTPUT_TOKENS)
+                if (type(budget) is not int or type(limit) is not int
+                        or not 1024 <= budget < min(limit, MAX_OUTPUT_TOKENS)):
+                    raise ProviderToolDisallowed("request_options")
+            elif "budget_tokens" in thinking:
                 raise ProviderToolDisallowed("request_options")
         if "output_config" in payload:
             config = payload["output_config"]

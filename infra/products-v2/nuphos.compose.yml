@@ -2,17 +2,43 @@ services:
   mongo:
     image: docker.io/library/mongo:8.0.32@sha256:d0d926f94df099bff534b7ee5b5986458131a22489dfff8664509af0c1e2ca9c
   rustfs:
+    networks: !override [data]
+    ports: !reset []
     image: docker.io/rustfs/rustfs:1.0.0@sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff
   backend:
+    ports: !reset []
     image: sre-bench-products-v2/nuphos-backend:3575b08463fd
     build: !reset null
     environment:
       NUPHOS_TELEMETRY_KEY: ""
   runtime:
+    ports: !reset []
     image: ghcr.io/nuphos/runtime:0.1.90-claude-code@sha256:db0d156e32c5c780dcba4f0b48fe586865f22b223768b2de5e63f68d44e60777
     environment:
       DISABLE_AUTOUPDATER: "1"
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+      CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"
+      ENABLE_TOOL_SEARCH: "false"
+      ENABLE_CLAUDEAI_MCP_SERVERS: "false"
+      ANTHROPIC_BASE_URL: http://product-ports:8081
+  product-ports:
+    image: nginxinc/nginx-unprivileged:1.28.2-alpine@sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8
+    user: "${SREBENCH_NUPHOS_UID:?set to the local coordinator uid}:${SREBENCH_NUPHOS_GID:?set to the local coordinator gid}"
+    entrypoint: [nginx, -g, "daemon off;"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [backend]
+    volumes:
+      - "${SREBENCH_NUPHOS_PROXY_CONFIG:?absolute nuphos-proxy.conf path}:/etc/nginx/nginx.conf:ro"
+      - "${SREBENCH_NUPHOS_SOCKETS:?private coordinator socket directory}:/run/benchmark"
 networks:
   default:
     internal: true
+    driver_opts: &isolated
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.gateway_mode_ipv6: isolated
+  data:
+    internal: true
+    driver_opts: *isolated
