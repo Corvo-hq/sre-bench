@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sre-bench-product-coordinator
+  namespace: sre-bench-product-runner
+  labels:
+    sre-bench: "true"
+    sre-bench-card: k656
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: product-runtime-coordinator
+  namespace: sre-bench-product-runtimes
+  labels:
+    sre-bench: "true"
+    sre-bench-card: k656
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: product-runtime-launch
+subjects:
+  - kind: ServiceAccount
+    name: sre-bench-product-coordinator
+    namespace: sre-bench-product-runner

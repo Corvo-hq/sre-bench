@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
+from demo_products import adapters
 from demo_products.__main__ import telemetry_key
 from demo_products.coordinator import OUTPUT_TOKENS, analyze, model_service
 from demo_products.isolated import ContainerLauncher, product_pod
@@ -223,15 +225,31 @@ class ProductAdapterTests(unittest.TestCase):
     def test_pinned_product_images_with_fake_upstream(self):
         manifest = json.loads(Path(os.environ["SRE_BENCH_TEST_PRODUCT_IMAGES"]).read_text())
         self.assertEqual(set(manifest), set(PRODUCTS))
-        rows = analyze(RUN, self.snapshot, ContainerLauncher(manifest), self.reader, self.results,
+        kubeconfig = os.environ.get("SRE_BENCH_TEST_PRODUCT_KUBECONFIG")
+        context = os.environ.get("SRE_BENCH_TEST_PRODUCT_CONTEXT")
+        self.assertEqual(bool(kubeconfig), bool(context), "Supply both Kubernetes test settings")
+        launcher = ContainerLauncher(manifest, kubeconfig, context)
+        if launcher.kubernetes:
+            identity = json.loads(launcher.call(["auth", "whoami", "-o", "json"]))["status"]["userInfo"]["username"]
+            self.assertEqual(identity, "system:serviceaccount:sre-bench-product-runner:sre-bench-product-coordinator")
+        rows = analyze(RUN, self.snapshot, launcher, self.reader, self.results,
                        self.gateway, self.journal, self.kill)
         self.assertEqual([(row["status"], row["summary"]) for row in rows], [("completed", ANSWER)] * 4)
-        self.assertEqual(len(self.audit()), 4)
+        audit = self.audit()
+        self.assertEqual({event["product_id"] for event in audit}, set(PRODUCTS))
+        for event in audit:
+            self.assertEqual(event["image"], manifest[event["product_id"]])
+            self.assertEqual(event["identity"]["product"], event["product_id"])
+            self.assertEqual(event["model"], SONNET)
+            self.assertEqual(event["prompt_sha256"], sha256(adapters.QUESTION.encode()).hexdigest())
         self.assertGreaterEqual(len(self.upstream.generated), 4)
         for call in self.upstream.generated:
             self.assertEqual(call["model"], SONNET)
             self.assertLessEqual(call["max_tokens"], OUTPUT_TOKENS)
             self.assertNotIn("tools", call)
+            prompt = json.dumps(call["messages"])
+            self.assertNotIn(TRACE, prompt)
+            self.assertNotIn(SPAN, prompt)
 
     @unittest.skipUnless(os.environ.get("SRE_BENCH_DOCKER_ISOLATION_TEST") == "1", "Docker isolation test is opt-in")
     def test_four_products_in_disposable_containers(self):
