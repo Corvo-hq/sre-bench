@@ -11,6 +11,7 @@ from . import webhook
 from .adapters import AgentRequest
 from .evidence import KINDS, encode
 from .gateway import BudgetLimit, SONNET, UpstreamFailure
+from .product_model_policy import ProductModelPolicy, ProviderToolDisallowed
 from .runner import Stopped
 
 BODY_LIMIT = 1_000_000
@@ -24,6 +25,7 @@ class Grant:
     target: object
     revoked: Event
     writes: object
+    model_policy: ProductModelPolicy | None = None
 
 
 class RunService:
@@ -46,12 +48,12 @@ class RunService:
     def _digest(token):
         return sha256(token.encode()).digest()
 
-    def _grant(self, run_id, purpose, check, target, revoked, writes):
+    def _grant(self, run_id, purpose, check, target, revoked, writes, *, model_policy=None):
         token = token_urlsafe(32)
-        self.grants[self._digest(token)] = Grant(run_id, purpose, check, target, revoked, writes)
+        self.grants[self._digest(token)] = Grant(run_id, purpose, check, target, revoked, writes, model_policy)
         return token
 
-    def open(self, run, event, tools, deadline, check):
+    def open(self, run, event, tools, deadline, check, *, model_policy: ProductModelPolicy | None = None):
         if not self.base_url:
             raise RuntimeError("Run service is not listening")
         self.gateway.budget.preflight()
@@ -65,7 +67,8 @@ class RunService:
 
         broker = self.broker_factory(run, active) if run.track == "native" and self.broker_factory else None
         with self.lock:
-            model_token = self._grant(run.id, "model", active, deadline, revoked, writes)
+            model_token = self._grant(run.id, "model", active, deadline, revoked, writes,
+                                      model_policy=model_policy)
             evidence_token = self._grant(run.id, "evidence", active, tools, revoked, writes) if tools else None
             broker_token = self._grant(run.id, "broker", active, broker, revoked, writes) if broker else None
         return AgentRequest(
@@ -86,7 +89,7 @@ class RunService:
             with writer:
                 pass
 
-    def dispatch(self, path, token, payload):
+    def dispatch(self, path, token, payload, *, headers=None):
         digest = self._digest(token)
         if path == "/webhooks/alertmanager":
             if digest != self.webhook_digest:
@@ -98,11 +101,8 @@ class RunService:
         if grant is None:
             raise PermissionError("Invalid run capability")
         grant.check()
-        if path in {"/v1/messages", "/v1/messages/count_tokens"} and grant.purpose == "model":
-            if path.endswith("/count_tokens"):
-                count = self.gateway.request(grant.run_id, self.model, payload, grant.target, grant.check, True)
-                return {"input_tokens": count}
-            return self.gateway.request(grant.run_id, self.model, payload, grant.target, grant.check)
+        if grant.purpose == "model":
+            return self._model(grant, path, payload, headers)
         if path == "/actions" and grant.purpose == "broker":
             with grant.writes:
                 grant.check()
@@ -112,6 +112,22 @@ class RunService:
             grant.check()
             return result
         raise PermissionError("Capability does not authorize this endpoint")
+
+    def _model(self, grant, path, payload, headers):
+        policy = grant.model_policy
+        try:
+            if policy is not None:
+                path = policy.route(path, headers)
+            elif path not in {"/v1/messages", "/v1/messages/count_tokens"}:
+                raise PermissionError("Capability does not authorize this endpoint")
+            count_only = path == "/v1/messages/count_tokens"
+            result = self.gateway.request(grant.run_id, self.model, payload, grant.target, grant.check,
+                                          count_only, model_policy=policy)
+        except ProviderToolDisallowed as error:
+            self.journal.append(grant.run_id, "model_policy_rejected", product_id=policy.product_id,
+                                rule=error.rule)
+            raise
+        return {"input_tokens": result} if count_only else result
 
     @staticmethod
     def _mcp(tools, payload):
@@ -179,7 +195,12 @@ class RunService:
                     payload = json.loads(self.rfile.read(length))
                     if not isinstance(payload, dict):
                         raise ValueError("Expected a JSON object")
-                    result = service.dispatch(self.path, token, payload)
+                    result = service.dispatch(self.path, token, payload, headers=self.headers)
+                except ProviderToolDisallowed as error:
+                    self._write(400, encode({"type": "error", "error": {
+                        "type": "provider_tool_disallowed", "message": str(error),
+                    }}))
+                    return
                 except PermissionError:
                     self._write(403, encode({"error": "Capability or operation rejected"}))
                     return

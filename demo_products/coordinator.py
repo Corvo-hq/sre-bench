@@ -43,7 +43,7 @@ def model_service(gateway, journal, kill):
     from harness.service import RunService
 
     class ProductService(RunService):
-        def dispatch(self, path, token, payload):
+        def dispatch(self, path, token, payload, *, headers=None):
             # The product runtimes submit their usual client metadata and tool lists.
             # Keep the declared model and text conversation while bounding output.
             if path in {"/v1/messages?beta=true", "/v1/messages/count_tokens?beta=true"}:
@@ -54,7 +54,7 @@ def model_service(gateway, journal, kill):
             if type(maximum) is not int or maximum < 1:
                 raise ValueError("Invalid output token limit")
             clean["max_tokens"] = min(maximum, OUTPUT_TOKENS)
-            return super().dispatch(path, token, clean)
+            return super().dispatch(path, token, clean, headers=headers)
 
     return ProductService(gateway, journal, kill, {}, token_urlsafe(32))
 

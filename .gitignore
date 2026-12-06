@@ -7,3 +7,4 @@ __pycache__/
 *.tfstate
 *.tfstate.*
 *.tfplan
+products-v2-images.json
