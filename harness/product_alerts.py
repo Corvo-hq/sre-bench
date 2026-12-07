@@ -62,7 +62,7 @@ class ProductTrigger:
                  "endsAt": "0001-01-01T00:00:00Z", "updatedAt": self.delivery.received_at,
                  "fingerprint": self.delivery.fingerprint,
                  "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
-                 "annotations": {**payload["annotations"], "summary": alert["summary"],
+                 "receivers": [], "annotations": {**payload["annotations"], "summary": alert["summary"],
                                  "window_start": alert["window"]["start"],
                                  "window_end": alert["window"]["end"]}}]
 

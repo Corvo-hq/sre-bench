@@ -160,6 +160,7 @@ class CandidateVerifier:
         saved = facts["catalog_cpu_saved"]
         if saved["lane"] != lane.name or quantity(old) != quantity(saved["target"]):
             raise ValueError("Candidate base does not represent the injected Catalog")
+        expected_request = quantity(workload(candidate.base_manifest, lane)["requests"]["cpu"])
         baseline = facts["candidate_baseline_sealed"]
         ceiling = Fraction(baseline["numerator"], baseline["denominator"])
         self.journal.append(run, "candidate_verification_started", lane=lane.name, pr=candidate.number,
@@ -170,7 +171,8 @@ class CandidateVerifier:
         def read_injected():
             check()
             state = self.catalog.read(lane)
-            if state.uid != saved["previous"]["uid"] or state.cpu_limit != saved["target"] or not state.ready:
+            if (state.uid != saved["previous"]["uid"] or state.cpu_limit != saved["target"]
+                    or quantity(state.cpu_request) != expected_request or not state.ready):
                 raise RuntimeError("Catalog is no longer in the expected injected state")
             return state
 

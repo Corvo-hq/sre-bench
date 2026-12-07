@@ -161,3 +161,5 @@ Computer use 在正式輸出封存後操作同一已完成事件和角色，依�
 `harness.live.product_candidate.CandidateVerifier` 接收 coordinator 取得的固定 PR base/head、完整變更路徑及正規化的 Deployment render。GitHub App 與 render 憑證留在進程外的提案代理。驗證器只接受 Catalog CPU limit 的差異，要求同 run 的原生告警和預先封存的 600 秒基線。Runner 先透過 `ProductInvestigation.seal_baseline` 接收獨立取樣，再用 `verify_candidate` 接收當輪的候選。正式取樣要提供每個 15 秒窗的 offered load、SLO 樣本數、健康／breach、同 Pod 世代的 CFS 分子／分母，以及 rollout 後所有就緒 Pod 的實際限制。既有只回報正向 throttling 的 pilot 資料不足以計算比例。缺分母、窗不連續、降載、重啟對照回穩或訂單對帳未完成時無法判定修正有效。
 
 CPU limit 寫入前以同一 Lease 核對 UID、resourceVersion、CPU request 和現有 cap，將 undo intent 寫進 journal。既有 R06 restore 先撤回候選，再撤回故障。報告可預覽 `verified`，正式結果須等該輪清理與 Lease 釋放完成才可發布。
+
+`harness.live.product_launch` 將上述輸入接到原生傳輸。P01/P03/P04 由既有隔離程序啟動器代跑固定 CLI 命令，P04 只將單輪的唯讀 Alertmanager origin 轉送到產品容器。P02 由 coordinator 對單輪 `alerts.sock` 發送一次原生 webhook，取得 2xx 後等待該 thread 的結果。失敗或逾時保留在該輪，禁止以同一輪重送觸發。假上游測試涵蓋 stdin、Unix socket、限單輪的 Alertmanager GET 與撤銷後拒絕。
