@@ -25,6 +25,10 @@ def millicores(quantity: str) -> Decimal:
     return Decimal(quantity) * 1000
 
 
+def same_limit(left, right):
+    return left == right or bool(left and right and millicores(left) == millicores(right))
+
+
 class CatalogCPUClient:
     def __init__(self, kubeconfig: Path, context: str, dry_run=False):
         if not kubeconfig.is_absolute() or not context.startswith(CONTEXT_PREFIX) or not (
@@ -119,6 +123,55 @@ class CatalogCPUFault:
         return next((event["payload"] for event in self.journal.events(run_id)
                      if event["kind"] == "catalog_cpu_saved" and event["payload"]["lane"] == lane.name), None)
 
+    def prepare_healthy(self, lane: Lane, run_id: str, cap: int):
+        active = self.client.read(lane)
+        if (type(cap) is not int or cap <= 0 or not active.ready or not active.cpu_request
+                or cap < millicores(active.cpu_request)):
+            raise ValueError("A ready Catalog and a finite healthy CPU cap are required")
+        if any(event["kind"] == "catalog_healthy_cpu_intent" for event in self.journal.events(run_id)):
+            raise RuntimeError("This run already set up its healthy Catalog cap")
+        target = f"{cap}m"
+        self.journal.append(run_id, "catalog_healthy_cpu_intent", lane=lane.name, uid=active.uid,
+                            previous=active.cpu_limit, target=target, request=active.cpu_request)
+        if not same_limit(active.cpu_limit, target):
+            self.client.change(lane, active, target)
+
+    def confirm_healthy_cap(self, lane: Lane, run_id: str):
+        intent = self._healthy_intent(run_id)
+        if intent is None:
+            raise RuntimeError("Healthy Catalog cap has not been recorded")
+        active = self._healthy_state(lane, intent)
+        if not active.ready or not same_limit(active.cpu_limit, intent["target"]):
+            raise RuntimeError("Catalog is not ready under the declared healthy CPU cap")
+        self.journal.append(run_id, "catalog_healthy_cpu_confirmed", lane=lane.name,
+                            cap=active.cpu_limit, uid=active.uid)
+
+    def restore_healthy(self, lane: Lane, run_id: str):
+        intent = self._healthy_intent(run_id)
+        if intent is None:
+            return
+        active = self._healthy_state(lane, intent)
+        original = intent["previous"]
+        if not same_limit(active.cpu_limit, original):
+            if not same_limit(active.cpu_limit, intent["target"]):
+                raise RuntimeError("Catalog CPU limit changed outside the healthy setup")
+            self.client.change(lane, active, original)
+            active = self._healthy_state(lane, intent)
+        if not same_limit(active.cpu_limit, original):
+            raise RuntimeError("Catalog CPU limit did not return to its pre-run value")
+        self.journal.append(run_id, "catalog_healthy_cpu_restored", lane=lane.name, uid=active.uid,
+                            cap=intent["target"], previous=original or None, observed=active.cpu_limit or None)
+
+    def _healthy_intent(self, run_id):
+        return next((event["payload"] for event in self.journal.events(run_id)
+                     if event["kind"] == "catalog_healthy_cpu_intent"), None)
+
+    def _healthy_state(self, lane, intent):
+        active = self.client.read(lane)
+        if (lane.name, active.uid, active.cpu_request) != (intent["lane"], intent["uid"], intent["request"]):
+            raise RuntimeError("Catalog identity or CPU request changed during healthy setup")
+        return active
+
     def inject(self, lane: Lane, run_id: str, intensity: int):
         if type(intensity) is not int or intensity not in {60, 150, 200, 300}:
             raise ValueError("CPU limit is outside the allowed R06 variant")
@@ -130,6 +183,12 @@ class CatalogCPUFault:
         saved = self._stored(run_id, lane)
         target = f"{intensity}m"
         if saved is None:
+            healthy = self._healthy_intent(run_id)
+            if healthy is not None and (
+                (lane.name, active.uid, active.cpu_request) != (healthy["lane"], healthy["uid"], healthy["request"])
+                or not same_limit(active.cpu_limit, healthy["target"])
+            ):
+                raise RuntimeError("Catalog no longer has the declared healthy CPU cap")
             if active.cpu_limit and millicores(active.cpu_limit) <= intensity:
                 raise ValueError("R06 must lower the Catalog CPU cap")
             saved = {"lane": lane.name, "previous": asdict(active), "target": target}

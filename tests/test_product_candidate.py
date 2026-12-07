@@ -150,3 +150,43 @@ class CandidateTests(unittest.TestCase):
         driver.restore(LANE, "run")
         driver.restore(LANE, "run")
         self.assertEqual(self.catalog.writes, ["60m", "750m"])
+
+
+class HealthyCatalogCapTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.journal = Journal(Path(temp.name) / "journal.sqlite")
+        self.catalog = Catalog()
+        self.catalog.active = replace(self.catalog.active, cpu_limit="")
+        self.driver = CatalogCPUFault(self.catalog, self.journal)
+
+    def test_healthy_cap_then_fault_then_original_configuration(self):
+        self.driver.prepare_healthy(LANE, "run", 500)
+        self.driver.confirm_healthy_cap(LANE, "run")
+        self.driver.inject(LANE, "run", 60)
+        self.driver.restore(LANE, "run")
+        self.driver.restore_healthy(LANE, "run")
+        self.driver.restore_healthy(LANE, "run")
+        self.assertEqual(self.catalog.writes, ["500m", "60m", "500m", ""])
+        facts = {event["kind"]: event["payload"] for event in self.journal.events("run")}
+        self.assertEqual(facts["catalog_healthy_cpu_confirmed"]["cap"], "500m")
+        self.assertIsNone(facts["catalog_healthy_cpu_restored"]["observed"])
+
+    def test_recovery_can_revert_a_cap_applied_before_the_baseline(self):
+        self.catalog.active = replace(self.catalog.active, cpu_limit="800m")
+        self.catalog.fail_write = True
+        with self.assertRaises(OSError):
+            self.driver.prepare_healthy(LANE, "run", 500)
+        CatalogCPUFault(self.catalog, self.journal).restore_healthy(LANE, "run")
+        self.assertEqual(self.catalog.writes, ["500m", "800m"])
+
+    def test_external_cap_change_blocks_injection_and_cleanup(self):
+        self.driver.prepare_healthy(LANE, "run", 500)
+        self.catalog.active = replace(self.catalog.active, cpu_limit="650m")
+        with self.assertRaises(RuntimeError):
+            self.driver.inject(LANE, "run", 60)
+        with self.assertRaises(RuntimeError):
+            self.driver.restore_healthy(LANE, "run")
+        self.assertEqual(self.catalog.writes, ["500m"])
+        self.assertNotIn("catalog_healthy_cpu_restored", {event["kind"] for event in self.journal.events("run")})

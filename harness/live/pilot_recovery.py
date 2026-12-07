@@ -35,7 +35,7 @@ def recover(args):
     if released_after_cleanup(lease, journal, run):
         journal.append(run, "pilot_lease_released", source="pilot-recovery", lane=lane.name)
         return
-    controls, lifecycle, injector = clients(args, journal)
+    controls, lifecycle, injector, catalog_cpu = clients(args, journal)
 
     with writer(lease, journal, run, "pilot", recovery=True) as fence:
         with local_locks(fence, journal.path.parent / f"k656-queue-{lane.name}.lock",
@@ -50,6 +50,7 @@ def recover(args):
                 raise RuntimeError("Lane contains a different run's active work")
             if profile:
                 injector.restore(lane, run)
+            catalog_cpu.restore_healthy(lane, run)
             plan = facts.get("reset_generation", {})
             archive_observations(journal, controls, lane, run, "pilot-recovery")
             mechanism = injector.catalog.get(attempt.get("mechanism"))

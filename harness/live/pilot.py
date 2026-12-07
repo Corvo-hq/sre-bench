@@ -76,12 +76,17 @@ def fault_orders(reported, observed, run, started, recovered):
 
 def pilot(args, *, investigation=None):
     mechanism, planned = planned_run(args)
-    if investigation is not None and args.fault != "R06":
-        raise ValueError("Formal product investigation is scoped to R06")
+    if investigation is not None:
+        if args.fault != "R06":
+            raise ValueError("Formal product investigation is scoped to R06")
+        cap = investigation.healthy_cpu_millicores
+        if type(cap) is not int or cap <= args.intensity or not callable(investigation.seal_baseline):
+            raise ValueError("Formal R06 requires a fixed healthy cap above the injected cap and a baseline sampler")
     journal = Journal(args.journal.resolve())
     run = uuid4().hex
     Budget(journal).preflight()
-    with writer(lease_for(args), journal, run, "pilot") as fence:
+    role = "pilot" if investigation is None else "formal"
+    with writer(lease_for(args), journal, run, role) as fence:
         with local_locks(fence, journal.path.parent / f"k656-queue-{args.lane.name}.lock",
                          journal.path.parent / f"{args.lane.name}.lock"):
             return run_pilot(args, journal, run, fence, mechanism, planned, investigation=investigation)
@@ -94,7 +99,7 @@ def clients(args, journal):
     injector = Injector(controls, load_catalog(), {"catalog-cpu-cap": driver,
                                                    "kafka-producer-cap": KafkaQuotaFault(controls),
                                                    "ledger-row-hold": postgres_lock.PostgresLockFault(controls)})
-    return controls, lifecycle, injector
+    return controls, lifecycle, injector, driver
 
 
 def planned_run(args):
@@ -119,7 +124,7 @@ def planned_run(args):
 def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=None):
     lane = args.lane
     budget = Budget(journal)
-    controls, lifecycle, injector = clients(args, journal)
+    controls, lifecycle, injector, catalog_cpu = clients(args, journal)
     if controls.read(lane)[1] is not None or lifecycle.active_generation(lane):
         raise RuntimeError("Existing profile or lifecycle generation requires recovery")
     if args.fault == "T22":
@@ -272,6 +277,14 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
             if facts.get("dns_tls") is not True or facts.get("events") is not True or facts.get("namespace") != lane.namespace:
                 raise RuntimeError("Lane observer did not verify its private Gateway and event access")
             fresh_checks = [*fresh_checks, "dns_tls"]
+        if investigation is not None:
+            stage = "product_healthy_cpu"
+            check_active()
+            catalog_cpu.prepare_healthy(lane, run, investigation.healthy_cpu_millicores)
+            wait_ready(controls, lane, "product-catalog")
+            check_active()
+            catalog_cpu.confirm_healthy_cap(lane, run)
+            stage = "reset"
         if args.catalog_cpu_observer:
             def cpu_smoke():
                 logs = command(controls, lane, ["logs", "deploy/product-catalog", "-c", "product-catalog",
@@ -393,6 +406,7 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
                 raise RuntimeError("A different profile now owns the lane")
             if "inject" in stages:
                 wait_for_restored_workload()
+            catalog_cpu.restore_healthy(lane, run)
             archive_observations(journal, controls, lane, run, "pilot-runner")
 
             def confirm_cleanup():
