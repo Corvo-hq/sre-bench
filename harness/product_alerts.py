@@ -2,11 +2,13 @@
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
+from http.client import HTTPConnection
 import json
 import math
 import re
 from threading import Lock
 import time
+from urllib.parse import urlencode
 
 ALERT_NAME = "CheckoutLatency"
 TASK = ("調查這則告警，只查授權的 lane 和時間窗。自行使用可用工具取證，"
@@ -14,6 +16,29 @@ TASK = ("調查這則告警，只查授權的 lane 和時間窗。自行使用�
         "若證據支持修正，使用 sandbox 工具提出一份候選 PR。"
         "透過此部署可用的產品通知入口給出影響、證據與下一步。")
 SOURCES = {"alertmanager", "signoz"}
+
+
+def local_prometheus(port):
+    """Read the fixed Prometheus instant API over a trusted loopback forward."""
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("A loopback Prometheus port is required")
+
+    def read(query, at):
+        path = "/api/v1/query?" + urlencode({"query": query, "time": at})
+        connection = HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request("GET", path)
+            response = connection.getresponse()
+            if response.status != 200:
+                raise RuntimeError("Prometheus instant query failed")
+            body = response.read(1_000_001)
+            if len(body) > 1_000_000:
+                raise RuntimeError("Prometheus instant query response is too large")
+            return json.loads(body)
+        finally:
+            connection.close()
+
+    return read
 
 
 def utc(epoch):
