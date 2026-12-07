@@ -39,6 +39,53 @@ python -m demo_products run \
 - 每個產品所見的 HTTP 入口只綁自己容器的 `127.0.0.1`。coordinator 用 stdio 或 `kubectl exec -i` 將指定模型 POST 路徑轉給自己的 loopback gateway。SigNoz MCP 的連線範圍只有相容端點單一 POST 路徑，使用獨立 trace 憑證。產品無法指定轉送目標，更不需直接存取模型或觀測後端。
 - S07 前在正式執行環境逐個產品驗證：可寫各自暫存、根目錄不可寫、其他產品與 coordinator 的 sentinel 檔及程序不可見、kubeconfig/Secret/journal/holdout 不可讀、無 ServiceAccount token、無 Docker socket、無其他網路介面。從產品容器給控制台、私有 reader、Kubernetes API、node/metadata IP、DNS 與外部 IP 的連線均應失敗。允許的 loopback 路徑應成功，其他路徑及錯誤憑證應失敗。比對 journal 的版本、模型與 prompt，確認產品視圖未出現原始 trace ID 或控制服務遙測。若叢集環境無法提供此邊界，叢集模式維持停用。
 
+### RuntimeClass 安裝條件
+
+[RuntimeClass](../infra/product-runtimes/runtime-class.yaml) 使用 `runsc-loopback` handler。節點必須先有實際的 CRI handler，並以節點池設定持久化 `sre-bench-role=product-runtime`、`sre-bench-runtime=runsc-loopback` 和 `sre-bench-role=product-runtime:NoSchedule`。RuntimeClass 的 selector 與 toleration 會加入每個產品 Pod。現有 lane 和觀測池維持原配置。RuntimeClass 名稱和 NetworkPolicy 都不會改變容器內的網路介面。
+
+可管理 containerd 2.x 設定的節點，使用已安裝的 gVisor containerd shim，將以下 runtime 加進既有 containerd 設定。只在節點通過實測後加上上述標籤。
+
+```toml
+[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc-loopback]
+  runtime_type = "io.containerd.runsc.v1"
+[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc-loopback.options]
+  TypeUrl = "io.containerd.runsc.v1.options"
+  ConfigPath = "/etc/containerd/runsc-loopback.toml"
+```
+
+`/etc/containerd/runsc-loopback.toml` 的內容如下。 [gVisor containerd shim 設定](https://gvisor.dev/docs/user_guide/containerd/configuration/)
+
+```toml
+[runsc_config]
+  network = "none"
+```
+
+GKE Standard 的受管 Sandbox 可在新 node pool 啟用 `gvisor`，GKE 支援的 containerd 設定未開放註冊上述 handler 或傳入 `runsc` 網路參數。新增受管 Sandbox pool 本身無法滿足 loopback 條件。K656 必須先確認平台能持久提供該 handler，並重新讀取 `CPUS_ALL_REGIONS` 與區域機型配額。依最後紀錄，兩台 lane 節點加一台觀測節點各 4 vCPU，規劃值已是 12 vCPU。若另加一台同規格節點，規劃值升至 16 vCPU，還要另計換機餘量。需要新增或調整 node pool 時，先把平台方案及配額需求交給負責人決定。 [GKE Sandbox](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/sandbox-pods) · [GKE 支援的 containerd 設定](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/customize-containerd-configuration)
+
+### 安裝 RBAC 與實測
+
+1. 用專用 kubeconfig/context 確認 `sre-bench-product-runner` 已由私有 reader 的部署建立。確認 handler 與節點符合上節條件後，按順序套用 `infra/product-runtimes/` 下的 `isolation.yaml`、`runtime-class.yaml`、`coordinator.yaml`。最後一份建立 `sre-bench-product-runner/sre-bench-product-coordinator` ServiceAccount，將它綁到 runtime namespace 的既有 Role。受信任的 coordinator Pod 明確指定這個 ServiceAccount，使用短效投影 token 與專用 kubeconfig。只在 coordinator 掛載觀測憑證及私有儲存，並確認它可連 Kubernetes API、私有 reader 及已核准的模型入口。
+2. 在 coordinator 的私有暫存目錄各建一個代表 key、kubeconfig、journal、holdout 的空白測試檔。用有 impersonation 權限的管理者執行下列探針，傳入那四個檔案的絕對路徑。探針只確認測試檔存在，並以實際 RoleBinding 的身分順序啟動四個固定映像。每組測試建立兩個短期 Pod，驗證彼此隔離，結束時刪除。探針不需任何產品 key 或 lane。
+
+   ```sh
+   python3 infra/product-runtimes/verify-isolation.py \
+     --kubeconfig "$SRE_BENCH_KUBECONFIG" --context "$SRE_BENCH_CONTEXT" \
+     --images "$PRODUCT_IMAGES" --coordinator-pod "$COORDINATOR_POD" \
+     --coordinator-sentinel "$PROBE_DIR/key" --coordinator-sentinel "$PROBE_DIR/kubeconfig" \
+     --coordinator-sentinel "$PROBE_DIR/journal" --coordinator-sentinel "$PROBE_DIR/holdout"
+   ```
+
+3. 從受信任的 coordinator 容器啟動測試，使用它自己的 kubeconfig/context 和四份 registry digest。假 reader 和假模型驗證實際進程、允許的 loopback relay、四筆版本及 prompt journal、trace ID 遮蔽。執行整個測試檔也會檢查路徑白名單與錯誤憑證。
+
+   ```sh
+   SRE_BENCH_TEST_PRODUCT_IMAGES="$PRODUCT_IMAGES" \
+   SRE_BENCH_TEST_PRODUCT_KUBECONFIG="$COORDINATOR_KUBECONFIG" \
+   SRE_BENCH_TEST_PRODUCT_CONTEXT="$COORDINATOR_CONTEXT" \
+     python -m unittest discover -s tests -p test_demo_product_adapters.py
+   ```
+
+4. 上列全部通過後，重放一輪已還原且封存的 R06。沿用前節 `demo_products run`，加 `--runtime kubernetes`、`--telemetry-key-file` 和 coordinator 的 kubeconfig/context，並使用私有 reader 的叢集 HTTPS 位址。逐項記錄四個產品狀態及 `demo_product_runtime` 的版本、模型、提示詞與映像摘要，核對只取得該 lane 與該時間窗的觀測。完成 S07 前維持叢集模式停用。需回退時先停 coordinator、確認驗收 Pod 已清理，再刪除 `coordinator.yaml` 的 RoleBinding 與 ServiceAccount、`runtime-class.yaml` 的 RuntimeClass。
+
 ## 重跑假上游驗證
 
 ```sh
