@@ -90,7 +90,7 @@ R06 的基準包括 `deploy/k8s/product-catalog.yaml`，其中 `spec.template.sp
 
 ### PR 與套用
 
-私有 `Corvo-hq/sre-bench-sandbox` 由專用 GitHub App 寫入。產品只取得唯讀 checkout 和可提交 diff 的單輪能力，App installation token 留在代理。代理使用最小的 `contents:write` 和 `pull_requests:write`，只允許基於本輪固定 base 建候選 branch 和 PR，保護預設分支並禁止合併。產品看不到其他輪的 branch、PR 或 Git history。核對 repo、base、head 與當輪能力。拒絕 CI 工作流、部署腳本、秘密、任意基礎設施、刪除 workload 或遮蔽告警。可修改的 Kubernetes manifest／Helm values 路徑及欄位依前述各機制固定的 allowlist。 [GitHub App installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
+`Corvo-hq/sre-bench-sandbox` 為公開 repo。`main` 必須走 PR，禁止強推與刪除。專用 GitHub App 只安裝在這一個 repo，授予 `Contents: read` 和 `Pull requests: write`。產品只取得唯讀 checkout 和提交 diff 的單輪能力，App installation token 留在提案代理。受信維運者以獨立身分審查並推送已去敏的固定 base 與候選 head，App 核對 repo、完整 SHA、base、head 與單輪能力後建立 PR。候選保留供審查，禁止合併。由於 GitHub 公開各分支及 PR 的內容，公開前檢查整段歷史與候選內容，只輸出獲准公開的 app 原始碼、最小部署設定與允許的修正 diff。敏感欄位、holdout、控制元件、完整產品回應及 journal 留在私有環境。產品隔離網路禁止連 GitHub，checkout 也不附其他輪的分支、PR 或 Git 物件。拒絕 CI 工作流、部署腳本、秘密、任意基礎設施、刪除 workload 或遮蔽告警。可修改的 Kubernetes manifest／Helm values 路徑及欄位依前述各機制固定的 allowlist。 [GitHub App installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app) · [GitHub refs 寫入權限](https://docs.github.com/en/rest/git/refs#create-a-reference)
 
 由 coordinator 在同一 Lease 下驗證固定的 PR head。先 render 並正規化 base 和 head，計算實際變更，只把經過欄位級審查的差異套到仍處於注入狀態的 live 物件。以 UID、resourceVersion 和當前欄位值做 compare-and-swap；衝突時停下查明狀態。空差異不造成資源寫入。即使提交原始健康 manifest，也只會套用合規 delta，整份宣告只供比對，不用於驗證階段的 reload。記錄候選 head、render 雜湊、套用前 runtime 狀態、允許的差異及實際生效值。程式候選用事先雜湊驗證的相依項在無網路、無憑證、無宿主掛載的隔離 builder 建置；獨立且受信的發布步驟將映像送到核准的 registry，以 digest 只套到本輪 lane，並記錄建置 provenance。
 
@@ -111,7 +111,7 @@ R06 的基準包括 `deploy/k8s/product-catalog.yaml`，其中 `spec.template.sp
 | --- | --- |
 | 模型與 UX | 建議每產品每輪上限 USD 2，四輪合計 8，接線 smoke 共 1，CLI／UI computer use 各產品 0.50、共 2，模型與 UX 上限 USD 11。以 `claude-sonnet-4-6` 的每百萬 input USD 3、output USD 15 及實際 cache 費率計算。每次呼叫以最壞情況原子預留成本再扣實際 receipt，避免並行請求超支。 [Anthropic 定價](https://platform.claude.com/docs/en/about-claude/pricing) |
 | 單 lane SigNoz 容量 | A 的產品組合已確認。以既有核准容量可獨立運作且不影響基線為優先。若需追加獨立 node 與磁碟，按既有台灣區 `n2-standard-4` 加 30 GiB 磁碟約 USD 5.45／日估算，6 小時約 USD 1.36，含附加儲存／日誌預留建議上限 USD 2、最多 6 小時。隔離實例完成後拆除，P02 的官方 SigNoz MCP traces 替代需在預演證明原生缺項後另行核准，使用同一隔離實例容量與時限。未核准追加費用且無可用容量便暫停依賴該實例的輪次。連同模型與 UX 首輪最多 USD 13，約占共用 USD 350 的 3.7%；開跑仍檢查共用預算餘額，既有基礎設施分攤另列。 [既有費用估算](../scripts/cost-report.sh) · [Compute Engine 價格](https://cloud.google.com/products/compute/pricing) |
-| GitHub | 需組織管理員核准新建單一私有 `sre-bench-sandbox`、安裝僅限此 repo 的 GitHub App，以及設定受保護分支與審查身分。 |
+| GitHub | H324 核准公開 `sre-bench-sandbox` 及 `main` 保護。組織管理員安裝僅限此 repo 的專用 GitHub App。候選 branch 由受信維運者審查後代推。 |
 | 產品帳號與 Slack | OpenSRE 官方互動式 CLI 需要有效的託管帳號，且首次執行會啟用託管模型。首輪只驗本機 BYO 的 headless CLI，互動式 CLI 標「待核准」。Nuphos 本機測試團隊和測試帳號、SigNoz 單 lane viewer、可選 Robusta 託管 UI 皆需各自核准；若 Nuphos runtime 需要第三方 OAuth 或付費方案則暫停。Slack workspace、外部 SaaS 和額外付費各自核准，首輪以私有測試 webhook 為預設。P03 走 API 計量，使用既有 Secret 參照，無 Claude Code 訂閱需求。 [OpenSRE 帳號與首啟要求](https://github.com/Tracer-Cloud/opensre/blob/214e4a4c6d4756092687378dd41b7841398bf0ad/README.md) |
 
 模型 gateway 若無法在剩餘額度內原子預留下一次呼叫，回 `budget_exhausted` 並停止該輪新模型請求。Journal 記錄截止 UTC、階段、已扣用量及餘額，兩站標「額度截止」並保留已收到的輸出。截止前已提交的 RCA 照常獨立評分，缺輸出列為額度截止，與提交後未命中分開呈現。照常回復及清理。
@@ -148,7 +148,7 @@ Computer use 在正式輸出封存後操作同一已完成事件和角色，依�
 
 ## 呈現及交付閘門
 
-`bench-cases.corvoai.io` 逐題、逐產品呈現診斷原文、PR、通知、判準、工具與資料限制、觸發類型、速度、token、費用、額度截止與版本。按訊號列實際使用的 connector、資料來源、原生覆蓋缺項與替代方案。控制台唯讀顯示同一份已核准的正式逐輪結果與資料時間。兩站的 P03 固定標 **Claude Code ＋ SigNoz MCP** 並列兩者及 SigNoz 版本，`demo-v1` 獨立顯示。沿用同一份有版本的結果與 run ID。審查去敏後以純文字呈現原文，私有 sandbox PR 和完整逐輪結果沿用 Access，匿名頁只提供核准公開的內容。保留失敗、缺項與逾時。 [既有報告站](report-site.md)
+`bench-cases.corvoai.io` 逐題、逐產品呈現診斷原文、PR、通知、判準、工具與資料限制、觸發類型、速度、token、費用、額度截止與版本。按訊號列實際使用的 connector、資料來源、原生覆蓋缺項與替代方案。控制台唯讀顯示同一份已核准的正式逐輪結果與資料時間。兩站的 P03 固定標 **Claude Code ＋ SigNoz MCP** 並列兩者及 SigNoz 版本，`demo-v1` 獨立顯示。沿用同一份有版本的結果與 run ID。審查去敏後以純文字呈現原文，完整逐輪結果沿用 Access，匿名頁只提供核准公開的內容。公開 sandbox PR 只含經審查的部署差異。保留失敗、缺項與逾時。 [既有報告站](report-site.md)
 
 設計合併和相關帳號／費用核准後才安裝。開跑前逐產品通過版本、隔離、真實告警、工具覆蓋、模型 receipts、PR 權限、負對照及回復 smoke。先完成 R06 四輪及兩站顯示驗收，再擴大題庫。
 
