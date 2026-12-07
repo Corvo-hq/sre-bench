@@ -227,6 +227,68 @@ class ObserverTests(unittest.TestCase):
         with self.assertRaises(Rejected):
             self.query("/api/search", q='{resource.srebench.lane = "lane-02"}')
 
+    def test_tempo_keeps_checkout_trace_with_flagd_and_hides_flag_text(self):
+        checkout = trace(TRACE)
+        checkout_span = checkout["batches"][0]["scopeSpans"][0]["spans"][0]
+        flagd = trace(TRACE, start=START + 21, service="flagd")["batches"][0]
+        flagd_span = flagd["scopeSpans"][0]["spans"][0]
+        flag = {"key": "feature_flag.key", "value": {"stringValue": "synthetic-switch-name"}}
+        checkout_span["attributes"].append(flag)
+        flagd["resource"]["attributes"].append(flag)
+        flagd_span.update(spanId="e" * 16, parentSpanId=checkout_span["spanId"],
+                          name="ResolveBoolean for synthetic-switch-name",
+                          status={"code": 2, "message": "synthetic-injection-settings"},
+                          attributes=[flag, {"key": "rpc.method",
+                                             "value": {"stringValue": "synthetic-switch-name"}}],
+                          events=[{"name": "exception", "timeUnixNano": flagd_span["startTimeUnixNano"],
+                                   "attributes": [{"key": "exception.message",
+                                                   "value": {"stringValue": "synthetic-gold-label"}}]}])
+        del checkout_span["parentSpanId"]
+        checkout["batches"].append(flagd)
+        self.source.traces = {TRACE: checkout}
+
+        [summary] = self.query("/api/search", q='{resource.service.name = "checkout"}')["traces"]
+        self.assertEqual((summary["rootServiceName"], summary["spanCount"]), ("checkout", 2))
+        details = self.query(f"/api/v2/traces/{summary['traceID']}")["trace"]
+        checkout_result, flagd_result = details["batches"]
+        parent = checkout_result["scopeSpans"][0]["spans"][0]
+        self.assertIn("catalog timeout", json.dumps(parent["events"]))
+        self.assertEqual(flagd_result["resource"]["attributes"], [
+            {"key": "srebench.lane", "value": {"stringValue": "lane-01"}},
+            {"key": "service.name", "value": {"stringValue": "flagd"}},
+        ])
+        [span] = flagd_result["scopeSpans"][0]["spans"]
+        span_alias = span["spanId"]
+        self.assertRegex(span_alias, "^[0-9a-f]{16}$")
+        self.assertNotEqual(span_alias, flagd_span["spanId"])
+        self.assertEqual(span, {
+            "name": "flagd", "status": {"code": 2}, "traceId": summary["traceID"], "spanId": span_alias,
+            "parentSpanId": parent["spanId"], "startTimeUnixNano": flagd_span["startTimeUnixNano"],
+            "endTimeUnixNano": flagd_span["endTimeUnixNano"],
+        })
+        visible = json.dumps([summary, details])
+        for marker in ("synthetic-switch-name", "synthetic-injection-settings",
+                       "synthetic-gold-label", "feature_flag.key"):
+            self.assertNotIn(marker, visible)
+
+        self.source.traces = {TRACE: {"batches": [flagd]}}
+        [summary] = self.query("/api/search")["traces"]
+        self.assertEqual(summary["rootTraceName"], "flagd")
+
+    def test_tempo_flagd_resource_requires_the_same_lane_and_window(self):
+        for lane, start in (("lane-02", START + 20), (None, START + 20), ("lane-01", START - 1)):
+            with self.subTest(lane=lane, start=start):
+                flagd = trace(TRACE, lane, start=start, service="flagd")["batches"][0]
+                if lane is None:
+                    del flagd["resource"]["attributes"][0]
+                checkout = trace(TRACE)
+                checkout["batches"].append(flagd)
+                self.source.traces = {TRACE: checkout}
+                self.assertEqual(self.query("/api/search")["traces"], [])
+        self.assertNotIn("flagd", self.query("/api/search/tag/service.name/values")["tagValues"])
+        with self.assertRaises(Rejected):
+            self.query("/api/search", q='{resource.service.name = "flagd"}')
+
     def test_run_expiry_closes_even_cached_traces_and_schema(self):
         alias = self.query("/api/search")["traces"][0]["traceID"]
         for now in (START - 1, START + 1000):
