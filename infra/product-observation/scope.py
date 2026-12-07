@@ -5,9 +5,15 @@ import binascii
 import hmac
 import json
 import re
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
+
+# The deployed ConfigMap includes the shared scrubber next to this module.
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from telemetry_redaction import PUBLIC_SPAN_FIELDS, scrub
 
 LANE = "lane-01"
 LANE_LABEL = "srebench_lane"
@@ -232,19 +238,31 @@ def log_result(raw, start, end, operator, search):
             continue
         labels = {LANE_LABEL: LANE, "service_name": original["service_name"]}
         samples = []
-        for when, _, *metadata in item["values"]:
+        for when, body, *metadata in item["values"]:
             if not start <= unsigned(when) <= end:
                 continue
             labels_for_line = metadata[0] if metadata else original
             severity = labels_for_line.get("severity_text", labels_for_line.get("detected_level", ""))
             level = severity.upper() if isinstance(severity, str) else ""
-            message = f"severity={level}" if level in SEVERITIES else "application log"
+            message = log_message(body)
+            if level in SEVERITIES:
+                message = f"severity={level} {message}"
             if operator and (search in message) != (operator == "|="):
                 continue
             samples.append([when, message])
         if samples:
             entries.append({"stream": labels, "values": samples})
     return success(entries, "streams")
+
+
+def log_message(body):
+    if isinstance(body, str) and body.lstrip().startswith(("{", "[")):
+        try:
+            record = json.loads(body)
+        except (ValueError, RecursionError):
+            return "structured log"
+        body = record.get("message", record.get("msg")) if isinstance(record, dict) else None
+    return scrub(body) or "application log"
 
 
 def normalized_id(value, width):
@@ -277,6 +295,20 @@ def trace_alias(key, domain, identifier, width):
     return hmac.digest(key, f"{domain}:{identifier}".encode("ascii"), "sha256").hex()[:width]
 
 
+def span_fields(attributes):
+    projected = {}
+    for entry in attributes:
+        key = entry["key"]
+        if key not in PUBLIC_SPAN_FIELDS or key in projected:
+            continue
+        value = entry.get("value", {})
+        if text := scrub(value.get("stringValue")):
+            projected[key] = {"stringValue": text}
+        elif re.fullmatch(r"[0-9]{1,3}", str(value.get("intValue", ""))):
+            projected[key] = {"intValue": str(value["intValue"])}
+    return [{"key": key, "value": value} for key, value in projected.items()]
+
+
 def trace_result(raw, trace_id, window, alias_key):
     batches = raw.get("batches", raw.get("resourceSpans", []))
     public_id = trace_alias(alias_key, "trace", trace_id, 32)
@@ -299,25 +331,41 @@ def trace_result(raw, trace_id, window, alias_key):
                         or normalized_id(span["traceId"], 16) != trace_id):
                     raise Rejected(404)
                 span_ids.add(span_id)
-                status = span.get("status", {}).get("code")
+                original_status = span.get("status", {})
+                status = original_status.get("code")
                 status = status if status in (0, 1, 2, "STATUS_CODE_UNSET", "STATUS_CODE_OK", "STATUS_CODE_ERROR") else 0
                 projected_span = {
                     "traceId": public_id, "spanId": trace_alias(alias_key, trace_id, span_id, 16),
-                    "name": attributes["service.name"],
+                    "name": scrub(span.get("name")) or attributes["service.name"],
                     "startTimeUnixNano": str(first), "endTimeUnixNano": str(last), "status": {"code": status},
                 }
+                if message := scrub(original_status.get("message")):
+                    projected_span["status"]["message"] = message
+                if fields := span_fields(span.get("attributes", [])):
+                    projected_span["attributes"] = fields
+                events = []
+                for event in span.get("events", [])[:16]:
+                    if event.get("name") != "exception":
+                        continue
+                    when = unsigned(event["timeUnixNano"])
+                    if first <= when <= last:
+                        events.append({"name": "exception", "timeUnixNano": str(when),
+                                       "attributes": span_fields(event.get("attributes", []))})
+                if events:
+                    projected_span["events"] = events
                 spans.append(projected_span)
-                seen.append((first, last, projected_span, span.get("parentSpanId", "")))
+                seen.append((first, last, projected_span, span.get("parentSpanId", ""),
+                             attributes["service.name"]))
         if spans:
             projected.append({"resource": resource, "scopeSpans": [{"spans": spans}]})
     if not seen:
         raise Rejected(404)
-    for _, _, span, parent in seen:
+    for _, _, span, parent, _ in seen:
         parent_id = normalized_id(parent, 8) if parent else None
         if parent_id in span_ids:
             span["parentSpanId"] = trace_alias(alias_key, trace_id, parent_id, 16)
-    first, _, root, _ = min(seen, key=lambda record: record[0])
-    duration = max(last for _, last, _, _ in seen) - first
-    summary = {"traceID": public_id, "rootServiceName": root["name"], "rootTraceName": root["name"],
+    first, _, root, _, service = min(seen, key=lambda record: record[0])
+    duration = max(last for _, last, _, _, _ in seen) - first
+    summary = {"traceID": public_id, "rootServiceName": service, "rootTraceName": root["name"],
                "startTimeUnixNano": str(first), "durationMs": duration // 1_000_000, "spanCount": len(seen)}
     return {"batches": projected}, summary

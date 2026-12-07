@@ -299,7 +299,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             result = self.handle_query()
         except Rejected as error:
-            self.respond(error.status, {"error": "query rejected by observation boundary"})
+            message = ("multiple series share the visible labels; aggregate with sum by (container) "
+                       "or sum by (service_name)" if error.status == 422
+                       else "query rejected by observation boundary")
+            self.respond(error.status, {"error": message})
         except (UnicodeError, ValueError):
             self.respond(400, {"error": "invalid query"})
         except (OSError, TypeError, AttributeError, KeyError, OverflowError, http.client.HTTPException):

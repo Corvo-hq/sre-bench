@@ -44,6 +44,7 @@ def documents(window):
         yield ingress
     yield network_policy(NS, "query-egress", shape, [], egress)
     sources = {filename: (SOURCE / filename).read_text() for filename in ("server.py", "scope.py")}
+    sources["telemetry_redaction.py"] = (SOURCE.parent / "telemetry_redaction.py").read_text()
     digest = hashlib.sha256("\0".join(sources.values()).encode()).hexdigest()[:16]
     config_name = f"{NAME}-{digest}"
     yield {**config_map(config_name, NS, sources), "immutable": True}

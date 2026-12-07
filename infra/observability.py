@@ -1,13 +1,16 @@
 """Render the shared observation backends and namespace-scoped OTLP collectors."""
 
 import ipaddress
+import json
 import os
 
 import yaml
 
+from cadvisor import CPU_METRICS, SCRAPER, receiver as cadvisor_receiver
 from render import (LANES, OBS, ROOT, MOCK_IMAGE, config_map, config_volume,
                     deployment, dns_rule, mount, namespace_selector, network_policy,
-                    secured_namespace, service, storage_claim, volume_claim)
+                    resource, secured_namespace, service, storage_claim, volume_claim)
+from telemetry_redaction import PRIVATE_KEYS, PUBLIC_SPAN_FIELDS, collector_scrub
 
 DIRECTORY = ROOT / "observability"
 COLLECTOR = "otel/opentelemetry-collector-contrib:0.149.0"
@@ -44,14 +47,25 @@ def config_deployment(name, namespace, image, named_ports, filenames, command,
 
 
 def otlp_configuration(lane):
-    redact_attributes = r'''delete_matching_keys(attributes, "(?i)(password|secret|credential|authorization|credit.?card|cvv|lastfourdigit|email|street.?address)")'''
+    redact_attributes = f"delete_matching_keys(attributes, {json.dumps(PRIVATE_KEYS)})"
+    scrub_attributes = collector_scrub("attributes", "replace_all_patterns", '"value", ')
+    lane_shadows = ['delete_key(attributes, "srebench_lane")',
+                    'delete_key(attributes, "srebench.lane")']
+    span_fields = f"keep_keys(attributes, {json.dumps(PUBLIC_SPAN_FIELDS)})"
     statements = {
-        "trace_statements": [{"context": "span", "statements": [redact_attributes]}],
-        "metric_statements": [{"context": "datapoint", "statements": [redact_attributes]}],
+        "trace_statements": [
+            {"context": "span", "statements": [
+                span_fields, *scrub_attributes, *collector_scrub("name"), *collector_scrub("status.message"),
+            ]},
+            {"context": "spanevent", "statements": [span_fields, *scrub_attributes, *collector_scrub("name")]},
+        ],
+        "metric_statements": [{"context": "datapoint", "statements": [redact_attributes, *lane_shadows]}],
         "log_statements": [{"context": "log", "statements": [
-            redact_attributes,
-            r'''replace_pattern(body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][A-Za-z]{2,}", "[email]") where IsString(body)''',
-            r'''replace_pattern(body, "[0-9]{13,19}", "[number]") where IsString(body)''',
+            redact_attributes, *lane_shadows, *scrub_attributes,
+            'set(body, body["message"]) where IsMap(body) and IsString(body["message"])',
+            'set(body, body["msg"]) where IsMap(body) and IsString(body["msg"])',
+            'set(body, "structured log") where not IsString(body)',
+            *collector_scrub("body"),
         ]}],
     }
     return {
@@ -60,8 +74,9 @@ def otlp_configuration(lane):
         "processors": {
             "memory_limiter": {"check_interval": "1s", "limit_mib": 400, "spike_limit_mib": 80},
             "resource/lane": {"attributes": [
-                {"key": key, "value": value, "action": "upsert"}
-                for key, value in (("srebench.lane", lane), ("service.namespace", f"sre-bench-{lane}"))
+                {"key": "srebench_lane", "action": "delete"},
+                {"key": "srebench.lane", "value": lane, "action": "upsert"},
+                {"key": "service.namespace", "value": f"sre-bench-{lane}", "action": "upsert"},
             ]},
             "transform/redact": {"error_mode": "ignore", **statements},
             "batch": {"timeout": "2s", "send_batch_size": 512},
@@ -128,14 +143,63 @@ def collector_documents(lane):
     ], [])
 
 
+def private_api_rule():
+    api_ips = sorted({ipaddress.IPv4Address(ip) for ip in os.environ["SRE_BENCH_API_IPS"].split()})
+    if not api_ips or any(not ip.is_private for ip in api_ips):
+        raise ValueError("K656 requires private Kubernetes API addresses")
+    return {"to": [{"ipBlock": {"cidr": f"{ip}/32"}} for ip in api_ips], "ports": [{"port": 443}]}
+
+
+def cadvisor_documents():
+    rbac = "rbac.authorization.k8s.io/v1"
+    yield resource("v1", "ServiceAccount", SCRAPER, OBS, automountServiceAccountToken=False)
+    yield resource(rbac, "ClusterRole", SCRAPER, rules=[
+        {"apiGroups": [""], "resources": ["nodes"], "verbs": ["list", "watch"]},
+        {"apiGroups": [""], "resources": ["nodes/metrics"], "verbs": ["get"]},
+    ])
+    yield resource(rbac, "ClusterRoleBinding", SCRAPER,
+                   subjects=[{"kind": "ServiceAccount", "name": SCRAPER, "namespace": OBS}],
+                   roleRef={"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": SCRAPER})
+    yield network_policy(OBS, SCRAPER, {"sre-bench-app": SCRAPER}, [], [
+        private_api_rule(), {"to": [{"ipBlock": {"cidr": "10.187.0.0/24"}}], "ports": [{"port": 10250}]},
+    ])
+    exporters = otlp_configuration(LANES[0])["exporters"]
+    config = {
+        "receivers": {"prometheus": cadvisor_receiver()},
+        "processors": {
+            "memory_limiter": {"check_interval": "1s", "limit_mib": 96, "spike_limit_mib": 24},
+            # The Prometheus receiver also generates its own scrape health metrics.
+            "filter/catalog": {"error_mode": "propagate", "metrics": {"metric": [
+                " and ".join(f"name != {json.dumps(name)}" for name in CPU_METRICS),
+            ]}},
+        },
+        "exporters": {name: exporters[name] for name in ("otlp_http/prometheus", "otlp_grpc/signoz")},
+        "service": {"pipelines": {"metrics": {
+            "receivers": ["prometheus"], "processors": ["memory_limiter", "filter/catalog"],
+            "exporters": ["otlp_http/prometheus", "otlp_grpc/signoz"],
+        }}},
+    }
+    yield config_map(SCRAPER, OBS, {"collector.yaml": yaml.safe_dump(config)})
+    workload = deployment(SCRAPER, OBS, {
+        "image": COLLECTOR, "args": ["--config=/config/collector.yaml"],
+        "volumeMounts": [mount("config", "/config", readOnly=True)],
+        "resources": {"requests": {"cpu": "5m", "memory": "64Mi"},
+                      "limits": {"cpu": "100m", "memory": "128Mi"}},
+        "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
+                            "capabilities": {"drop": ["ALL"]}},
+    }, [config_volume("config", SCRAPER)])
+    spec = workload["spec"]["template"]["spec"]
+    spec.update(serviceAccountName=SCRAPER, automountServiceAccountToken=True)
+    spec["securityContext"] = {"runAsNonRoot": True, "runAsUser": 65534, "runAsGroup": 65534,
+                               "seccompProfile": {"type": "RuntimeDefault"}}
+    yield workload
+
+
 def observability_documents():
     yield secured_namespace(OBS, "baseline")
     yield network_policy(OBS, "backend-ingress", {}, [{"from": [{"podSelector": {}}]}], [])
     yield network_policy(OBS, "backend-egress", {}, [], [{"to": [{"podSelector": {}}]}, dns_rule()])
-    api_ips = sorted({ipaddress.IPv4Address(ip) for ip in os.environ["SRE_BENCH_API_IPS"].split()})
-    if not api_ips or any(not ip.is_private for ip in api_ips):
-        raise ValueError("K656 requires private Kubernetes API addresses")
-    api = {"to": [{"ipBlock": {"cidr": f"{ip}/32"}} for ip in api_ips], "ports": [{"port": 443}]}
+    api = private_api_rule()
     yield network_policy(OBS, "operator-api", {
         "app.kubernetes.io/instance": "signoz", "app.kubernetes.io/name": "clickhouse-operator"},
         [], [api])
@@ -173,3 +237,4 @@ def observability_documents():
     )
     for lane in LANES:
         yield from collector_documents(lane)
+    yield from cadvisor_documents()

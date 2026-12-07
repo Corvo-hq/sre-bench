@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -12,12 +13,14 @@ from urllib.parse import urlencode
 
 import yaml
 
-from scope import NS, Rejected, Window, prom_expression, success
+from scope import METRICS, NS, Rejected, Window, prom_expression, success
 from server import Observer, Server
+from cadvisor import CPU_METRICS, receiver
 
 START = 1_800_000_000
 NOW = START + 600
 METRIC = "srebench_checkout_requests_total"
+CFS = "container_cpu_cfs_throttled_periods_total"
 TRACE = "00" + "a" * 30
 OTHER_TRACE = "b" * 32
 MIXED_TRACE = "c" * 32
@@ -33,8 +36,17 @@ def trace(trace_id, lane="lane-01", start=START + 20, service="checkout"):
         ]}, "scopeSpans": [{"scope": {"name": "hidden-scope"}, "spans": [{
             "traceId": trace_id, "spanId": "d" * 16, "parentSpanId": "e" * 16,
             "startTimeUnixNano": str(start * NS), "endTimeUnixNano": str(start * NS + 1_000_000),
-            "name": "hidden-operation", "attributes": [{"key": "hidden-attribute"}],
-            "links": [{"traceId": OTHER_TRACE}], "status": {"code": 2, "message": "hidden-status"},
+            "name": "product-catalog GetProduct", "attributes": [
+                {"key": "hidden-attribute", "value": {"stringValue": "hidden-payload"}},
+                {"key": "http.response.status_code", "value": {"intValue": "504"}},
+                {"key": "rpc.method", "value": {"stringValue": "GetProduct"}},
+                {"key": "error.type", "value": {"stringValue": "DeadlineExceeded"}},
+            ],
+            "events": [{"name": "exception", "timeUnixNano": str(start * NS), "attributes": [
+                {"key": "exception.message", "value": {"stringValue": "catalog timeout email=synthetic@example.invalid"}},
+            ]}],
+            "links": [{"traceId": OTHER_TRACE}],
+            "status": {"code": 2, "message": 'catalog deadline exceeded password="synthetic two words"'},
         }]}]},
     ]}
 
@@ -60,7 +72,8 @@ class Source:
         if backend == "loki":
             return success([
                 {"stream": {"srebench_lane": "lane-01", "service_name": "checkout", "pod": "hidden-pod"},
-                 "values": [[str((NOW - 1) * NS), "hidden-error-body", {"severity_text": "error"}],
+                 "values": [[str((NOW - 1) * NS), 'product-catalog timeout user_email=synthetic@example.invalid '
+                             'Authorization: Bearer synthetic-token', {"severity_text": "error"}],
                             [str((NOW - 2) * NS), "hidden-info-body", {"severity_text": "info"}],
                             [str((START - 1) * NS), "outside-window", {"severity_text": "error"}]]},
                 {"stream": {"srebench_lane": "lane-02", "service_name": "checkout"},
@@ -119,6 +132,36 @@ class ObserverTests(unittest.TestCase):
             self.query("/api/v1/query", query=f"rate({METRIC}[5m])", time=str(START + 299))
         self.assertEqual(self.source.calls, [])
 
+    def test_cadvisor_keeps_only_catalog_cpu_for_the_two_lane_namespaces(self):
+        [job] = receiver()["config"]["scrape_configs"]
+        self.assertEqual(job["metrics_path"], "/metrics/cadvisor")
+        self.assertEqual(job["scheme"], "https")
+        self.assertEqual(job["sample_limit"], 64)
+        keep, lane, labels = job["metric_relabel_configs"]
+        self.assertTrue(set(CPU_METRICS) <= METRICS)
+        for name in CPU_METRICS:
+            for namespace in ("sre-bench-lane-01", "sre-bench-lane-02"):
+                row = f"{name};{namespace};product-catalog;product-catalog-abc;total"
+                self.assertRegex(row, f"^(?:{keep['regex']})$")
+                self.assertEqual(re.fullmatch(lane["regex"], namespace)[1], namespace[-7:])
+        for row in (f"{CFS};default;product-catalog;product-catalog-abc;",
+                    f"{CFS};sre-bench-lane-01;POD;product-catalog-abc;",
+                    "container_memory_usage_bytes;sre-bench-lane-01;product-catalog;product-catalog-abc;"):
+            self.assertNotRegex(row, f"^(?:{keep['regex']})$")
+        self.assertNotRegex("image", f"^(?:{labels['regex']})$")
+
+    def test_cadvisor_projects_catalog_workload_and_drops_cgroup_labels(self):
+        self.source.samples[0]["metric"] = {
+            "__name__": CFS, "srebench_lane": "lane-01", "container": "product-catalog",
+            "pod": "product-catalog-abc", "cpu": "total", "id": "/kubepods/internal-id",
+            "instance": "node.internal:10250",
+        }
+        result = self.query("/api/v1/query", query=CFS)
+        self.assertIn('srebench_lane="lane-01"', self.source.calls[-1][2]["query"])
+        self.assertEqual(result["data"]["result"][0]["metric"], {
+            "__name__": CFS, "srebench_lane": "lane-01", "container": "product-catalog",
+        })
+
     def test_metadata_is_static_and_redirects_are_not_upstream_queries(self):
         self.assertEqual(self.query("/api/v1/label/srebench_lane/values")["data"], ["lane-01"])
         self.assertEqual(self.query("/loki/api/v1/label/pod/values")["data"], [])
@@ -131,13 +174,14 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(self.source.calls, [])
 
     def test_loki_filters_inside_lane_and_only_searches_projected_log_text(self):
-        result = self.query("/loki/api/v1/query_range", query='{service_name="checkout"} |= "ERROR"')
+        result = self.query("/loki/api/v1/query_range", query='{service_name="checkout"} |= "timeout"')
         self.assertEqual(self.source.calls[-1][2]["query"], '{service_name="checkout",srebench_lane="lane-01"}')
         self.assertEqual(result["data"]["result"], [
             {"stream": {"srebench_lane": "lane-01", "service_name": "checkout"},
-             "values": [[str((NOW - 1) * NS), "severity=ERROR"]]},
+             "values": [[str((NOW - 1) * NS),
+                         "severity=ERROR product-catalog timeout [redacted field] [redacted auth]"]]},
         ])
-        no_raw_query = self.query("/loki/api/v1/query_range", query='{} |= "hidden-error-body"')
+        no_raw_query = self.query("/loki/api/v1/query_range", query='{} |= "synthetic-token"')
         self.assertEqual(no_raw_query["data"]["result"], [])
         self.assertIn('service_name=~"', self.source.calls[-1][2]["query"])
         for expression in ('{srebench_lane="lane-02"}', '{service_name="fault-controller"}',
@@ -168,6 +212,12 @@ class ObserverTests(unittest.TestCase):
         self.assertNotIn(TRACE, json.dumps(details))
         self.assertNotIn(OTHER_TRACE, json.dumps(details))
         span = details["batches"][0]["scopeSpans"][0]["spans"][0]
+        self.assertEqual(projected["rootServiceName"], "checkout")
+        self.assertEqual(projected["rootTraceName"], "product-catalog GetProduct")
+        self.assertIn("catalog deadline exceeded", span["status"]["message"])
+        self.assertEqual(span["attributes"][0], {"key": "http.response.status_code", "value": {"intValue": "504"}})
+        self.assertIn("catalog timeout", json.dumps(span["events"]))
+        self.assertNotIn("synthetic", json.dumps(details))
         self.assertEqual(span["traceId"], alias)
         self.assertNotEqual(span["spanId"], "d" * 16)
         self.assertNotIn("parentSpanId", span)
