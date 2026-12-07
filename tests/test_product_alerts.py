@@ -8,6 +8,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
+from harness.live.product_alerts import ingest_receiver_log
 from harness.live.product_launch import opensre_launch
 from harness.product_alerts import ALERT_NAME, ProductAlerts, ProductInvestigation, local_prometheus, utc
 from harness.service import RunService
@@ -26,13 +27,20 @@ class NativeProductAlerts(unittest.TestCase):
         self.now = 2000
         self.samples = []
         self.pending = False
+        self.source_values = {"sum(increase": "50", "histogram_quantile": "0.4"}
         self.alerts = ProductAlerts(self.journal, self.prometheus, clock=lambda: self.now)
         self.service = RunService(None, self.journal, None, {}, "W" * 32,
                                   product_alerts=self.alerts, product_alert_tokens=TOKENS)
 
     def prometheus(self, query, at):
         self.assertIn('srebench_lane="lane-02"', query)
-        if '[' in query:
+        if (operation := query.split("(", 1)[0]) in {"sum", "histogram_quantile"}:
+            self.assertRegex(query, 'run_id="(?:run|P0[1-4])"')
+            key = "sum(increase" if operation == "sum" else operation
+            value = self.source_values[key]
+            shape = "vector"
+            result = [{"metric": {}, "value": [at, value]}] if value is not None else []
+        elif '[' in query:
             self.assertIn('alertstate="firing"', query)
             shape = "matrix"
             result = ([{"metric": {**LABELS, "alertstate": "firing"}, "values": self.samples}]
@@ -169,8 +177,41 @@ class NativeProductAlerts(unittest.TestCase):
             finally:
                 observer_server.shutdown()
                 worker.join()
-        self.assertEqual([at for _, at in queries], [2000, 2030])
-        self.assertTrue(queries[1][0].endswith("[30s]"))
+        self.assertEqual([at for _, at in queries], [2000, 2000, 2000, 2030])
+        self.assertTrue(queries[-1][0].endswith("[30s]"))
+
+    def test_reference_alert_needs_live_healthy_inputs(self):
+        for counts, latency in ((None, "0.4"), ("29", "0.4"), ("150", "NaN"), ("200", "0.9")):
+            with self.subTest(counts=counts, latency=latency):
+                self.source_values.update({"sum(increase": counts, "histogram_quantile": latency})
+                with self.assertRaisesRegex(RuntimeError, "no qualifying healthy checkout baseline"):
+                    self.alerts.arm("run", "lane-02", "P01", 1399, 2000, alert_timeout=60)
+                self.assertIsNone(self.alerts.active)
+
+    def test_native_receiver_preserves_original_timestamp_and_lane(self):
+        def row(received, payload):
+            return json.dumps({"received_at": utc(received), "payload": payload})
+
+        output = "\n".join((
+            "a truncated log prefix",
+            '{"received_at":',
+            row(1999, self.delivery(startsAt=utc(1998))),
+            row(2001, self.delivery()),
+            row(2031, self.delivery()),
+            row(2011, self.delivery(labels={**LABELS, "srebench_lane": "lane-01"})),
+            row(2012, self.delivery()),
+            row(2013, self.delivery()),
+        ))
+        dispatched = []
+        runner = ProductInvestigation(self.alerts, "P04", lambda payload, *_: dispatched.extend(payload),
+                                      poll_native=lambda alerts: ingest_receiver_log(alerts, output))
+        runner.arm("run", Lane("lane-02"), 1399, 2000)
+        self.now = 2030
+        self.samples = [(2006, "1")]
+        runner.investigate("run", lambda: None)
+        self.assertEqual(dispatched[0]["updatedAt"], utc(2012))
+        events = [event for event in self.journal.events("run") if event["kind"] == "product_alert_delivery"]
+        self.assertEqual(len(events), 1)
 
 
 class ProductLaunchTransports(unittest.TestCase):
@@ -186,6 +227,22 @@ class ProductLaunchTransports(unittest.TestCase):
         claude = claude_launch(fake_cli, "/run/mcp.json", "mcp__signoz__signoz_query_metrics")
         self.assertEqual(opensre("agreed prompt", 120, 240, lambda: None)[-1], "-")
         self.assertIn("--strict-mcp-config", claude("agreed prompt", 120, 240, lambda: None))
+
+    def test_alertmanager_origin_can_bind_only_the_relay_socket(self):
+        from harness.live.product_launch import UnixHTTP, holmes_alertmanager
+
+        payload = [{"labels": LABELS}]
+        with TemporaryDirectory() as root:
+            path = Path(root) / "alertmanager.sock"
+            with holmes_alertmanager(payload, lambda: None, socket_path=path) as origin:
+                self.assertIsNone(origin)
+                client = UnixHTTP(str(path), 2)
+                try:
+                    client.request("GET", "/api/v2/alerts")
+                    self.assertEqual(json.load(client.getresponse()), payload)
+                finally:
+                    client.close()
+            self.assertFalse(path.exists())
 
     def test_holmes_reads_only_live_scoped_alert(self):
         from contextlib import nullcontext

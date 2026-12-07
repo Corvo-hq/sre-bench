@@ -117,7 +117,8 @@ class ProductAlerts:
         return rows
 
     def arm(self, run, lane, product, baseline_start, injected_after, *, alert_timeout):
-        if not re.fullmatch(r"lane-0[12]", lane) or product not in {"P01", "P02", "P03", "P04"}:
+        if (not re.fullmatch(r"lane-0[12]", lane) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", run)
+                or product not in {"P01", "P02", "P03", "P04"}):
             raise ValueError("Invalid product alert scope")
         if not baseline_start < injected_after or not 0 < alert_timeout <= 900:
             raise ValueError("Invalid product alert window")
@@ -126,19 +127,31 @@ class ProductAlerts:
                 raise RuntimeError("A product alert window is already active")
             if self._query(self.selector(lane, firing=False), injected_after, "vector"):
                 raise RuntimeError("The reference alert is already pending or firing")
+            counts = self._query(
+                'sum(increase(srebench_checkout_requests_total'
+                f'{{outcome="success",srebench_lane="{lane}",run_id="{run}"}}[5m]))',
+                injected_after, "vector")
+            latency = self._query(
+                'histogram_quantile(0.95, sum by (le) (rate(srebench_checkout_duration_seconds_bucket'
+                f'{{outcome="success",srebench_lane="{lane}",run_id="{run}"}}[5m])))',
+                injected_after, "vector")
+            if (not counts or not 30 <= float(counts[0]["value"][1]) < math.inf
+                    or not latency or not 0 <= float(latency[0]["value"][1]) <= .75):
+                raise RuntimeError("Prometheus has no qualifying healthy checkout baseline")
             self.deliveries.clear()
             self.active = (run, lane, product, baseline_start, injected_after, injected_after + alert_timeout)
             self.journal.append(run, "product_alert_armed", lane=lane, product=product, after=injected_after)
 
-    def ingest(self, source, payload):
-        if source not in SOURCES or not isinstance(payload.get("alerts"), list):
+    def ingest(self, source, payload, *, received_at=None):
+        if source not in SOURCES or not isinstance(payload, dict) or not isinstance(payload.get("alerts"), list):
             raise ValueError("Invalid native alert envelope")
         with self.lock:
             if self.active is None:
                 return 0
             run, lane, _, _, after, deadline = self.active
             now = self.clock()
-            if now > deadline:
+            received = now if received_at is None else epoch(received_at)
+            if now > deadline or not after <= received <= now:
                 return 0
             accepted = 0
             for alert in payload["alerts"]:
@@ -153,9 +166,9 @@ class ProductAlerts:
                 if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{16,64}", fingerprint):
                     raise ValueError("Invalid native fingerprint")
                 started = epoch(alert.get("startsAt"))
-                if not after <= started <= now:
+                if not after <= started <= received:
                     continue
-                delivery = Delivery(source, fingerprint, utc(started), utc(now))
+                delivery = Delivery(source, fingerprint, utc(started), utc(received))
                 key = (source, fingerprint, "firing", started)
                 if key not in self.deliveries:
                     self.journal.append(run, "product_alert_delivery", **asdict(delivery))
@@ -215,11 +228,12 @@ class ProductInvestigation:
     seal_baseline: object = None
     verify_candidate: object = None
     healthy_cpu_millicores: int | None = None
+    poll_native: object = None
 
-    def baseline(self, run, lane, start, end, check_active):
+    def baseline(self, run, start, end, rows, check_active):
         if self.seal_baseline is not None:
             check_active()
-            self.seal_baseline(run, lane, start, end, check_active)
+            self.seal_baseline(run, start, end, rows)
 
     def arm(self, run, lane, baseline_start, injected_after):
         self.alerts.arm(run, lane.name, self.product, baseline_start, injected_after,
@@ -228,6 +242,8 @@ class ProductInvestigation:
     def investigate(self, run, check_active):
         while True:
             check_active()
+            if self.poll_native is not None:
+                self.poll_native(self.alerts)
             trigger = self.alerts.take(run)
             if trigger is not None:
                 if self.alerts.clock() >= trigger.reference_at + 600:

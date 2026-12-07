@@ -1,13 +1,21 @@
 from dataclasses import replace
+import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
-from harness.live.product_candidate import (Candidate, CandidateVerifier, MANIFEST, REPO,
-                                            Traffic, Window, proposal)
+from harness.live.product_candidate import (Candidate, CandidateVerifier, MANIFEST, PendingPatch, REPO,
+                                            Traffic, Window, candidate_windows, proposal, retain_pending_patch)
+from harness.live.product_launch import UnixHTTP
+from harness.live.product_sandbox import ProductSandbox
+from harness.product_model_policy import ProductModelPolicy
+from harness.service import RunService
 from harness.storage import Journal
 from injector.catalog_cpu import CatalogCPU, CatalogCPUFault
 from injector.control import Lane
+from injector.verifier import SLOS
 
 LANE = Lane("lane-02")
 BASE, HEAD = "a" * 40, "b" * 40
@@ -27,6 +35,117 @@ def manifest(limit="60m", request="25m", image="catalog"):
 def candidate(**kwargs):
     record = Candidate(REPO, 17, BASE, HEAD, (MANIFEST,), manifest(), manifest("500m"))
     return replace(record, **kwargs)
+
+
+class IndependentSamples(unittest.TestCase):
+    def test_generation_cfs_and_offered_load_match(self):
+        observed = {"lane": LANE.name, "generation": "run", "start": 15, "end": 30,
+                    "invariants_ok": True, "measured": sorted(SLOS), "breached": [], "signals": [],
+                    "counts": {"checkout": 30, "checkout_offered": 30, "browse_offered": 510,
+                               "load_dropped": 0}}
+        paired = [{"start": 15, "throttled": 3, "periods": 150}]
+
+        def join(observations):
+            return candidate_windows(LANE, "run", observations, paired, slo="checkout",
+                                     fault_signals=["catalog.cpu_throttled"])
+
+        self.assertEqual(join([dict(observed, generation="old"), observed]),
+                         [Window(15, 540, 30, 3, 150, True, False)])
+        self.assertEqual(join([dict(observed, breached=["checkout"])]),
+                         [Window(15, 540, 30, 3, 150, False, True)])
+        for invalid in ([dict(observed, generation="old")], [observed, observed],
+                        [dict(observed, counts={"checkout": 30})],
+                        [dict(observed, counts=observed["counts"] | {"load_dropped": 1})]):
+            with self.assertRaises(ValueError):
+                join(invalid)
+
+
+class PendingCandidateTests(unittest.TestCase):
+    def test_app_pending_diff_is_preserved_privately_with_run_and_base(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            journal = Journal(root / "journal.sqlite")
+            diffs = root / "diffs"
+            run = "1" * 32
+            diff = b"diff --git a/deploy/fixture b/deploy/fixture\n-old\n+new\n"
+            draft = PendingPatch(BASE, diff)
+            result = retain_pending_patch(journal, diffs, run, draft)
+            self.assertEqual(result, {"status": "missing", "url": None, "reason": "PR 待 App"})
+            (saved,) = diffs.iterdir()
+            self.assertEqual(saved.read_bytes(), diff)
+            self.assertEqual(saved.stat().st_mode & 0o077, 0)
+            self.assertEqual(retain_pending_patch(journal, diffs, run, draft), result)
+            (saved,) = diffs.iterdir()
+            event = journal.events(run)[0]
+            self.assertEqual(event["kind"], "product_candidate_pending_app")
+            self.assertEqual(event["payload"]["base"], BASE)
+            self.assertEqual(event["payload"]["artifact"], saved.name)
+            with self.assertRaises(ValueError):
+                retain_pending_patch(journal, diffs, "../other", draft)
+
+    def test_native_mcp_can_only_read_checkout_and_retain_one_diff(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkout = root / "checkout"
+            checkout.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(checkout), *args], text=True)
+
+            manifest_path = checkout / MANIFEST
+            manifest_path.parent.mkdir(parents=True)
+            manifest_path.write_text("cpu: 60m\n")
+            (checkout / "README").write_text("Example app\n")
+            git("init", "--quiet")
+            git("add", ".")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Baseline")
+            manifest_path.write_text("cpu: 1500m\n")
+            patch = git("diff", "--", MANIFEST)
+            (checkout / "README").write_text("Policy changed\n")
+            other = git("diff", "--", "README")
+            git("restore", "--", MANIFEST, "README")
+
+            journal = Journal(root / "journal.sqlite")
+            gateway = SimpleNamespace(budget=SimpleNamespace(preflight=lambda: None))
+            service = RunService(gateway, journal, SimpleNamespace(check=lambda: None), [], "W" * 32)
+            run = "2" * 32
+            sandbox = ProductSandbox(checkout, journal, root / "pending", run, lambda: None)
+            model = root / "model.sock"
+            candidate = root / "candidate.sock"
+
+            def call(path, token, method, **params):
+                client = UnixHTTP(str(path), 3)
+                try:
+                    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+                    client.request("POST", "/mcp", json.dumps(body), {"Authorization": f"Bearer {token}"})
+                    response = client.getresponse()
+                    return response.status, json.load(response)
+                finally:
+                    client.close()
+
+            with service.listen(model_socket=model, sandbox_socket=candidate):
+                inference, proposal_token = service.open_product(
+                    run, 123, lambda: None, sandbox=sandbox, model_policy=ProductModelPolicy("P01", set()))
+                self.assertEqual(call(model, proposal_token, "tools/list")[0], 403)
+                self.assertEqual(call(candidate, inference, "tools/list")[0], 403)
+                status, obj = call(candidate, proposal_token, "tools/list")
+                self.assertEqual(status, 200)
+                self.assertEqual([tool["name"] for tool in obj["result"]["tools"]],
+                                 ["list_files", "read_file", "propose_patch"])
+                _, obj = call(candidate, proposal_token, "tools/call", name="read_file", arguments={"path": MANIFEST})
+                self.assertEqual(json.loads(obj["result"]["content"][0]["text"])["content"], "cpu: 60m\n")
+                for name, arguments in (("read_file", {"path": ".git/config"}), ("propose_patch", {"diff": other})):
+                    _, obj = call(candidate, proposal_token, "tools/call", name=name, arguments=arguments)
+                    self.assertTrue(obj["result"]["isError"])
+                _, obj = call(candidate, proposal_token, "tools/call", name="propose_patch", arguments={"diff": patch})
+                self.assertEqual(json.loads(obj["result"]["content"][0]["text"])["reason"], "PR 待 App")
+                _, obj = call(candidate, proposal_token, "tools/call", name="propose_patch", arguments={"diff": patch})
+                self.assertTrue(obj["result"]["isError"])
+                service.close(run)
+                self.assertEqual(call(candidate, proposal_token, "tools/list")[0], 403)
+            self.assertEqual(git("status", "--porcelain"), "")
+            (artifact,) = (root / "pending").iterdir()
+            self.assertEqual(artifact.read_text(), patch)
 
 
 class Catalog:

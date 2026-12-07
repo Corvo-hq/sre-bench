@@ -1,11 +1,12 @@
 """Loopback HTTP endpoints with independent, short-lived run capabilities."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from secrets import token_urlsafe
+from socketserver import ThreadingUnixStreamServer
 from threading import Event, Lock, Thread
 
 from . import webhook
@@ -87,19 +88,38 @@ class RunService:
             self.base_url + "/actions" if broker else None, broker_token,
         )
 
+    def open_product(self, run_id, deadline, check, *, sandbox, model_policy):
+        """Grant a native product separate inference and checkout capabilities."""
+        if not self.base_url or not isinstance(model_policy, ProductModelPolicy):
+            raise RuntimeError("The product service and a fixed model policy are required")
+        self.gateway.budget.preflight()
+        revoked = Event()
+        writes = Lock()
+
+        def active():
+            if revoked.is_set():
+                raise PermissionError("Run capability is revoked")
+            check()
+
+        with self.lock:
+            model = self._grant(run_id, "model", active, deadline, revoked, writes,
+                                model_policy=model_policy)
+            candidate = self._grant(run_id, "sandbox", active, sandbox, revoked, writes)
+        return model, candidate
+
     def close(self, run_id):
         writers = set()
         with self.lock:
             for digest in [key for key, grant in self.grants.items() if grant.run_id == run_id]:
                 grant = self.grants.pop(digest)
                 grant.revoked.set()
-                if grant.purpose == "broker":
+                if grant.purpose in {"broker", "sandbox"}:
                     writers.add(grant.writes)
         for writer in writers:
             with writer:
                 pass
 
-    def dispatch(self, path, token, payload, *, headers=None):
+    def dispatch(self, path, token, payload, *, headers=None, purpose=None):
         digest = self._digest(token)
         if path == "/webhooks/alertmanager":
             if digest != self.webhook_digest:
@@ -114,7 +134,7 @@ class RunService:
         self.kill.check()
         with self.lock:
             grant = self.grants.get(digest)
-        if grant is None:
+        if grant is None or (purpose is not None and grant.purpose != purpose):
             raise PermissionError("Invalid run capability")
         grant.check()
         if grant.purpose == "model":
@@ -123,6 +143,12 @@ class RunService:
             with grant.writes:
                 grant.check()
                 return grant.target.execute(payload)
+        if path == "/mcp" and grant.purpose == "sandbox":
+            with grant.writes:
+                grant.check()
+                result = grant.target.dispatch(payload)
+                grant.check()
+                return result
         if path == "/mcp" and grant.purpose == "evidence":
             result = self._mcp(grant.target, payload)
             grant.check()
@@ -176,12 +202,15 @@ class RunService:
         return {"jsonrpc": "2.0", "id": ident, "result": result}
 
     @contextmanager
-    def listen(self, port=0):
+    def listen(self, port=0, *, model_socket=None, sandbox_socket=None):
         if self.base_url is not None:
             raise RuntimeError("Run service is already listening")
         service = self
 
         class Handler(BaseHTTPRequestHandler):
+            routes = None
+            purpose = None
+
             def setup(self):
                 super().setup()
                 self.connection.settimeout(20)
@@ -199,8 +228,16 @@ class RunService:
                 self.end_headers()
                 self.wfile.write(content)
 
+            def do_GET(self):
+                self._write(405)
+
+            def do_DELETE(self):
+                self._write(405)
+
             def do_POST(self):
                 try:
+                    if self.routes is not None and self.path not in self.routes:
+                        raise PermissionError("Operation unavailable on this listener")
                     auth = self.headers.get("Authorization", "")
                     token = auth[7:] if auth.startswith("Bearer ") else self.headers.get("x-api-key", "")
                     if not token or len(token) > 256:
@@ -211,7 +248,10 @@ class RunService:
                     payload = json.loads(self.rfile.read(length))
                     if not isinstance(payload, dict):
                         raise ValueError("Expected a JSON object")
-                    result = service.dispatch(self.path, token, payload, headers=self.headers)
+                    if self.purpose is None:
+                        result = service.dispatch(self.path, token, payload, headers=self.headers)
+                    else:
+                        result = service.dispatch(self.path, token, payload, headers=self.headers, purpose=self.purpose)
                 except ProviderToolDisallowed as error:
                     self._write(400, encode({"type": "error", "error": {
                         "type": "provider_tool_disallowed", "message": str(error),
@@ -240,16 +280,38 @@ class RunService:
                     media = "text/event-stream" if result.streaming else "application/json"
                     self._write(200, result.content, media, result.request_id)
 
-        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-        worker = Thread(target=server.serve_forever, daemon=True)
-        self.base_url = f"http://127.0.0.1:{server.server_port}"
-        worker.start()
-        try:
-            yield self.base_url
-        finally:
-            with self.lock:
-                self.grants.clear()
-            server.shutdown()
-            server.server_close()
-            worker.join()
-            self.base_url = None
+        @contextmanager
+        def serve(server):
+            with server:
+                worker = Thread(target=server.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    yield server
+                finally:
+                    server.shutdown()
+                    worker.join()
+
+        with ExitStack() as listeners:
+            server = listeners.enter_context(serve(ThreadingHTTPServer(("127.0.0.1", port), Handler)))
+            for path, purpose, routes in (
+                (model_socket, "model", {"/v1/messages", "/v1/messages?beta=true", "/v1/messages/count_tokens",
+                                         "/v1/messages/count_tokens?beta=true"}),
+                (sandbox_socket, "sandbox", {"/mcp"}),
+            ):
+                if path is not None:
+                    class UnixHandler(Handler):
+                        pass
+
+                    UnixHandler.routes = routes
+                    UnixHandler.purpose = purpose
+                    listeners.enter_context(serve(ThreadingUnixStreamServer(str(path), UnixHandler)))
+                    listeners.callback(path.unlink, missing_ok=True)
+            self.base_url = f"http://127.0.0.1:{server.server_port}"
+            try:
+                yield self.base_url
+            finally:
+                with self.lock:
+                    for grant in self.grants.values():
+                        grant.revoked.set()
+                    self.grants.clear()
+                self.base_url = None
