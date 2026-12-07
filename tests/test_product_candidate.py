@@ -109,7 +109,7 @@ class PendingCandidateTests(unittest.TestCase):
             gateway = SimpleNamespace(budget=SimpleNamespace(preflight=lambda: None))
             service = RunService(gateway, journal, SimpleNamespace(check=lambda: None), [], "W" * 32)
             run = "2" * 32
-            sandbox = ProductSandbox(checkout, journal, root / "pending", run, lambda: None)
+            sandbox = ProductSandbox(checkout, journal, root / "pending", run, lambda: None, app_installed=True)
             model = root / "model.sock"
             candidate = root / "candidate.sock"
 
@@ -138,7 +138,8 @@ class PendingCandidateTests(unittest.TestCase):
                     _, obj = call(candidate, proposal_token, "tools/call", name=name, arguments=arguments)
                     self.assertTrue(obj["result"]["isError"])
                 _, obj = call(candidate, proposal_token, "tools/call", name="propose_patch", arguments={"diff": patch})
-                self.assertEqual(json.loads(obj["result"]["content"][0]["text"])["reason"], "PR 待 App")
+                self.assertEqual(json.loads(obj["result"]["content"][0]["text"])["reason"], "PR 待維運審查")
+                self.assertEqual(journal.events(run)[-1]["kind"], "product_candidate_pending_review")
                 _, obj = call(candidate, proposal_token, "tools/call", name="propose_patch", arguments={"diff": patch})
                 self.assertTrue(obj["result"]["isError"])
                 service.close(run)

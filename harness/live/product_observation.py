@@ -2,13 +2,35 @@
 from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler
+import json
 from pathlib import Path
 import re
 from socketserver import ThreadingUnixStreamServer
 from threading import BoundedSemaphore, Thread
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 
 MAX_BODY = 1024 * 1024
+
+
+def holmes_health_request(name, path):
+    """Translate only the pinned native toolsets' registration queries."""
+    if name not in {"loki", "tempo"}:
+        return path, None
+    target = urlsplit(path)
+    params = parse_qs(target.query, keep_blank_values=True)
+    if (name == "loki" and target.path == "/loki/api/v1/query_range"
+            and set(params) == {"query", "start", "end", "limit"}
+            and params["query"] == ['{job="test_endpoint"}'] and params["limit"] == ["1"]
+            and len(params["start"]) == len(params["end"]) == 1):
+        params["query"] = ['{service_name="checkout"}']
+        return (target.path + "?" + urlencode(params, doseq=True),
+                {"status": "success", "data": {"resultType": "streams", "result": []}})
+    if (name == "tempo" and target.path == "/api/search"
+            and params == {"q": ['{ .service.name = "test-endpoint" }'], "limit": ["1"]}):
+        return (target.path + "?" + urlencode({"q": '{ resource.service.name = "checkout" }', "limit": 1}),
+                {"traces": []})
+    return path, None
 
 
 class PrivateOrigins:
@@ -109,8 +131,9 @@ def observation_origin(origins, name, *, port, check):
                 headers = {"Accept": "application/json"}
                 if self.command == "POST":
                     headers["Content-Type"] = self.headers.get_content_type()
+                path, health_reply = holmes_health_request(name, self.path) if self.command == "GET" else (self.path, None)
                 connection = HTTPConnection("127.0.0.1", port, timeout=9)
-                connection.request(self.command, self.path, body or None, headers)
+                connection.request(self.command, path, body or None, headers)
                 with connection.getresponse() as response:
                     content = response.read(MAX_BODY + 1)
                     if response.status >= 300 or len(content) > MAX_BODY:
@@ -118,6 +141,8 @@ def observation_origin(origins, name, *, port, check):
                                      b'{"error":"native observation unavailable"}')
                         return
                 check()
+                if health_reply is not None:
+                    content = json.dumps(health_reply).encode()
                 self.respond(200, content)
             except (OSError, RuntimeError, TimeoutError):
                 self.respond(403, b'{"error":"observation capability unavailable"}')

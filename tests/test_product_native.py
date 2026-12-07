@@ -9,12 +9,14 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 import unittest
-from urllib.parse import urlencode
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from harness.live.product_kube import KubernetesScope, KubeError, kubernetes_origin
 from harness.live.product_launch import UnixHTTP
 from harness.live.product_native import holmes_native_toolsets, native_cli
-from harness.live.product_observation import PrivateHandler, PrivateOrigins
+from harness.live.product_observation import PrivateHandler, PrivateOrigins, holmes_health_request
+from harness.live.product_run import verify_native_observer
 from injector.control import Lane
 
 
@@ -26,6 +28,47 @@ CATALOG = "product-catalog"
 RS = CATALOG + "-hidden-variant"
 PODS = "/api/v1/namespaces/" + NS + "/pods"
 MANIFEST = os.getenv("SREBENCH_PRODUCTS_V2_SMOKE_MANIFEST")
+
+
+class HolmesHealthRequests(unittest.TestCase):
+    def test_pinned_loki_probe_keeps_the_call_window_and_scope(self):
+        path = "/loki/api/v1/query_range?"
+        params = {"query": '{job="test_endpoint"}', "limit": "1",
+                  "start": "2026-12-07T03:00:00Z", "end": "2026-12-07T03:00:01Z"}
+        query = urlencode(params)
+        routed, reply = holmes_health_request("loki", path + query)
+        self.assertEqual(parse_qs(urlsplit(routed).query),
+                         {k: [v] for k, v in (params | {"query": '{service_name="checkout"}'}).items()})
+        self.assertEqual(reply["data"]["result"], [])
+        for request in (path + query + "&query=", path + query + "&tenant=lane-02"):
+            self.assertEqual(holmes_health_request("loki", request), (request, None))
+
+    def test_pinned_tempo_probe_uses_the_scoped_native_search(self):
+        path = "/api/search?" + urlencode({"q": '{ .service.name = "test-endpoint" }', "limit": 1})
+        routed, reply = holmes_health_request("tempo", path)
+        self.assertEqual(parse_qs(urlsplit(routed).query),
+                         {"q": ['{ resource.service.name = "checkout" }'], "limit": ["1"]})
+        self.assertEqual(reply, {"traces": []})
+        self.assertEqual(holmes_health_request("grafana", path), (path, None))
+
+
+class FormalObservationCheck(unittest.TestCase):
+    def test_requires_diagnostics_from_each_scoped_signal(self):
+        logs = {"data": {"result": [{"values": [["2", "Checkout timeout"]]}]}}
+        success = {"traces": [{"traceID": "opaque-trace"}]}
+        detail = {"trace": {"batches": [{"scopeSpans": [{"spans": [{"name": "flagd"}]}]}]}}
+        redaction_failure = {"trace": {"batches": [{"scopeSpans": [{"spans": [{"name": "flagd-config"}]}]}]}}
+        with patch("harness.live.product_run.verify_observer", return_value={"checkout": 1}):
+            with patch("harness.live.product_run.relay_query", side_effect=[logs, success, detail]) as query:
+                self.assertEqual(verify_native_observer(8085, 600, earliest=545),
+                                 {"checkout": 1, "loki_entries": 1, "tempo_traces": 1, "tempo_spans": 1})
+                self.assertEqual(query.call_args.kwargs, {"start": "545", "end": "600"})
+            with patch("harness.live.product_run.relay_query", side_effect=[logs, {"traces": []}]):
+                with self.assertRaisesRegex(RuntimeError, "incomplete Checkout logs or traces"):
+                    verify_native_observer(8085, 600, earliest=545)
+            with patch("harness.live.product_run.relay_query", side_effect=[logs, success, redaction_failure]):
+                with self.assertRaisesRegex(ValueError, "exposed a control name"):
+                    verify_native_observer(8085, 600, earliest=545)
 
 
 def timestamp(when):

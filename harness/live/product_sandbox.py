@@ -16,12 +16,13 @@ MAX_FILE_BYTES = 256 * 1024
 
 
 class ProductSandbox:
-    def __init__(self, checkout, journal, pending, run, check):
+    def __init__(self, checkout, journal, pending, run, check, *, app_installed=False):
         self.checkout = checkout.resolve(strict=True)
         self.journal = journal
         self.pending = pending
         self.run = run
         self.check = check
+        self.app_installed = app_installed
         self.base = self.git("rev-parse", "--verify", "HEAD").strip().decode()
         if self.git("status", "--porcelain", "--untracked-files=all"):
             raise ValueError("The product checkout must start clean")
@@ -67,10 +68,12 @@ class ProductSandbox:
                     or not all(field.isdigit() for field in numstat[0].split(b"\t")[:2])):
                 raise ValueError("The diff must edit only the Catalog manifest")
             self.git("apply", "--check", "--index", patch=patch)
-            if any(event["kind"] == "product_candidate_pending_app" for event in self.journal.events(self.run)):
+            if any(event["kind"] in {"product_candidate_pending_app", "product_candidate_pending_review"}
+                   for event in self.journal.events(self.run)):
                 raise ValueError("This investigation already submitted a candidate")
             self.check()
-            return retain_pending_patch(self.journal, self.pending, self.run, PendingPatch(self.base, patch))
+            return retain_pending_patch(self.journal, self.pending, self.run, PendingPatch(self.base, patch),
+                                        app_installed=self.app_installed)
 
     def dispatch(self, request):
         """Handle MCP JSON-RPC for the trusted single-run transport."""

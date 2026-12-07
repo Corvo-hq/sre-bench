@@ -229,6 +229,13 @@ class ProductInvestigation:
     verify_candidate: object = None
     healthy_cpu_millicores: int | None = None
     poll_native: object = None
+    prepare_scope: object = None
+    close_scope: object = None
+    receive_trigger: object = None
+
+    def prepare(self, run, check_active):
+        if self.prepare_scope is not None:
+            self.prepare_scope(run, check_active)
 
     def baseline(self, run, start, end, rows, check_active):
         if self.seal_baseline is not None:
@@ -249,6 +256,8 @@ class ProductInvestigation:
                 if self.alerts.clock() >= trigger.reference_at + 600:
                     raise TimeoutError("Native delivery arrived after the RCA deadline")
                 check_active()
+                if self.receive_trigger is not None:
+                    self.receive_trigger(trigger)
                 if self.product in {"P01", "P03"}:
                     native_input = trigger.stdin()
                 elif self.product == "P02":
@@ -265,3 +274,5 @@ class ProductInvestigation:
 
     def close(self, run):
         self.alerts.close(run)
+        if self.close_scope is not None:
+            self.close_scope()

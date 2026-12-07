@@ -8,6 +8,7 @@ MESSAGE_FIELDS = {
     "top_p", "top_k", "stop_sequences", "stream", "output_config", "cache_control",
 }
 MAX_OUTPUT_TOKENS = 12_000
+OPENSRE_REQUEST_OUTPUT = 4_096
 CLAUDE_CLIENTS = {"nuphos-claude", "signoz-agent"}
 CLAUDE_BETAS = {
     "claude-code-20250219",
@@ -29,6 +30,8 @@ OPENSRE_BUILTINS = frozenset("""
     session_goal_complete session_goal_set shell_run skill_view start_hosted_gateway
     stop_hosted_gateway stop_scheduled_loop tool_search update_plan work_task_add
     work_task_complete work_task_list work_task_prioritize work_task_schedule_checkin work_task_update
+    alertmanager_silences kubernetes_list_configmaps kubernetes_list_ingresses kubernetes_list_nodes
+    query_grafana_alert_rules query_grafana_annotations
 """.split())
 MODEL_ROUTES = {
     "/v1/messages": "/v1/messages",
@@ -132,8 +135,9 @@ class ProductModelPolicy:
         clean = {key: value for key, value in payload.items() if key in MESSAGE_FIELDS}
         if (self.product_id == "opensre" and type(clean.get("max_tokens")) is int
                 and clean["max_tokens"] == 25_000):
-            # This pinned SDK builder hardcodes its default. Keep the shared ceiling.
-            clean["max_tokens"] = MAX_OUTPUT_TOKENS
+            # The pinned SDK hardcodes this value. Budget for multiple tool turns
+            # within the shared cumulative output allowance.
+            clean["max_tokens"] = OPENSRE_REQUEST_OUTPUT
         tools = clean.get("tools", [])
         if not isinstance(tools, list):
             raise ProviderToolDisallowed("tool_declaration")

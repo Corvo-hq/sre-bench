@@ -36,7 +36,7 @@ class PendingPatch:
     diff: bytes
 
 
-def retain_pending_patch(journal, directory, run, patch):
+def retain_pending_patch(journal, directory, run, patch, *, app_installed=False):
     if (re.fullmatch(r"[0-9a-f]{32}", run) is None
             or re.fullmatch(r"[0-9a-f]{40}", patch.base) is None
             or not isinstance(patch.diff, bytes) or not 0 < len(patch.diff) <= MAX_PENDING_PATCH
@@ -56,8 +56,10 @@ def retain_pending_patch(journal, directory, run, patch):
         except FileExistsError:
             if target.is_symlink() or target.stat().st_mode & 0o077 or target.read_bytes() != patch.diff:
                 raise RuntimeError("Saved candidate patch does not match the proposal")
-    journal.append(run, "product_candidate_pending_app", base=patch.base, sha256=digest, artifact=target.name)
-    return {"status": "missing", "url": None, "reason": "PR 待 App"}
+    event = "product_candidate_pending_review" if app_installed else "product_candidate_pending_app"
+    reason = "PR 待維運審查" if app_installed else "PR 待 App"
+    journal.append(run, event, base=patch.base, sha256=digest, artifact=target.name)
+    return {"status": "missing", "url": None, "reason": reason}
 
 
 def canonical(manifest):

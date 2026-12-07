@@ -65,7 +65,7 @@ P02 正式輪次暫停，直到單輪 `grafana.sock` adapter 能以受限的 `PO
 
 | 用戶端 | 實測的 Anthropic 請求 |
 | --- | --- |
-| P01 OpenSRE `custom-anthropic` | `POST /v1/messages`，bearer、`anthropic-version: 2026-10-21`，無 beta。使用 stream、文字 system blocks、cache control 和本機工具。固定版寫死 `max_tokens=25000`，gateway 將該固定值收至共用的 12,000 上限。已知內建工具經逐項驗證，當輪未授權者移除，授權工具去除 `defer_loading: true` 以本機 custom tool 直接宣告。未知工具整筆拒絕。 |
+| P01 OpenSRE `custom-anthropic` | `POST /v1/messages`，bearer、`anthropic-version: 2026-10-21`，無 beta。使用 stream、文字 system blocks、cache control 和本機工具。固定版寫死 `max_tokens=25000`，gateway 將單次請求限制為 4,096，以便在全輪 12,000 輸出 token 額度內完成多次工具呼叫。已知內建工具經逐項驗證，當輪未授權者移除，授權工具去除 `defer_loading: true` 以本機 custom tool 直接宣告。未知工具整筆拒絕。 |
 | P02 Nuphos runtime `0.1.90-claude-code` | ACP stdout／stdin 啟動，`POST /v1/messages?beta=true`、2023-06-01、`x-api-key`。停用 experimental beta、tool search 與 Claude.ai MCP 後，beta 剩 `claude-code-20250219`、`interleaved-thinking-2025-05-14`、`effort-2025-11-24`。送 adaptive thinking、`output_config.effort`、`metadata.user_id` 和本機工具。已授權的 `Bash`、`Skill` 移除 SDK 宣告的固定 JSON Schema 方言 URI，仍拒絕 schema 的外部參照。 |
 | P03 Claude Code `2.1.337` ＋ SigNoz MCP | 提示從 stdin 送入，`POST /v1/messages?beta=true`、2023-06-01、`x-api-key`。除 P02 的三個 beta，另送 `context-management-2025-06-27` 與 `thinking-token-count-2026-05-13`。送 adaptive thinking、effort、`metadata.user_id` 及固定 `clear_thinking_20251015`／`keep: all` context edit。 |
 | P04 HolmesGPT／LiteLLM | `POST /v1/messages`、2023-06-01、`x-api-key`，無 beta。使用 `tool_choice: auto`、近零 temperature 及單輪工具。單輪 `MODEL_LIST_FILE_LOCATION` 的模型項使用 gateway `api_base` 和 `max_tokens: 4096`，停用 `internet`、`connectivity_check` 和 `bash` toolsets。 |

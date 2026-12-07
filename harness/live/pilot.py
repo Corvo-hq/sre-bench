@@ -190,7 +190,7 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
                        variant_images=images, condition=args.condition, intensity=args.intensity,
                        repeat=args.repeat, campaign=args.campaign, workflow="observed-v3",
                        traffic=traffic, workloads=list(workloads))
-    stage = "reset"
+    stage = "product_scope" if investigation is not None else "reset"
     cleanup_ok = False
     topic = None
     previous = None
@@ -254,6 +254,9 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
 
     try:
         check_active()
+        if investigation is not None:
+            investigation.prepare(run, check_active)
+            stage = "reset"
         if getattr(args, "refresh_checkout_publisher", False):
             record("publisher_refresh_intent")
             record("publisher_refreshed", runtime_sha256=refresh_publisher(controls, lane))
@@ -425,9 +428,14 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
         return 1
     finally:
         try:
-            if investigation is not None:
-                investigation.close(run)
+            scope_error = None
             fence.begin_restore()
+            if investigation is not None:
+                try:
+                    investigation.close(run)
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                    scope_error = error
+                    record("product_scope_cleanup_error", reason=str(error))
             with journal.transaction() as db:
                 current_lease = db.execute("SELECT run_id FROM leases WHERE lane=?", (lane.name,)).fetchone()
             if current_lease is None or current_lease["run_id"] != run:
@@ -451,6 +459,8 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
                            cart_generation_prepared, legacy_started, postgres=postgres_started,
                            finish_health=confirm_cleanup)
             record("cleanup", source="pilot-runner")
+            if scope_error is not None:
+                raise scope_error
             cleanup_ok = True
         except (OSError, RuntimeError, ValueError, KeyError, KeyboardInterrupt, subprocess.SubprocessError) as error:
             record("cleanup_error", reason=str(error), lane_restored=cleanup_ok)

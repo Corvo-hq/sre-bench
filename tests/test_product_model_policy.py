@@ -245,7 +245,7 @@ class ProductModelPolicyTests(unittest.TestCase):
         self.assertEqual(self.journal.events("capture")[-1]["payload"]["status"], "ok")
 
     def test_captured_opensre_sdk(self):
-        self.assert_captured_request("opensre", max_tokens=12_000)
+        self.assert_captured_request("opensre")
 
     def test_captured_nuphos_runtime_acp(self):
         self.assert_captured_request("nuphos-claude")
