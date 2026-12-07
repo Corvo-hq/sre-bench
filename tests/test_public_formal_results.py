@@ -143,7 +143,7 @@ class PublicFormalResultsTests(unittest.TestCase):
         journal = Journal(self.export.with_name("journal.sqlite"), clock=lambda: next(stamps))
         budget = Budget(journal)
         budget.update_cloud(0, 0, inventory={"hourly_usd": "0"})
-        budget.start_product_round()
+        budget.start_product_round("run")
         journal.append("run", "product_version_verified", product="P04")
         journal.append("run", "inject", mechanism="R06", started=base)
         journal.append("run", "qualified", breach_start=base + 1)

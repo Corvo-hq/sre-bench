@@ -1,7 +1,6 @@
 """Run the approved lane-01 R06 cohort through the pinned native product clients."""
 import argparse
 from contextlib import ExitStack
-from datetime import datetime
 from functools import partial
 import json
 import math
@@ -17,11 +16,13 @@ from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
+from uuid import uuid4
 
 from demo_products.versions import SOURCES
 from injector.control import Lane
 from ..gateway import Anthropic, Budget, Gateway, SONNET
 from ..product_alerts import ProductAlerts, ProductInvestigation, local_prometheus
+from ..product_budget import campaign_timestamp
 from ..product_model_policy import ProductModelPolicy
 from ..product_results import product_outcome
 from ..runner import KillSwitch
@@ -198,7 +199,15 @@ def execute(args, product, upstream=None):
     if journal.path.stat().st_mode & 0o077:
         raise PermissionError("Product journal must be accessible only by its owner")
     budget = Budget(journal)
-    budget.start_product_round(campaign_start=args.campaign_start)
+    run_id = uuid4().hex
+    budget.start_product_round(run_id, campaign_start=args.campaign_start)
+    try:
+        return _execute_reserved(args, product, upstream, journal, budget, run_id)
+    finally:
+        budget.release_product_round(run_id)
+
+
+def _execute_reserved(args, product, upstream, journal, budget, run_id):
     image, revision = image_version(args.images, product)
     gateway = Gateway(budget, upstream or Anthropic.from_secret_manager(), time.time)
     kube = ("kubectl", "--kubeconfig", str(args.kubeconfig), "--context", args.context)
@@ -298,7 +307,7 @@ def execute(args, product, upstream=None):
                                   intensity=CAP, image=[("product-catalog", args.catalog_image)],
                                   step_traffic=True, catalog_cpu_observer=True, observer=True, repeat=1,
                                   campaign=None)
-        status = pilot(options, investigation=investigation)
+        status = pilot(options, investigation=investigation, run_id=run_id)
         if state.get("run"):
             events = journal.events(state["run"])
             selected = {"product_diagnosis_retained", "product_candidate_pending_app",
@@ -322,15 +331,6 @@ def execute(args, product, upstream=None):
             dump(root / "last-run.json", {"run": state["run"], "exit_code": status, **outcome,
                                          "events": summary})
         return status
-
-
-def campaign_timestamp(value):
-    try:
-        if value.endswith("Z"):
-            return datetime.fromisoformat(value).timestamp()
-    except ValueError:
-        pass
-    raise argparse.ArgumentTypeError("Use an ISO 8601 UTC timestamp ending in Z")
 
 
 def main():

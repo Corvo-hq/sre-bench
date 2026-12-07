@@ -77,7 +77,7 @@ def fault_orders(reported, observed, run, started, recovered):
     return orders
 
 
-def pilot(args, *, investigation=None, cap_preflight=None):
+def pilot(args, *, investigation=None, cap_preflight=None, run_id=None):
     mechanism, planned = planned_run(args)
     if cap_preflight is not None and (type(cap_preflight) is not int or investigation is not None or args.fault != "R06"
                                       or not args.catalog_cpu_observer or cap_preflight <= args.intensity):
@@ -89,7 +89,7 @@ def pilot(args, *, investigation=None, cap_preflight=None):
         if type(cap) is not int or cap <= args.intensity or not callable(investigation.seal_baseline):
             raise ValueError("Formal R06 requires a fixed healthy cap above the injected cap and a baseline sampler")
     journal = Journal(args.journal.resolve())
-    run = uuid4().hex
+    run = run_id if run_id is not None else uuid4().hex
     Budget(journal).preflight()
     role = "pilot" if investigation is None and cap_preflight is None else "formal"
     with writer(lease_for(args), journal, run, role) as fence:

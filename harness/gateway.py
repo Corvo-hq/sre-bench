@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
 import math
@@ -17,8 +16,10 @@ from .storage import Journal
 
 PILOT_USD_MICRO = 350_000_000
 PRODUCT_RUN_USD_MICRO = 2_000_000
-PRODUCT_CAMPAIGN_USD_MICRO = 13_000_000
-PRODUCT_ROUND_SECONDS = 3 * 3600
+PRODUCT_FORMAL_USD_MICRO = 4 * PRODUCT_RUN_USD_MICRO
+PRODUCT_EXPENSE_CAPS = {"smoke": 1_000_000, "ux": 2_000_000, "signoz_capacity": 2_000_000}
+PRODUCT_MODEL_UX_USD_MICRO = PRODUCT_FORMAL_USD_MICRO + PRODUCT_EXPENSE_CAPS["smoke"] + PRODUCT_EXPENSE_CAPS["ux"]
+PRODUCT_CAMPAIGN_USD_MICRO = PRODUCT_MODEL_UX_USD_MICRO + PRODUCT_EXPENSE_CAPS["signoz_capacity"]
 PRODUCT_CUTOFFS = {"product_run_limit", "product_campaign_limit", "combined_budget", "reservation_exceeded"}
 SONNET = "claude-sonnet-4-6"
 HAIKU = "claude-haiku-4-5-20251001"
@@ -31,6 +32,10 @@ CREATE TABLE IF NOT EXISTS model_requests (
 CREATE TABLE IF NOT EXISTS cloud_budget (
     id INTEGER PRIMARY KEY CHECK(id=1), accrued INTEGER NOT NULL, reserved INTEGER NOT NULL,
     recorded_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS product_round_holds (run_id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS product_campaign_expenses (
+    id TEXT PRIMARY KEY, category TEXT NOT NULL, reserved INTEGER NOT NULL, cost INTEGER
 );
 CREATE TABLE IF NOT EXISTS budget_alerts (threshold INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS gateway_stop (id INTEGER PRIMARY KEY CHECK(id=1));
@@ -122,7 +127,6 @@ class Budget:
         self.input_limit = input_limit
         self.output_limit = output_limit
         self.cloud_max_age = cloud_max_age
-        self.product_round_end = None
         with journal.transaction() as db:
             db.executescript(SCHEMA)
 
@@ -150,46 +154,72 @@ class Budget:
         cloud = db.execute("SELECT accrued + reserved FROM cloud_budget WHERE id=1").fetchone()
         return model + (cloud[0] if cloud else 0)
 
-    def start_product_round(self, *, campaign_start=None):
-        """Pin the H322 baseline once and reserve the cloud horizon for this runner."""
+    @staticmethod
+    def _held_round_budget(db, run_id=""):
+        # A hold covers the part of a run's USD 2 not already present in model_requests.
+        return db.execute("""SELECT COALESCE(SUM(MAX(0, ? - COALESCE((
+                                  SELECT SUM(COALESCE(m.cost,m.reserved_cost))
+                                  FROM model_requests m WHERE m.run_id=h.run_id
+                              ),0))),0) FROM product_round_holds h WHERE h.run_id<>?""",
+                          (PRODUCT_RUN_USD_MICRO, run_id)).fetchone()[0]
+
+    def _shared_remaining(self, db, run_id=""):
+        return max(0, self.cap - self._exposure(db) - self._held_round_budget(db, run_id))
+
+    def start_product_round(self, run_id, *, campaign_start=None):
+        """Reserve a full H322 round before taking a lane lease."""
+        if not run_id:
+            raise ValueError("A native round requires a run ID")
         denial = None
         with self.journal.transaction() as db:
-            now = self.journal.clock()
-            self._check_open(db, now=now)
-            campaign = self._product_campaign(db)
-            if campaign is None:
-                # Use the first native round's actual start when upgrading a live journal.
-                prior = db.execute("""SELECT MIN(COALESCE(
-                        (SELECT MIN(a.stamp) FROM events a WHERE a.run_id=v.run_id AND a.kind='pilot_lease_acquired'),
-                        v.stamp))
-                    FROM events v WHERE v.kind='product_version_verified'""").fetchone()[0]
-                started = campaign_start if campaign_start is not None else (prior if prior is not None else now)
-                if not math.isfinite(started) or started > now:
-                    raise ValueError("The H322 campaign start must be a UTC timestamp at or before now")
-                sample = db.execute("""SELECT payload FROM events
-                    WHERE run_id='' AND kind='cloud_budget' AND json_extract(payload,'$.sampled_at') <= ?
-                    ORDER BY seq DESC LIMIT 1""", (started,)).fetchone()
-                sample = json.loads(sample["payload"]) if sample else None
-                if sample is None or started - sample["sampled_at"] >= self.cloud_max_age:
-                    raise ProductBudgetUnavailable("H322 has no fresh baseline at the campaign start",
-                                                   reason="campaign_baseline_unavailable")
-                self.journal.record(db, "", "product_campaign_started", campaign="H322", started_at=started,
-                                    baseline_sampled_at=sample["sampled_at"],
-                                    baseline_cloud_usd_micros=sample["accrued"])
-            elif campaign_start is not None and campaign_start != campaign["started_at"]:
-                raise ValueError("The H322 campaign start already recorded in this journal cannot change")
-            self.product_round_end = now + PRODUCT_ROUND_SECONDS
-            balance = self._campaign_balance(db, now=now)
-            admitted = sum(balance.values()) < PRODUCT_CAMPAIGN_USD_MICRO
-            self.journal.record(db, "", "product_round_budget", campaign="H322", forecast_end=self.product_round_end,
-                                **balance, campaign_remaining_usd_micros=self._campaign_remaining(balance),
-                                pilot_remaining_usd_micros=max(0, self.cap - self._exposure(db)),
-                                admitted=admitted)
-            if not admitted:
-                denial = ProductBudgetLimit("Product campaign budget is exhausted", reason="product_campaign_limit")
+            self._initialize_product_campaign(db, campaign_start)
+            if db.execute("SELECT 1 FROM product_round_holds WHERE run_id=?", (run_id,)).fetchone():
+                raise ValueError("This native round already holds a budget reservation")
+            balance = self._campaign_balance(db)
+            remaining = self._campaign_remaining(balance)
+            shared = self._shared_remaining(db)
+            try:
+                self._check_open(db)
+                if shared < PRODUCT_RUN_USD_MICRO:
+                    raise ProductBudgetLimit("The shared budget cannot fund a full product round",
+                                             reason="combined_budget")
+                if remaining < PRODUCT_RUN_USD_MICRO:
+                    raise ProductBudgetLimit("H322 cannot fund a full product round", reason="product_campaign_limit")
+            except BudgetLimit as error:
+                denial = error
+            if denial is None:
+                db.execute("INSERT INTO product_round_holds VALUES(?)", (run_id,))
+            self.journal.record(db, "", "product_round_budget", campaign="H322", round_run_id=run_id,
+                                **balance, campaign_remaining_usd_micros=remaining,
+                                pilot_remaining_usd_micros=shared, required_usd_micros=PRODUCT_RUN_USD_MICRO,
+                                admitted=denial is None, reason=denial.reason if denial else None)
         if denial is not None:
             raise denial
         return balance
+
+    def release_product_round(self, run_id):
+        with self.journal.transaction() as db:
+            if db.execute("DELETE FROM product_round_holds WHERE run_id=?", (run_id,)).rowcount:
+                self.journal.record(db, "", "product_round_budget_released", campaign="H322", round_run_id=run_id)
+
+    def _initialize_product_campaign(self, db, campaign_start):
+        campaign = self._product_campaign(db)
+        if campaign is not None:
+            if campaign_start is not None and campaign_start != campaign["started_at"]:
+                raise ValueError("The H322 campaign start already recorded in this journal cannot change")
+            return
+        # Older native rounds have version attestation and lease events but no campaign marker.
+        prior = db.execute("""SELECT MIN(COALESCE(
+                (SELECT MIN(a.stamp) FROM events a WHERE a.run_id=v.run_id AND a.kind='pilot_lease_acquired'),
+                v.stamp))
+            FROM events v WHERE v.kind='product_version_verified'""").fetchone()[0]
+        now = self.journal.clock()
+        started = campaign_start if campaign_start is not None else (prior if prior is not None else now)
+        if not math.isfinite(started) or started > now:
+            raise ValueError("The H322 campaign start must be a UTC timestamp at or before now")
+        if prior is not None and started > prior:
+            raise ValueError("The H322 campaign start cannot follow an existing native round")
+        self.journal.record(db, "", "product_campaign_started", campaign="H322", started_at=started)
 
     @staticmethod
     def _product_campaign(db):
@@ -197,33 +227,68 @@ class Budget:
                             ORDER BY seq LIMIT 1""").fetchone()
         return json.loads(row["payload"]) if row else None
 
-    def _campaign_balance(self, db, *, now=None):
-        now = self.journal.clock() if now is None else now
+    def _campaign_balance(self, db, run_id=""):
         campaign = self._product_campaign(db)
-        if campaign is None or self.product_round_end is None:
-            raise ProductBudgetUnavailable("H322 round budget has not been initialized", reason="campaign_not_started")
-        if now >= self.product_round_end:
-            raise ProductBudgetUnavailable("H322 cloud projection has expired", reason="round_forecast_expired")
-        sample = json.loads(db.execute("""SELECT payload FROM events WHERE run_id='' AND kind='cloud_budget'
-                                          ORDER BY seq DESC LIMIT 1""").fetchone()["payload"])
-        try:
-            hourly = Decimal((sample["inventory"] or {})["hourly_usd"])
-            if not hourly.is_finite() or hourly < 0:
-                raise ValueError
-        except (KeyError, TypeError, ValueError, InvalidOperation):
-            raise ProductBudgetUnavailable("H322 cloud projection needs an estimated hourly rate",
-                                           reason="cloud_rate_unavailable") from None
+        if campaign is None:
+            raise ProductBudgetUnavailable("H322 budget has not been initialized", reason="campaign_not_started")
         model = db.execute("""SELECT COALESCE(SUM(COALESCE(m.cost,m.reserved_cost)),0)
                              FROM events e JOIN model_requests m ON m.id=json_extract(e.payload,'$.id')
-                             WHERE e.kind='model_reserved' AND e.stamp>=?""", (campaign["started_at"],)).fetchone()[0]
-        until_end = Decimal(str(self.product_round_end - sample["sampled_at"]))
-        cloud_reserved = math.ceil(hourly * until_end * 1_000_000 / 3600)
-        return {"cloud_increment_usd_micros": sample["accrued"] - campaign["baseline_cloud_usd_micros"],
-                "round_cloud_reserved_usd_micros": cloud_reserved, "model_usd_micros": model}
+                             WHERE e.kind='model_reserved' AND e.stamp>=?
+                               AND (json_extract(e.payload,'$.product_id') IS NOT NULL OR EXISTS (
+                                   SELECT 1 FROM events v WHERE v.run_id=e.run_id
+                                   AND v.kind='product_version_verified'
+                               ))""", (campaign["started_at"],)).fetchone()[0]
+        expenses = dict(db.execute("""SELECT category, SUM(COALESCE(cost,reserved))
+                                      FROM product_campaign_expenses GROUP BY category"""))
+        return {"model_usd_micros": model, "round_held_usd_micros": self._held_round_budget(db, run_id),
+                **{f"{category}_usd_micros": expenses.get(category, 0) for category in PRODUCT_EXPENSE_CAPS}}
 
     @staticmethod
     def _campaign_remaining(balance):
-        return max(0, PRODUCT_CAMPAIGN_USD_MICRO - sum(balance.values()))
+        formal = balance["model_usd_micros"] + balance["round_held_usd_micros"]
+        model_ux = formal + balance["smoke_usd_micros"] + balance["ux_usd_micros"]
+        return max(0, min(PRODUCT_FORMAL_USD_MICRO - formal, PRODUCT_MODEL_UX_USD_MICRO - model_ux,
+                          PRODUCT_CAMPAIGN_USD_MICRO - model_ux - balance["signoz_capacity_usd_micros"]))
+
+    def reserve_product_expense(self, expense_id, category, amount, *, campaign_start=None):
+        if not expense_id or category not in PRODUCT_EXPENSE_CAPS or type(amount) is not int or amount <= 0:
+            raise ValueError("An H322 expense needs an ID, an approved category and positive USD microdollars")
+        with self.journal.transaction() as db:
+            self._initialize_product_campaign(db, campaign_start)
+            existing = db.execute("SELECT * FROM product_campaign_expenses WHERE id=?", (expense_id,)).fetchone()
+            if existing is not None:
+                if (existing["category"], existing["reserved"], existing["cost"]) != (category, amount, None):
+                    raise ValueError("H322 expense ID is already in use or settled")
+                return
+            self._check_open(db)
+            if amount > self._shared_remaining(db):
+                raise ProductBudgetLimit("The shared budget cannot fund the expense", reason="combined_budget")
+            balance = self._campaign_balance(db)
+            balance[f"{category}_usd_micros"] += amount
+            if balance[f"{category}_usd_micros"] > PRODUCT_EXPENSE_CAPS[category]:
+                raise ProductBudgetLimit("Expense exceeds its H322 category budget", reason="product_campaign_limit")
+            total = sum(balance.values())
+            if total - balance["signoz_capacity_usd_micros"] > PRODUCT_MODEL_UX_USD_MICRO:
+                raise ProductBudgetLimit("Expense exceeds the H322 model and UX budget", reason="product_campaign_limit")
+            if total > PRODUCT_CAMPAIGN_USD_MICRO:
+                raise ProductBudgetLimit("Expense exceeds the H322 campaign budget", reason="product_campaign_limit")
+            db.execute("INSERT INTO product_campaign_expenses VALUES(?,?,?,NULL)", (expense_id, category, amount))
+            self.journal.record(db, "", "product_campaign_expense_reserved", expense_id=expense_id,
+                                category=category, usd_micros=amount)
+
+    def settle_product_expense(self, expense_id, amount):
+        if type(amount) is not int or amount < 0:
+            raise ValueError("H322 settlement requires nonnegative USD microdollars")
+        with self.journal.transaction() as db:
+            existing = db.execute("SELECT * FROM product_campaign_expenses WHERE id=?", (expense_id,)).fetchone()
+            if existing is None or existing["cost"] not in (None, amount):
+                raise ValueError("No matching H322 expense reservation")
+            if existing["cost"] is not None:
+                return
+            db.execute("UPDATE product_campaign_expenses SET cost=? WHERE id=?", (amount, expense_id))
+            self.journal.record(db, "", "product_campaign_expense_settled", expense_id=expense_id,
+                                category=existing["category"], usd_micros=amount,
+                                exceeded_reservation=amount > existing["reserved"])
 
     def _stop_gateway(self, db, reason):
         if db.execute("INSERT OR IGNORE INTO gateway_stop VALUES(1)").rowcount:
@@ -263,7 +328,6 @@ class Budget:
                                     COALESCE(SUM(json_extract(payload,'$.tokens.cache_write')),0) AS cache_write_tokens,
                                     COUNT(*) - COUNT(json_extract(payload,'$.tokens.input')) AS unknown_receipts
                              FROM events WHERE run_id=? AND kind='model_receipt'""", (run_id,)).fetchone()
-        exposure = self._exposure(db)
         completed_tools = db.execute("""SELECT COUNT(DISTINCT json_extract(t.value,'$.id_sha256'))
                                     FROM events e, json_each(e.payload,'$.tool_results') t
                                     WHERE e.run_id=? AND e.kind='model_receipt'
@@ -277,7 +341,7 @@ class Budget:
                             reserved_usd_micros=reserved,
                             remaining_usd_micros=max(0, PRODUCT_RUN_USD_MICRO - charged - reserved),
                             campaign_remaining_usd_micros=self._campaign_remaining(balance) if balance else None,
-                            pilot_remaining_usd_micros=max(0, self.cap - exposure))
+                            pilot_remaining_usd_micros=self._shared_remaining(db, run_id))
 
     @contextmanager
     def _admit(self, run_id, product_id, stage="product_investigation"):
@@ -290,7 +354,10 @@ class Budget:
                 now = self.journal.clock()
                 self._check_open(db, now=now)
                 if product_id is not None:
-                    balance = self._campaign_balance(db, now=now)
+                    if not db.execute("SELECT 1 FROM product_round_holds WHERE run_id=?", (run_id,)).fetchone():
+                        raise ProductBudgetUnavailable("No budget reservation for this H322 round",
+                                                       reason="run_budget_not_reserved")
+                    balance = self._campaign_balance(db, run_id)
                     if not self._campaign_remaining(balance):
                         raise BudgetLimit("Product campaign budget is exhausted", reason="product_campaign_limit")
                 yield db, balance
@@ -300,7 +367,7 @@ class Budget:
                 if error.reason in PRODUCT_CUTOFFS:
                     if balance is None:
                         try:
-                            balance = self._campaign_balance(db, now=now)
+                            balance = self._campaign_balance(db, run_id)
                         except ProductBudgetUnavailable:
                             pass
                     self._record_product_cutoff(db, run_id, product_id, error.reason, stage, balance)
@@ -353,7 +420,7 @@ class Budget:
                     raise BudgetLimit("Requested generation exceeds remaining product run budget",
                                       reason="product_run_limit")
             exposure = self._exposure(db) + worst
-            if exposure > self.cap:
+            if worst > self._shared_remaining(db, run_id if product_id is not None else ""):
                 raise BudgetLimit("Requested generation exceeds the combined pilot budget", reason="combined_budget")
             if balance is not None and worst > self._campaign_remaining(balance):
                 raise BudgetLimit("Requested generation exceeds the product campaign budget",
@@ -361,7 +428,8 @@ class Budget:
             db.execute("INSERT INTO model_requests VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
                        (ident, run_id, model, inputs, outputs, worst))
             self.journal.record(db, run_id, "model_reserved", id=ident, model=model,
-                                equivalent_input=inputs, output=outputs, usd_micro=worst)
+                                equivalent_input=inputs, output=outputs, usd_micro=worst,
+                                **({"product_id": product_id} if product_id is not None else {}))
             # Access already reserved through the cap can finish; subsequent calls stop while it is in flight.
             if exposure < self.cap:
                 self._check_thresholds(db, exposure)
@@ -396,7 +464,7 @@ class Budget:
             if status == "reservation_exceeded" and product_id is not None:
                 if not self._product_closed(db, call["run_id"]):
                     try:
-                        balance = self._campaign_balance(db)
+                        balance = self._campaign_balance(db, call["run_id"])
                     except ProductBudgetUnavailable:
                         balance = None
                     self._record_product_cutoff(db, call["run_id"], product_id, status,

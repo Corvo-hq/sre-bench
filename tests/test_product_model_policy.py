@@ -9,11 +9,13 @@ from tempfile import TemporaryDirectory
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from harness.gateway import (Anthropic, Budget, Gateway, PILOT_USD_MICRO, PRICES, ProductBudgetLimit,
+from harness.gateway import (Anthropic, Budget, Gateway, HAIKU, PILOT_USD_MICRO, PRICES, ProductBudgetLimit,
                              ProductBudgetUnavailable, SONNET, Usage)
+from harness.live import product_run
 from harness.product_model_policy import ProductModelPolicy
 from harness.product_results import unresolved_budget_failure
 from harness.runner import KillSwitch
@@ -99,8 +101,8 @@ class ProductModelPolicyTests(unittest.TestCase):
         self.budget_time = time.time()
         self.journal = Journal(root / "journal.sqlite", clock=lambda: self.budget_time)
         budget = Budget(self.journal)
-        budget.update_cloud(33_470_000, 39_340_000, inventory={"hourly_usd": "1.50"})
-        self.round_balance = budget.start_product_round()
+        budget.update_cloud(33_470_000, 39_340_000, inventory={"hourly_usd": "1.40"})
+        self.round_balance = budget.start_product_round("run")
         upstream = Anthropic("synthetic-key")
         self.fake = FakeAnthropic()
         upstream._http = self.fake
@@ -108,9 +110,11 @@ class ProductModelPolicyTests(unittest.TestCase):
         self.service = RunService(gateway, self.journal, KillSwitch(root / "kill"), {}, "a" * 32)
         self.url = self.enterContext(self.service.listen())
         self.client = build_opener(ProxyHandler({}))
-        self.grant = self.open_grant("run", "product-a", {TOOL["name"]})
+        self.grant = self.open_grant("run", "product-a", {TOOL["name"]}, already_reserved=True)
 
-    def open_grant(self, run_id, product, names):
+    def open_grant(self, run_id, product, names, *, already_reserved=False):
+        if not already_reserved:
+            self.service.gateway.budget.start_product_round(run_id)
         run = SimpleNamespace(id=run_id, case=SimpleNamespace(id="fixture"), track="native")
         return self.service.open(run, None, None, time.time() + 60, lambda: None,
                                  model_policy=ProductModelPolicy(product, frozenset(names)))
@@ -176,29 +180,99 @@ class ProductModelPolicyTests(unittest.TestCase):
         self.assertEqual(events[-1]["payload"]["reserved_usd_micros"], 1_500_030)
         self.assertEqual(events[-1]["payload"]["remaining_usd_micros"], 499_970)
 
-    def test_campaign_budget_counts_cloud_and_model_reservations(self):
+    def test_first_native_request_is_admitted_after_eight_hours_of_shared_cloud_cost(self):
         budget = self.service.gateway.budget
-        self.budget_time += 60
-        # One minute of the original forecast has moved from reserve into accrued cost.
-        budget.update_cloud(33_470_000 + 8_493_000 + 25_000, 39_340_000, inventory={"hourly_usd": "1.50"})
-        budget.reserve("another-round", SONNET, 1_500, 10, product_id="holmesgpt")
-        status, result = self.post()
-        self.assertEqual((status, result["error"]["type"]), (400, "budget_exhausted"))
-        self.assertEqual(len(self.fake.calls), 1)
-        cutoff = self.journal.events("run")[-1]["payload"]
-        self.assertEqual(cutoff["reason"], "product_campaign_limit")
-        self.assertEqual(cutoff["campaign_remaining_usd_micros"], 2_350)
-
-    def test_first_native_request_is_admitted_at_realistic_shared_cloud_exposure(self):
-        self.assertEqual(self.round_balance, {"cloud_increment_usd_micros": 0,
-                                              "round_cloud_reserved_usd_micros": 4_500_000,
-                                              "model_usd_micros": 0})
+        self.assertEqual(self.round_balance, {"model_usd_micros": 0, "round_held_usd_micros": 0,
+                                             "smoke_usd_micros": 0, "ux_usd_micros": 0,
+                                             "signoz_capacity_usd_micros": 0})
+        budget.release_product_round("run")
+        self.budget_time += 8 * 3600
+        # An existing cluster spends USD 1.40/hr, including while no product is running.
+        budget.update_cloud(33_470_000 + 8 * 1_400_000, 24 * 1_400_000, inventory={"hourly_usd": "1.40"})
+        self.assertEqual(budget.start_product_round("formal"), self.round_balance)
+        decision = self.journal.events("")[-1]["payload"]
+        self.assertEqual(decision["pilot_remaining_usd_micros"], PILOT_USD_MICRO - 44_670_000 - 33_600_000)
         policy = ProductModelPolicy("P01", {TOOL["name"]})
         token, _ = self.service.open_product("formal", time.time() + 60, lambda: None,
                                              sandbox=object(), model_policy=policy)
         self.assertEqual(self.post(grant=SimpleNamespace(gateway_token=token))[0], 200)
-        campaign = next(row["payload"] for row in self.journal.events("") if row["kind"] == "product_campaign_started")
-        self.assertEqual(campaign["baseline_cloud_usd_micros"], 33_470_000)
+
+    def test_opening_requires_full_round_and_reservations_protect_it(self):
+        budget = self.service.gateway.budget
+        budget.release_product_round("run")
+        for idx in range(3):
+            run = f"previous-{idx}"
+            budget.start_product_round(run)
+            ident = budget.reserve(run, HAIKU, 2_000_000, 0, product_id="P01")
+            budget.finish(ident, "upstream", Usage(2_000_000, 0), "ok", product_id="P01")
+            budget.release_product_round(run)
+        budget.start_product_round("existing")
+        with self.assertRaises(ProductBudgetLimit) as caught:
+            budget.start_product_round("blocked-by-hold")
+        self.assertEqual(caught.exception.reason, "product_campaign_limit")
+        existing = budget.reserve("existing", HAIKU, 10_000, 0, product_id="P01")
+        budget.finish(existing, "upstream", Usage(10_000, 0), "ok", product_id="P01")
+        budget.release_product_round("existing")
+        with self.assertRaisesRegex(ProductBudgetLimit, "full product round"):
+            budget.start_product_round("new")
+        decision = self.journal.events("")[-1]["payload"]
+        self.assertEqual((decision["admitted"], decision["reason"]), (False, "product_campaign_limit"))
+        self.assertEqual(decision["round_run_id"], "new")
+        self.assertEqual(decision["required_usd_micros"], 2_000_000)
+        self.assertEqual(decision["campaign_remaining_usd_micros"], 1_990_000)
+        self.assertEqual(self.journal.events("new"), [])
+
+    def test_full_round_required_by_shared_guard_before_lease(self):
+        budget = self.service.gateway.budget
+        budget.release_product_round("run")
+        budget.update_cloud(33_470_000, PILOT_USD_MICRO - 33_470_000 - 1_990_000)
+        args = SimpleNamespace(journal=self.journal.path, campaign_start=None)
+        with patch.object(product_run, "Journal", return_value=self.journal), patch.object(
+            product_run, "_execute_reserved"
+        ) as execute_reserved, self.assertRaises(ProductBudgetLimit) as caught:
+            product_run.execute(args, "holmesgpt")
+        execute_reserved.assert_not_called()
+        self.assertEqual(caught.exception.reason, "combined_budget")
+        decision = self.journal.events("")[-1]["payload"]
+        self.assertFalse(decision["admitted"])
+        self.assertEqual(decision["pilot_remaining_usd_micros"], 1_990_000)
+        self.assertEqual(decision["campaign_remaining_usd_micros"], 8_000_000)
+        budget.update_cloud(33_470_000, PILOT_USD_MICRO - 33_470_000 - 2_000_000)
+        budget.start_product_round("exactly-two")
+        self.assertTrue(self.journal.events("")[-1]["payload"]["admitted"])
+
+    def test_runner_releases_unused_budget_when_startup_fails(self):
+        args = SimpleNamespace(journal=self.journal.path, campaign_start=None)
+        with patch.object(product_run, "Journal", return_value=self.journal), patch.object(
+            product_run, "_execute_reserved", side_effect=RuntimeError("local startup failed")
+        ) as execute_reserved, self.assertRaisesRegex(RuntimeError, "local startup failed"):
+            product_run.execute(args, "holmesgpt")
+        run_id = execute_reserved.call_args.args[-1]
+        budget = self.service.gateway.budget
+        self.assertEqual(budget.start_product_round("after-failure")["round_held_usd_micros"], 2_000_000)
+        self.assertIn(run_id, [row["payload"]["round_run_id"] for row in self.journal.events("")
+                               if row["kind"] == "product_round_budget_released"])
+
+    def test_incremental_expenses_are_reserved_once_and_settled_against_their_categories(self):
+        budget = self.service.gateway.budget
+        budget.reserve_product_expense("signoz-node", "signoz_capacity", 2_000_000)
+        budget.reserve_product_expense("signoz-node", "signoz_capacity", 2_000_000)
+        with self.assertRaises(ProductBudgetLimit):
+            budget.reserve_product_expense("second-node", "signoz_capacity", 1)
+        budget.reserve_product_expense("ux-first", "ux", 500_000)
+        budget.settle_product_expense("signoz-node", 1_360_000)
+        budget.settle_product_expense("signoz-node", 1_360_000)
+        budget.reserve_product_expense("remainder", "signoz_capacity", 640_000)
+        budget.settle_product_expense("remainder", 0)
+        # An outstanding model receipt counts its full reserve alongside the added resources.
+        budget.reserve("run", SONNET, 1_500, 10, product_id="P01")
+        balance = Budget(self.journal).start_product_round("new")
+        self.assertEqual(balance, {"model_usd_micros": 4_650, "round_held_usd_micros": 1_995_350,
+                                   "smoke_usd_micros": 0, "ux_usd_micros": 500_000,
+                                   "signoz_capacity_usd_micros": 1_360_000})
+        kinds = [row["kind"] for row in self.journal.events("")]
+        self.assertEqual(kinds.count("product_campaign_expense_reserved"), 3)
+        self.assertEqual(kinds.count("product_campaign_expense_settled"), 2)
 
     def test_stale_samples_are_retryable_harness_failures_without_a_cutoff(self):
         budget = self.service.gateway.budget
@@ -224,7 +298,7 @@ class ProductModelPolicyTests(unittest.TestCase):
     def test_shared_hard_cap_cutoff_records_product_preflight_stage(self):
         budget = self.service.gateway.budget
         budget.update_cloud(33_470_000, PILOT_USD_MICRO - 33_470_000, inventory={"hourly_usd": "1.50"})
-        budget.update_cloud(33_470_000, 39_340_000, inventory={"hourly_usd": "1.50"})
+        budget.update_cloud(33_470_000, 39_340_000, inventory={"hourly_usd": "1.40"})
         with self.assertRaises(ProductBudgetLimit):
             self.service.open_product("run", time.time() + 60, lambda: None, sandbox=object(),
                                       model_policy=ProductModelPolicy("P01", {TOOL["name"]}))
@@ -235,6 +309,7 @@ class ProductModelPolicyTests(unittest.TestCase):
 
     def test_unreconciled_receipt_does_not_label_another_product_budget_exhausted(self):
         budget = self.service.gateway.budget
+        budget.start_product_round("earlier")
         ident = budget.reserve("earlier", SONNET, 1_000, 100, product_id="P01")
         budget.finish(ident, None, None, "UpstreamFailure")
         with self.assertRaises(ProductBudgetUnavailable):
@@ -243,35 +318,34 @@ class ProductModelPolicyTests(unittest.TestCase):
         self.assertEqual(unavailable["kind"], "model_budget_unavailable")
         self.assertEqual(unavailable["payload"]["reason"], "gateway_stopped")
 
-    def test_campaign_restart_keeps_historical_cloud_baseline_and_model_scope(self):
+    def test_campaign_restart_keeps_historical_native_model_scope(self):
         journal = Journal(self.journal.path.with_name("historical.sqlite"), clock=lambda: self.budget_time)
         budget = Budget(journal)
-        budget.update_cloud(33_470_000, 39_340_000, inventory={"hourly_usd": "1.50"})
-        budget.reserve("before-approval", SONNET, 1_000, 100)
         self.budget_time += 60
         journal.append("earlier-native-round", "pilot_lease_acquired")
         first_start = self.budget_time
-        self.budget_time += 60
-        budget.update_cloud(33_520_000, 39_340_000, inventory={"hourly_usd": "1.50"})
+        self.budget_time += 3600  # No cloud sample was retained from the historical start.
+        budget.update_cloud(33_520_000, 39_340_000)
         journal.append("earlier-native-round", "product_version_verified")
         ident = budget.reserve("earlier-native-round", SONNET, 1_000, 100)
         budget.finish(ident, None, Usage(100, 1), "ok")
+        budget.reserve("unrelated-demo", SONNET, 1_000, 100)
         restarted = Budget(journal)
-        self.assertEqual(restarted.start_product_round(),
-                         {"cloud_increment_usd_micros": 50_000,
-                          "round_cloud_reserved_usd_micros": 4_500_000,
-                          "model_usd_micros": 315})
+        with self.assertRaisesRegex(ValueError, "cannot follow an existing native round"):
+            restarted.start_product_round("too-late", campaign_start=self.budget_time)
+        self.assertNotIn("product_campaign_started", [row["kind"] for row in journal.events("")])
+        self.assertEqual(restarted.start_product_round("new")["model_usd_micros"], 315)
         self.budget_time += 300
-        budget.update_cloud(33_645_000, 39_340_000, inventory={"hourly_usd": "1.50"})
-        self.assertEqual(Budget(journal).start_product_round()["cloud_increment_usd_micros"], 175_000)
+        budget.update_cloud(33_645_000, 39_340_000)
+        self.assertEqual(Budget(journal).start_product_round("another")["model_usd_micros"], 315)
         campaign, = [row["payload"] for row in journal.events("") if row["kind"] == "product_campaign_started"]
-        self.assertEqual(campaign["started_at"], first_start)
-        self.assertEqual(campaign["baseline_cloud_usd_micros"], 33_470_000)
+        self.assertEqual(campaign, {"campaign": "H322", "started_at": first_start})
         with self.assertRaisesRegex(ValueError, "cannot change"):
-            restarted.start_product_round(campaign_start=self.budget_time)
+            restarted.start_product_round("changed", campaign_start=self.budget_time)
 
     def test_four_product_requests_use_cache_prices_instead_of_aggregate_token_limits(self):
         budget = self.service.gateway.budget
+        budget.release_product_round("run")
         for product, tools in CAPTURED_GRANTS.items():
             with self.subTest(product=product):
                 grant = self.open_grant(product, product, tools)
@@ -288,6 +362,7 @@ class ProductModelPolicyTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 receipts = [row["payload"] for row in self.journal.events(product) if row["kind"] == "model_receipt"]
                 self.assertEqual([row["usd_micro"] for row in receipts[:4]], [99_675] * 4)
+                budget.release_product_round(product)
 
     def test_cache_write_without_ttl_uses_conservative_price(self):
         tokens = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 100}

@@ -118,17 +118,23 @@ P01–P04 的原生產品共用同一套金額守衛。以 H322 核准的 USD 2 
 
 Gateway 以供應商估計的輸入 token 數 `n` 預留 `2 × (ceil(1.10 × n) + 32)` 個基本輸入 token 的費用，另加請求 `max_tokens` 的全額輸出費用。原子檢查本輪已扣款、未結算預留與新預留的合計，並同時檢查首輪 USD 13 及共用 USD 350 餘額。收到回執後改扣實際金額，缺回執時以全額預留計入守衛。共用軌 demo 沿用原本的 token 守衛。
 
-H322 首輪活動從第一輪原生產品實測開始計時，包含後來中止的輪次。首次啟用時以 journal 中最早的原生產品輪次取得 Lease 的時間為起點。新 journal 以 runner 首次啟動額度檢查的時間為起點。也可在第一次初始化以 `--campaign-start UTC` 指定經核准的歷史起點。私有 journal 的 `product_campaign_started` 保存起點、起點之前或當下最近一筆雲端估算的取樣時間及累計金額。該樣本距起點須少於 15 分鐘，重啟會沿用同一筆起點。
+H322 首輪上限為 USD 13。原生產品模型合計 USD 8（每輪 USD 2）、接線 smoke USD 1、UX USD 2，合計 USD 11。為首輪另建的單 lane SigNoz 隔離容量另有 USD 2 上限。既有叢集運轉費與預留由共用 USD 350 守衛檢查。共用守衛計算叢集累計費、24 小時預留及共用模型帳。雲端沒有 billing export 時，資源清單估算會依目前費率重算叢集累計值。節點數改變可能重估過往支出，影響共用守衛的餘額。
 
-Runner 開跑和 gateway 的 USD 13 守衛共用同一公式。
+私有 journal 以首筆 `product_campaign_started` 固定 H322 起點，重啟沿用。第一次可用 `--campaign-start UTC` 指定核准時間，且不得晚於 journal 內最早的原生輪次。未指定時，沿用最早原生輪次取得 Lease 的時間。新 journal 從首次額度檢查或追加支出預留開始。起點之後原生模型請求以受理時間入帳，回執結算前或無回執皆計全額預留。既有輪次由私有 journal 的版本驗證事件辨識，新請求直接標記產品。
 
-1. 雲端增量為最新雲端累計估算減去 H322 起點的累計估算。
-2. 模型用量從起點開始按受理時間納入，已結算取回執金額，未結算和無回執的呼叫按預留金額計。
-3. Runner 每輪開跑時設三小時預估結束時間。以最新取樣的每小時雲端費率預留自該樣本至預估結束之間的費用，涵蓋樣本後尚未入帳的時段。Gateway 在同一輪沿用該結束時間。這三項與本次新模型請求預留的合計不得超過 USD 13。共用 USD 350 守衛仍以叢集累計雲端費、共用 24 小時預留及共用模型帳獨立檢查。
+Runner 在取得 lane Lease 前，同時檢查 H322 及 USD 350 共用守衛是否各有完整的 USD 2 餘額。通過即在 journal 為該 run 保留 USD 2。後續請求逐筆結算，模型帳和本輪尚未動用的預留合計維持 USD 2，其他輪次的開跑檢查與模型請求會扣除這筆預留。任一守衛餘額不足或暫停，寫入私有 `product_round_budget` 的 `admitted=false`、原因、所需額度及當時餘額，退出且不佔 lane。輪次離開時釋放未動用的預留，已受理的請求仍以回執或原預留計費。如果程序被強制終止，確認該 runner 已停止後，可用下方指令釋放它的預留。共用守衛也會持續檢查後續費用樣本。
 
-先前回報的 USD 5.60 約為三小時雲端費 USD 4.246162、當時的規劃預留 USD 1.10 與模型費 USD 0.250995（含一筆中斷呼叫的完整預留）。沿 HolmesGPT 當時的時間窗回算，H322 第一個原生輪次起點後的雲端增量是 USD 3.364325，HolmesGPT 調查結束前最後樣本到三小時預估終點的雲端預留是 USD 3.776970，加上同一筆 USD 0.250995 模型費，合計 USD 7.392290。差額來自納入起點後已發生的雲端增量、以剩餘時數計算預留及移除舊的 USD 1.10 規劃預留。
+使用同一本 owner-only journal，在開始付費的 smoke、UX、或追加 SigNoz 容量前登記預留。沿用費用 ID 可安全重試。以實際費用結算，取消或未發生費用時結算為 0。金額單位為微美元。已由原生 gateway 自動入帳的請求只計一次。
 
-額度用完時，模型 gateway 回 HTTP 400，Anthropic 格式的 `error.type` 為 `budget_exhausted`，並停止該輪接受新模型請求。私有 journal 的 `model_budget_rejected` 記錄首次截止 UTC、授予產品能力前的預檢或調查階段、回執確認的各類 token、守衛已扣金額、未結算預留、已完成工具步數及單輪／首輪／共用餘額。逐輪摘要和 v2 草稿用第一筆截止事件寫入 `outcome=budget_exhausted` 與 `budget_exhausted_at`。用量與費用涵蓋截止前已受理的請求，包含截止後才結算的回執。截止前已提交的 RCA 照常獨立評分。雲端取樣過期或帳目待對帳時，gateway 暫停新請求並回 HTTP 503。守衛恢復後可在原輪繼續，若調查因守衛中斷，私有 journal 標為 harness 失敗，確認後重跑。故障照常還原及清理。
+```sh
+python -m harness.product_budget JOURNAL reserve EXPENSE_ID signoz_capacity 2000000
+python -m harness.product_budget JOURNAL settle EXPENSE_ID 1360000
+python -m harness.product_budget JOURNAL release-stopped-round RUN_ID
+```
+
+上述 `reserve` 也接受 `smoke` 或 `ux`，首筆可帶 `--campaign-start UTC`。以原先規劃回報的約 USD 5.60 對帳，既有叢集三小時估算 USD 4.246162 由共用守衛計算，USD 1.10 是當時的規劃預留。兩輪的 H322 模型費為 USD 0.250995，含中斷呼叫的完整預留 USD 0.134904；當時 SigNoz VM 因配額未建立，追加容量費為 USD 0。
+
+額度用完時，模型 gateway 回 HTTP 400，Anthropic 格式的 `error.type` 為 `budget_exhausted`，並停止該輪接受新模型請求。私有 journal 的 `model_budget_rejected` 記錄首次截止 UTC、授予產品能力前的預檢或調查階段、回執確認的各類 token、守衛已扣金額、未結算預留、已完成工具步數及單輪／首輪／共用餘額。逐輪摘要和 v2 草稿用第一筆截止事件寫入 `outcome=budget_exhausted` 與 `budget_exhausted_at`。用量與費用涵蓋截止前已受理的請求，包含截止後才結算的回執。截止前已提交的 RCA 照常獨立評分。雲端取樣過期或帳目待對帳時，gateway 暫停新請求並回 HTTP 503。守衛恢復後可在原輪繼續。調查若在守衛最後一次暫停後結束，且沒有暫停之後受理並成功結算的請求，私有 journal 保守標為 harness 失敗，待確認後重跑。故障照常還原及清理。
 
 健康清理並交還 Lease 後，可用 `python -m harness.product_results JOURNAL RUN --round N --pricing-at UTC` 從唯讀 journal 產生 `pending_review` 的 v2 草稿。費率時間取該輪的記錄。草稿的 RCA 文字留空，若有保留診斷，審閱時須填入已去敏的實際 RCA 才能送審發布至兩站。 [v2 格式與發布](report-site.md)
 
