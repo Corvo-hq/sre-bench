@@ -156,6 +156,12 @@ class ProductModelPolicyTests(unittest.TestCase):
         receipts = [event["payload"] for event in self.journal.events("run") if event["kind"] == "model_receipt"]
         self.assertEqual([(receipt["status"], receipt["usd_micro"]) for receipt in receipts],
                          [("ok", 276), ("ok", 276)])
+        self.assertEqual(receipts[0]["tool_results"], [])
+        tool, = receipts[1]["tool_results"]
+        self.assertEqual(set(tool), {"id_sha256", "name", "error"})
+        self.assertEqual(tool["name"], TOOL["name"])
+        self.assertFalse(tool["error"])
+        self.assertNotEqual(tool["id_sha256"], TOOL_ID)
 
     def test_streaming_preserves_local_tool_call(self):
         status, events = self.post(PAYLOAD | {"stream": True})

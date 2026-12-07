@@ -1,5 +1,6 @@
 """Budgeted Anthropic Messages transport with classified, durable receipts."""
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -180,7 +181,7 @@ class Budget:
                 self._check_thresholds(db, exposure)
         return ident
 
-    def finish(self, ident: str, request_id: str | None, usage: Usage | None, status: str):
+    def finish(self, ident: str, request_id: str | None, usage: Usage | None, status: str, *, tool_results=None):
         with self.journal.transaction() as db:
             call = db.execute("SELECT * FROM model_requests WHERE id=?", (ident,)).fetchone()
             if not call or call["cost"] is not None:
@@ -200,7 +201,8 @@ class Budget:
                        (inputs, outputs, cost, ident))
             self.journal.record(db, call["run_id"], "model_receipt", id=ident, upstream_id=request_id, model=model,
                                 tokens=asdict(usage) if usage else None, usd_micro=actual_cost,
-                                charged_to_guard=cost, status=status)
+                                charged_to_guard=cost, status=status,
+                                **({"tool_results": tool_results} if tool_results is not None else {}))
             self._check_thresholds(db, self._exposure(db))
         if status == "reservation_exceeded":
             raise BudgetLimit("Provider usage exceeded its reservation; the pilot gateway has stopped")
@@ -328,6 +330,24 @@ def validate_message(payload: dict, model: str):
             raise PermissionError("Only client-side tools are permitted")
 
 
+def returned_tools(messages):
+    """Record tools returned to the model, with no arguments or returned content."""
+    pending = {}
+    tools = {}
+    for message in messages:
+        blocks = message["content"]
+        if not isinstance(blocks, list):
+            continue
+        for block in blocks:
+            if block["type"] == "tool_use":
+                pending[block["id"]] = block["name"]
+            elif block["type"] == "tool_result" and block["tool_use_id"] in pending:
+                tool_id = block["tool_use_id"]
+                digest = sha256(json.dumps(tool_id).encode()).hexdigest()
+                tools[digest] = {"id_sha256": digest, "name": pending[tool_id], "error": block.get("is_error", False)}
+    return list(tools.values())
+
+
 class Gateway:
     def __init__(self, budget: Budget, upstream, clock):
         self.budget = budget
@@ -341,6 +361,7 @@ class Gateway:
         validate_message(payload | {"max_tokens": payload.get("max_tokens", 1)}, model)
         if not count_only and "max_tokens" not in payload:
             raise ValueError("Missing max_tokens")
+        tools = returned_tools(payload["messages"]) if model_policy is not None and not count_only else None
         check()
         self.budget.preflight()
         timeout = min(60.0, deadline - self.clock())
@@ -363,6 +384,6 @@ class Gateway:
         if reply.model != model:
             self.budget.finish(ident, reply.request_id, None, "unexpected_model")
             raise UpstreamFailure(request_id=reply.request_id)
-        self.budget.finish(ident, reply.request_id, reply.usage, "ok")
+        self.budget.finish(ident, reply.request_id, reply.usage, "ok", tool_results=tools)
         check()
         return reply
