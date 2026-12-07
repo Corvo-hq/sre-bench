@@ -25,6 +25,8 @@
 
 調查逾時時，先用同一世代的觀測快照比對窗的起訖、`signals`、`measured`、`breached` 與 `invariants_ok`，再對照 publisher log 的寫出時間。若只量到 Checkout 和 Shipping，依窗時間核對 observer bridge 的付款／入帳查詢和 `sre-bench-observer-evidence` 的發布情況。連續健康仍須重算，掉窗與實際超標都會中斷累計。
 
+Bridge 每次輪詢先把讀到的 Checkout 樣本留在記憶體，依世代、trace 和訂單去重。窗開始 48 秒後才比對付款與入帳，超過 120 秒就淘汰樣本。這讓已讀取的樣本跨過 kubelet 日誌輪替仍可對帳。若橋接器重啟，或樣本在首次成功讀取前已輪替，該窗仍可能缺證據。升級 bridge 時在排程空檔，依現有單一寫入者流程切換，並確認新窗四項皆可量測。
+
 | 機制 | 觸發訊號來源 |
 | --- | --- |
 | R06 | Product Catalog 的 cgroup 或 cAdvisor CPU 限流計數，另有工作負載 CPU 設定紀錄。 |

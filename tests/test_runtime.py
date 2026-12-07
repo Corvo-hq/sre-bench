@@ -23,8 +23,8 @@ from harness.grader import Gold, export_review, grade, judge
 from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST, LIFECYCLE_STATUS, LaneServices
 from harness.live import controller, observer, transport, variant_rollout
 from harness.live.deploy import IMAGE, manifest
-from harness.live.evidence import (catalog_cfs_windows, catalog_cpu_frames, catalog_throttled_windows, checkout_samples,
-                                   merge_samples)
+from harness.live.evidence import (Evidence, catalog_cfs_windows, catalog_cpu_frames, catalog_throttled_windows,
+                                   checkout_samples, merge_samples)
 from harness.live.kafka_quota import KafkaQuotaFault
 from harness.live.pilot import fault_orders
 from harness.live.probe import CheckoutMetrics, SAMPLE_MINIMUM, window
@@ -306,6 +306,35 @@ class LaneLifecycleTests(unittest.TestCase):
         duplicate = {**last, "trace": "other-trace", "order": "first"}
         with self.assertRaisesRegex(RuntimeError, "same order ID"):
             fault_orders(merge_samples(captured, {15: [duplicate]}), counts, "run", 10, 20)
+
+    def test_observer_joins_checkout_samples_after_publisher_logs_rotate(self):
+        lane = Lane("lane-02")
+        client = Mock()
+        client._get.side_effect = lambda *_: {"data": {"evidence.json": "{}"}}
+        bridge = Evidence(client, lane, observer=True)
+        first = {"window": 120, "generation": "run", "trace": "first-trace", "order": "first"}
+        second = {**first, "trace": "second-trace", "order": "second"}
+        expired = {**first, "window": 30, "trace": "expired-trace", "order": "expired"}
+        orders = {row["order"]: {"recorded": 131, "shipping": 1, "items": 1} for row in (first, second)}
+        reads = Mock(side_effect=[{30: [expired], 120: [first]}, {120: [first, second]}, {}, {}])
+        receipts = Mock(side_effect=lambda _, __, traces: list(traces))
+        ledger = Mock(return_value=orders)
+        with (patch("harness.live.evidence.time.time", side_effect=[155, 160, 170, 245]),
+              patch.multiple("harness.live.evidence", samples=reads, query=Mock(return_value={}),
+                             observer_lock_wait=Mock(return_value=False), declined_payments=Mock(return_value=set()),
+                             dependency_signals=Mock(return_value={120: set()}), read_receipts=receipts,
+                             ledger=ledger)):
+            bridge.publish()
+            bridge.publish()
+            client._call.assert_not_called()
+            bridge.publish()
+            bridge.publish()
+        client._call.assert_called_once()
+        ledger.assert_called_once_with(client, lane, [first, second], observer=True)
+        receipts.assert_called_once()
+        published = json.loads(client._call.call_args.args[2]["data"]["evidence.json"])
+        self.assertEqual(published, {"120": {"orders": orders, "receipts": ["first-trace", "second-trace"],
+                                            "signals": [], "payment_failures": 0}})
 
 
 class Clock:
