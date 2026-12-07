@@ -40,6 +40,8 @@ H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Uni
    terraform -chdir=infra/public apply "$SRE_BENCH_CACHE/public-core.tfplan"
    ```
 
+   若網站已有公開結果，依[結果發布流程](report-site.md#正式結果)把現行核准快照一起建置，並保留整份輸出供回復。
+
    兩個開關預設關閉。第一階段只建立專用 namespace、Access 和 Tunnel 設定。檢視 plan，確認沒有 DNS 或非 K656 資源變更。後端沿用 K656 版本化 bucket，prefix 專屬公開入口。
 4. 寫入 Kubernetes Secret，再開啟 connector。它和代理只排到 `sre-bench-obs`，合計 CPU request 150m、記憶體 request 192Mi。先檢查節點剩餘容量，並和 harness 約定可做驗收的時段。Token 經 stdin 寫入 `sre-bench-public/cloudflared-token`，Terraform 只引用 Secret 名稱。輪替時在 Cloudflare 對這條 tunnel 更新 token，重跑 install-token，並重啟 cloudflared Deployment 確認新 token 接通。
 

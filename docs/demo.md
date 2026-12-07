@@ -6,7 +6,7 @@
 
 兩站共用[正式結果](report-site.md#正式結果)，由 harness 完成盲評與去敏後提供核准快照。
 
-核准公開的 demo 接線摘要可以 `cases_dir/product-results.json` 發布，格式為 JSON 陣列。每筆包含 `product_id`、`status`（`completed` 或 `failed`）、UTC `observed_at` 和最多 1,200 字的 `summary`。由發布者先審核摘要，確定可供公開。原始產品回應、私有 journal 和遙測留在執行端。未提供快照時，公開頁會顯示尚無公開結果。
+核准公開的 demo 接線摘要用報告建置器的 `--demo-results` 參數發布。建置會先檢查格式和去敏規則，再產生 Terraform 使用的 `product-results.json`。原始產品回應、私有 journal 和遙測留在執行端。未提供快照時，公開頁會顯示尚無公開結果。[發布格式與檢查](report-site.md#正式結果)
 
 ## 服務盤點
 
@@ -57,7 +57,7 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
    ```
 
    更新既有 Secret 時，以 `create secret … --dry-run=client -o json | kubectl replace -f -` 經管道傳輸，勿把輸出存入日誌。Secret 和本機暫存均不進 Git 或 Terraform state。
-3. 沿用 [公開入口](public-access.md) 的 `k656/public` backend、Access IdP、現有五站開關與管理員驗證。先執行 `scripts/public-cloudflare.py check-dns --demo-only --inputs "$config"`。套用 `expose_demo=true` 和 `publish_demo=false`，等待 `deployment/demo-console` Ready，檢查 Access 設定及隧道 JWT audience。API 頁的 lane 網路規則隨 `expose_demo_api` 和 `publish_demo` 一起開啟才建立。觀測池上控制台 request 為 50m／64Mi，啟用 worker 再加 50m／96Mi。套用前先核對觀測節點餘裕。
+3. 沿用 [公開入口](public-access.md) 的 `k656/public` backend、Access IdP、現有五站開關與管理員驗證。先執行 `scripts/public-cloudflare.py check-dns --demo-only --inputs "$config"`。套用 `expose_demo=true` 和 `publish_demo=false`，等待 `deployment/demo-console` Ready，檢查 Access 設定及隧道 JWT audience。API 頁的 lane 網路規則隨 `expose_demo_api` 和 `publish_demo` 一起開啟才建立。觀測池上控制台 request 為 50m／64Mi，啟用 worker 再加 30m／96Mi。套用前先核對觀測節點餘裕。Kubelet 直接向 Pod origin 查 `/ready`，公開網域的 `/ready` 固定回 404。
 4. 與 harness 確認 Demo 窗口後，套用 `publish_demo=true`、`expose_demo_api=true` 與 `full_signoz=true`。操作頁與完整 SigNoz 驗收後關閉對應開關。核對計畫只更動 K656。以 Access 帳號登入，再用 owner 指定的 SigNoz 管理員帳號登入完整 UI。管理員密碼從 [公開入口](public-access.md) 的 Secret 指令直接送往剪貼簿。代理阻擋註冊頁和註冊 API，既有原生帳號及角色仍由 SigNoz 驗證。開啟 Dashboards 與 Traces Explorer 核對 session 及查詢，確認網路面板未出現 429。
 5. 依[公開入口驗收](public-access.md#正式結果驗收窗口)確認案例目錄與報告可匿名瀏覽、公開網域拒絕 POST，操作網域的匿名請求回 302 到核准的 Access team。確認公司信箱 PIN 登入、外部信箱被拒、完整 SigNoz UI 可登入而註冊回 404、案例數為 36 公開機制加 432 Holdout 和 144 替補。從 API 頁操作兩個 lane，核對選定 lane 與真實回應。
 6. 依下節與 harness 同步切換 Lease，再由控制台選 `R06` 驗證注入與還原。截圖與錄影存到 `$SRE_BENCH_CACHE/demo-evidence`，避免收錄 PIN、Cookie 或管理員密碼。

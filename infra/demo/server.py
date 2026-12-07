@@ -15,12 +15,12 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import jwt
 
 from bridge import Bridge, worker_listener
+from public_results import DEMO_RESULTS_LIMIT, PRODUCTS, validate_demo_results
 
 
 ROOT = Path(__file__).parent
 SERVICES = json.loads((ROOT / "services.json").read_text())
 LANES = {"lane-01", "lane-02"}
-PRODUCTS = ["opensre", "nuphos-claude", "signoz-agent", "holmesgpt"]
 HOSTS = json.loads(os.environ["DEMO_HOSTS"])
 PUBLIC_HOST = os.environ.get("DEMO_PUBLIC_HOST")
 ORIGINS = json.loads(os.environ["DEMO_LINKS"])
@@ -59,21 +59,10 @@ def audit(actor, operation, lane, service, result, *, case_id=None, run_id=None)
 
 def public_results():
     with PUBLIC_RESULTS.open("rb") as source:
-        document = source.read(MAX_OUTPUT + 1)
-    if len(document) > MAX_OUTPUT:
+        document = source.read(DEMO_RESULTS_LIMIT + 1)
+    if len(document) > DEMO_RESULTS_LIMIT:
         raise ValueError("Public product results exceed the publication limit")
-    records = json.loads(document)
-    if not isinstance(records, list):
-        raise ValueError("Public product results must be a list")
-    result = []
-    for record in records:
-        if (not isinstance(record, dict) or record.get("product_id") not in PRODUCTS
-                or record.get("status") not in {"completed", "failed"}
-                or not isinstance(record.get("summary"), str) or len(record["summary"]) > 1200
-                or not isinstance(record.get("observed_at"), str) or len(record["observed_at"]) > 35):
-            raise ValueError("Invalid published product result")
-        result.append({key: record[key] for key in ("product_id", "status", "observed_at", "summary")})
-    return {"results": result}
+    return {"results": validate_demo_results(json.loads(document))}
 
 
 def api_operation(service, lane, user_input):
@@ -170,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/config":
             self.reply(200, {
                 "service": service, "operation": SERVICES.get(service), "links": ORIGINS,
-                "products": PRODUCTS, "catalogueOnly": public or CATALOGUE_ONLY, "publicBrowse": public,
+                "products": list(PRODUCTS), "catalogueOnly": public or CATALOGUE_ONLY, "publicBrowse": public,
             })
         elif self.path == "/api/catalogue" and service == "demo":
             try:
