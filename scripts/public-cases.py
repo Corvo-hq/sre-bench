@@ -39,6 +39,7 @@ FORMAL_OUTCOMES = {
     "trigger_failed": "告警觸發失敗",
     "budget_exhausted": "額度截止",
 }
+FORMAL_OUTCOME_REASONS = {"rca_timeout", "trigger_failed", "budget_exhausted"}
 FORMAL_MISSING_REASONS = {
     "timing": {
         "no_reference_alert": "無共同參考告警",
@@ -305,6 +306,7 @@ def validate_formal_round(row, index, published):
     outcome = row["outcome"]
     if not isinstance(outcome, str) or outcome not in FORMAL_OUTCOMES:
         raise ValueError(f"Invalid {location} outcome")
+    rca = row.get("rca")
     reasons = row["missing_reasons"]
     if not isinstance(reasons, dict):
         raise ValueError(f"Invalid {location} missing_reasons")
@@ -319,20 +321,19 @@ def validate_formal_round(row, index, published):
             if value is None:
                 missing.add(field)
                 reason = reasons.get(field)
-                if not isinstance(reason, str) or reason not in FORMAL_MISSING_REASONS[group] or (
-                    reason == "budget_exhausted" and outcome != "budget_exhausted"
-                ):
+                if (not isinstance(reason, str) or reason not in FORMAL_MISSING_REASONS[group]
+                        or (reason in FORMAL_OUTCOME_REASONS and reason != outcome)
+                        or (reason == "no_rca" and rca is not None)):
                     raise ValueError(f"Invalid {location} missing_reasons.{field}")
             elif type(value) is not int or not 0 <= value <= maximum:
                 raise ValueError(f"Invalid {location} {field}")
     if reasons.keys() != missing:
         raise ValueError(f"Invalid {location} missing_reasons")
 
-    rca = row.get("rca")
-    if rca is None and (outcome == "submitted" or row["diagnosis"] != "not_scored"
-                        or row["timing"]["rca_ms"] is not None):
+    rca_ms = row["timing"]["rca_ms"]
+    if rca is None and (outcome == "submitted" or row["diagnosis"] != "not_scored" or rca_ms is not None):
         raise ValueError(f"Invalid {location} rca")
-    if rca is not None and outcome == "no_rca":
+    if rca is not None and (outcome in ("no_rca", "trigger_failed") or (outcome == "rca_timeout" and rca_ms is None)):
         raise ValueError(f"Invalid {location} rca")
 
     def check_time(key, latest):
