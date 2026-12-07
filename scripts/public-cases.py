@@ -27,6 +27,39 @@ DIAGNOSES = {"correct": "正確", "incorrect": "錯誤", "not_scored": "未評�
 REPAIRS = {"verified": "驗證通過", "failed": "驗證失敗", "not_attempted": "未嘗試", "not_scored": "未評分"}
 PUBLIC_REPAIR_PR = re.compile(r"https://github[.]com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*")
 FORMAL_RESULTS_LIMIT = 384 * 1024
+FORMAL_FIELDS = {"product_id", "case_id", "diagnosis", "repair", "rca", "pr_url"}
+FORMAL_ROUND_OPTIONAL = {"rca", "budget_exhausted_at"}
+FORMAL_ROUND_FIELDS = (FORMAL_FIELDS - FORMAL_ROUND_OPTIONAL) | {
+    "round", "outcome", "completed_at", "timing", "usage", "pricing_at", "missing_reasons",
+}
+FORMAL_OUTCOMES = {
+    "submitted": "已提交 RCA",
+    "no_rca": "未產出 RCA",
+    "rca_timeout": "診斷逾時",
+    "trigger_failed": "告警觸發失敗",
+    "budget_exhausted": "額度截止",
+}
+FORMAL_MISSING_REASONS = {
+    "timing": {
+        "no_reference_alert": "無共同參考告警",
+        "no_rca": "未產出 RCA",
+        "rca_timeout": "診斷逾時",
+        "trigger_failed": "告警觸發失敗",
+        "budget_exhausted": "額度截止",
+    },
+    "usage": {
+        "receipt_missing": "缺少 gateway 用量回執",
+        "upstream_interrupted": "上游中斷，未取得用量回執",
+        "rca_timeout": "診斷逾時",
+        "trigger_failed": "告警觸發失敗",
+        "budget_exhausted": "額度截止",
+    },
+}
+FORMAL_MEASUREMENT_LIMITS = {
+    "timing": {"rca_ms": 86_400_000},
+    "usage": dict.fromkeys(("input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens", "usd_micros"),
+                          1_000_000_000),
+}
 HOLDOUT_ID = r"case_[a-f0-9]{32}"
 DASH_TRANSLATION = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"))
 PUBLIC_TEXT_RULES = (
@@ -234,7 +267,7 @@ def timeline(by_mechanism):
     return "".join(marks)
 
 
-def approved_results(path, size_limit, export_name):
+def approved_results(path, size_limit, export_name, versions=(1,)):
     with path.open("rb") as source:
         raw = source.read(size_limit + 1)
     if len(raw) > size_limit:
@@ -245,13 +278,13 @@ def approved_results(path, size_limit, export_name):
         raise ValueError(f"Invalid {export_name} JSON") from None
     if (not isinstance(snapshot, dict)
             or snapshot.keys() != {"schema_version", "status", "published_at", "results"}
-            or type(snapshot["schema_version"]) is not int or snapshot["schema_version"] != 1
+            or type(snapshot["schema_version"]) is not int or snapshot["schema_version"] not in versions
             or snapshot["status"] != "approved"):
-        raise ValueError(f"{export_name} requires an approved v1 public export")
+        raise ValueError(f"{export_name} requires an approved public export with a supported schema_version")
     published = utc_timestamp(snapshot["published_at"])
     if not isinstance(snapshot["results"], list) or not snapshot["results"]:
         raise ValueError(f"The approved {export_name} export must contain results")
-    return published, snapshot["results"]
+    return published, snapshot["results"], snapshot["schema_version"]
 
 
 def check_public_text(value, location, injection_names):
@@ -265,43 +298,156 @@ def check_public_text(value, location, injection_names):
         raise ValueError(f"Unsafe {location}: telemetry redaction rule")
 
 
+def validate_formal_round(row, index, published):
+    location = f"formal result row {index}"
+    if type(row["round"]) is not int or not 1 <= row["round"] <= 1_000_000:
+        raise ValueError(f"Invalid {location} round")
+    outcome = row["outcome"]
+    if not isinstance(outcome, str) or outcome not in FORMAL_OUTCOMES:
+        raise ValueError(f"Invalid {location} outcome")
+    reasons = row["missing_reasons"]
+    if not isinstance(reasons, dict):
+        raise ValueError(f"Invalid {location} missing_reasons")
+    missing = set()
+    for group, limits in FORMAL_MEASUREMENT_LIMITS.items():
+        values = row[group]
+        if not isinstance(values, dict) or values.keys() != limits.keys():
+            raise ValueError(f"Invalid {location} {group} fields")
+        for key, maximum in limits.items():
+            value = values[key]
+            field = f"{group}.{key}"
+            if value is None:
+                missing.add(field)
+                reason = reasons.get(field)
+                if not isinstance(reason, str) or reason not in FORMAL_MISSING_REASONS[group] or (
+                    reason == "budget_exhausted" and outcome != "budget_exhausted"
+                ):
+                    raise ValueError(f"Invalid {location} missing_reasons.{field}")
+            elif type(value) is not int or not 0 <= value <= maximum:
+                raise ValueError(f"Invalid {location} {field}")
+    if reasons.keys() != missing:
+        raise ValueError(f"Invalid {location} missing_reasons")
+
+    rca = row.get("rca")
+    if rca is None and (outcome == "submitted" or row["diagnosis"] != "not_scored"
+                        or row["timing"]["rca_ms"] is not None):
+        raise ValueError(f"Invalid {location} rca")
+    if rca is not None and outcome == "no_rca":
+        raise ValueError(f"Invalid {location} rca")
+
+    def check_time(key, latest):
+        try:
+            timestamp = utc_timestamp(row[key])
+        except (KeyError, ValueError):
+            raise ValueError(f"Invalid {location} {key}") from None
+        if timestamp > latest:
+            raise ValueError(f"Invalid {location} {key}")
+        return timestamp
+
+    completed = check_time("completed_at", published)
+    if row["pricing_at"] is not None or row["usage"]["usd_micros"] is not None:
+        check_time("pricing_at", completed)
+    if outcome == "budget_exhausted":
+        check_time("budget_exhausted_at", completed)
+    elif "budget_exhausted_at" in row:
+        raise ValueError(f"Invalid {location} budget_exhausted_at")
+
+
+def formal_measurements(row):
+    usage = row.get("usage", {})
+    timings = row.get("timing", {})
+    reasons = row.get("missing_reasons", {})
+
+    def display(group, key, value, scale=0, unit=""):
+        if value is not None:
+            if scale:
+                return f"{Decimal(value).scaleb(-scale):.{scale}f} {unit}"
+            return f"{value:,}"
+        reason = reasons.get(f"{group}.{key}")
+        return f"未知（{FORMAL_MISSING_REASONS[group][reason]}）" if reason else "未知"
+
+    fields = [("告警至診斷", display("timing", "rca_ms", timings.get("rca_ms"), 3, "秒"))]
+    fields.extend(
+        (label, display("usage", key, usage.get(key))) for key, label in (
+            ("input_tokens", "輸入 tokens"),
+            ("output_tokens", "輸出 tokens"),
+            ("cache_write_tokens", "快取寫入 tokens"),
+            ("cache_read_tokens", "快取讀取 tokens"),
+        )
+    )
+    fields.append(("模型費用", display("usage", "usd_micros", usage.get("usd_micros"), 6, "USD")))
+    if pricing := row.get("pricing_at"):
+        fields.append(("費率日期（UTC）", utc_timestamp(pricing).date().isoformat()))
+    return '<dl class="result-metrics">' + "".join(
+        f'<div><dt>{label}</dt><dd>{value}</dd></div>'
+        for label, value in fields
+    ) + "</dl>"
+
+
 def formal_results(path, mechanisms, injection_names):
     template = Template((SITE / "formal-results.html").read_text(encoding="utf-8"))
     if path is None:
         return template.substitute(results='<p class="intro">正式結果尚未發布。盲評與去敏完成後更新。</p>')
 
-    published, records = approved_results(path, FORMAL_RESULTS_LIMIT, "formal results")
+    published, records, version = approved_results(path, FORMAL_RESULTS_LIMIT, "formal results", versions=(1, 2))
+    row_fields = FORMAL_ROUND_FIELDS if version == 2 else FORMAL_FIELDS
+    optional = FORMAL_ROUND_OPTIONAL if version == 2 else set()
     published_local = local_date(published.isoformat())
     rows = defaultdict(dict)
     for index, row in enumerate(records, 1):
         if (not isinstance(row, dict)
-                or row.keys() != {"product_id", "case_id", "diagnosis", "repair", "rca", "pr_url"}
-                or any(not isinstance(row[key], str) for key in ("product_id", "case_id", "diagnosis", "repair", "rca"))):
+                or row.keys() - optional != row_fields
+                or any(not isinstance(row[key], str) for key in ("product_id", "case_id", "diagnosis", "repair"))):
             raise ValueError("Invalid public formal-result fields")
+        rca = row.get("rca")
+        if rca is not None or version == 1:
+            if not isinstance(rca, str) or not rca.strip() or len(rca) > 8_000:
+                raise ValueError(f"Invalid formal result row {index} rca")
+        if version == 2:
+            validate_formal_round(row, index, published)
         product, case = row["product_id"], row["case_id"]
+        identity = (case, row.get("round", 0))
         if (product not in PRODUCTS or (case not in mechanisms and not re.fullmatch(HOLDOUT_ID, case))
-                or case in rows[product] or row["diagnosis"] not in DIAGNOSES or row["repair"] not in REPAIRS
-                or not row["rca"].strip() or len(row["rca"]) > 8_000):
+                or identity in rows[product] or row["diagnosis"] not in DIAGNOSES or row["repair"] not in REPAIRS):
             raise ValueError("Invalid or duplicate public formal-result record")
         pr = row["pr_url"]
         if pr is not None and (not isinstance(pr, str) or not PUBLIC_REPAIR_PR.fullmatch(pr)):
             raise ValueError("A repair link must be a canonical GitHub pull request URL")
-        check_public_text(row["rca"], f"formal result row {index} rca", injection_names)
+        if rca is not None:
+            check_public_text(rca, f"formal result row {index} rca", injection_names)
         if pr is not None:
             check_public_text(pr, f"formal result row {index} pr_url", injection_names)
-        rows[product][case] = row
+        rows[product][identity] = row
 
     sections = []
     for product, name in PRODUCTS.items():
         if product not in rows:
             continue
         cards = []
-        for case, row in sorted(rows[product].items()):
+        for (case, number), row in sorted(rows[product].items()):
+            title = f"{case} · 第 {number} 輪" if number else case
+            completed = ""
+            outcome = ""
+            if version == 2:
+                stamp = utc_timestamp(row["completed_at"]).isoformat()
+                completed = f'<p>輪次結束於 <time datetime="{stamp}">{local_date(stamp)}（台北）</time></p>'
+                outcome = f'<p class="result-outcome">輪次狀態 <strong>{FORMAL_OUTCOMES[row["outcome"]]}</strong>'
+                if row["outcome"] == "budget_exhausted":
+                    cutoff = utc_timestamp(row["budget_exhausted_at"]).isoformat().replace("+00:00", "Z")
+                    outcome += f' <time datetime="{cutoff}">{cutoff}</time>。用量與費用計至額度截止。'
+                outcome += "</p>"
+            rca = "<p>無 RCA</p>"
+            if row.get("rca") is not None:
+                rca = ('<details><summary>查看根因分析（RCA）</summary>'
+                       f'<p class="result-rca">{escape(row["rca"])}</p></details>')
             pr_link = f'<a href="{escape(row["pr_url"])}" rel="noreferrer">修復 PR</a>' if row["pr_url"] else "無公開 PR"
             cards.append(f'''<article class="panel result-card">
-  <h3>{escape(case)}</h3>
+  <h3>{escape(title)}</h3>
+  {completed}
+  {outcome}
   <p>診斷 {DIAGNOSES[row["diagnosis"]]} · 修復 {REPAIRS[row["repair"]]}</p>
-  <details><summary>查看根因分析（RCA）</summary><p class="result-rca">{escape(row["rca"])}</p></details>
+  {formal_measurements(row)}
+  {rca}
   <p>{pr_link}</p>
 </article>''')
         sections.append(f'<section class="section"><h2>{name}</h2><div class="card-grid">{"".join(cards)}</div></section>')
@@ -315,7 +461,7 @@ def formal_results(path, mechanisms, injection_names):
 def demo_results(path, injection_names):
     if path is None:
         return "[]\n"
-    _, records = approved_results(path, DEMO_RESULTS_LIMIT, "demo results")
+    _, records, _ = approved_results(path, DEMO_RESULTS_LIMIT, "demo results")
     for index, row in enumerate(validate_demo_results(records), 1):
         check_public_text(row["summary"], f"demo result row {index} summary", injection_names)
     document = json.dumps(records, ensure_ascii=False, separators=(",", ":")) + "\n"

@@ -2,7 +2,7 @@
 
 const element = (id) => document.getElementById(id);
 const datasets = { public: "公開機制", formal: "Holdout", replacement: "替補" };
-const tools = { opensre: "OpenSRE", "nuphos-claude": "Nuphos", "signoz-agent": "SigNoz Agent", holmesgpt: "HolmesGPT" };
+const tools = { opensre: "OpenSRE", "nuphos-claude": "Nuphos", "signoz-agent": "Claude Code ＋ SigNoz MCP", holmesgpt: "HolmesGPT" };
 const phases = {
     idle: "可用", busy: "benchmark 使用中", preflight: "前置檢查", preparing: "準備工作負載",
     warmup: "健康暖機", baseline: "驗證 600 秒基線", qualifying: "等待故障訊號", active: "注入已生效",
@@ -61,6 +61,22 @@ async function showProductResults(config) {
     }
 }
 
+async function showFormalResults() {
+    const content = element("formal-results-content");
+    element("formal-results-card").hidden = false;
+    try {
+        // Both public hosts route this page to the same report origin.
+        const response = await fetch("/formal-results", {cache: "no-store", redirect: "error"});
+        if (!response.ok) throw new Error("Formal results unavailable");
+        const report = new DOMParser().parseFromString(await response.text(), "text/html");
+        const results = report.querySelector("[data-public-formal-results]");
+        if (!results) throw new Error("Formal results unavailable");
+        content.replaceChildren(...results.childNodes);
+    } catch {
+        content.replaceChildren(node("p", "暫時無法讀取正式結果", "muted"));
+    }
+}
+
 async function consolePage(config) {
     element("console").hidden = false;
     if (config.links.signoz) element("traces").href = new URL("/traces-explorer", config.links.signoz);
@@ -70,6 +86,7 @@ async function consolePage(config) {
         resultsLink.hidden = false;
     }
     showProductResults(config);
+    if (config.publicBrowse) showFormalResults();
     let cases = [];
     let selected;
     let run;

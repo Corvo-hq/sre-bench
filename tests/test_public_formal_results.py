@@ -39,6 +39,46 @@ APPROVED_EXPORT = {
 }
 
 
+FORMAL_ROUND = {
+    **APPROVED_EXPORT["results"][0],
+    "round": 1,
+    "outcome": "submitted",
+    "completed_at": "2026-12-07T09:06:10.123Z",
+    "timing": {"rca_ms": 71_234},
+    "usage": {"input_tokens": 20_000, "output_tokens": 300, "cache_write_tokens": 0,
+              "cache_read_tokens": 500, "usd_micros": 123_456},
+    "pricing_at": "2026-12-01T00:00:00Z",
+    "missing_reasons": {},
+}
+ROUND_EXPORT = {**APPROVED_EXPORT, "schema_version": 2, "results": [FORMAL_ROUND]}
+INCOMPLETE_ROUND = FORMAL_ROUND | {
+    "round": 2,
+    "outcome": "rca_timeout",
+    "rca": None,
+    "diagnosis": "not_scored",
+    "repair": "not_attempted",
+    "pr_url": None,
+    "completed_at": "2026-12-07T09:40:10Z",
+    "timing": {"rca_ms": None},
+    "usage": FORMAL_ROUND["usage"] | {"output_tokens": None, "usd_micros": None},
+    "pricing_at": None,
+    "missing_reasons": {
+        "timing.rca_ms": "rca_timeout",
+        "usage.output_tokens": "upstream_interrupted",
+        "usage.usd_micros": "receipt_missing",
+    },
+}
+BUDGET_ROUND = FORMAL_ROUND | {
+    "round": 3,
+    "outcome": "budget_exhausted",
+    "budget_exhausted_at": "2026-12-07T09:05:58Z",
+    "diagnosis": "incorrect",
+    "rca": "Submitted before the model budget was exhausted.",
+    "pr_url": None,
+    "repair": "not_attempted",
+}
+
+
 DEMO_EXPORT = {**APPROVED_EXPORT, "results": [
     {"product_id": "opensre", "status": "completed", "observed_at": "2026-12-07T10:00:00.123+00:00",
      "summary": "product-catalog CPU throttling raised checkout latency."},
@@ -106,6 +146,7 @@ class PublicFormalResultsTests(unittest.TestCase):
         self.assertIn("2026/12/07 18:00", page)
         self.assertIn('href="/formal-results/report.css"', page)
         self.assertIn("診斷 正確 · 修復 驗證通過", page)
+        self.assertIn("<dt>告警至診斷</dt><dd>未知</dd>", page)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)
         self.assertIn("product-catalog CPU throttling raised checkout latency.", page)
         self.assertIn("case_" + "a" * 32, page)
@@ -195,6 +236,138 @@ class PublicFormalResultsTests(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
         self.assertIn("row 1 summary: telemetry redaction rule", run.stderr)
         self.assertNotIn("synthetic-build-fixture", run.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_multiple_formal_rounds_render_in_the_shared_report(self):
+        other_product = FORMAL_ROUND | {"product_id": "signoz-agent", "timing": {"rca_ms": 0},
+                                       "usage": FORMAL_ROUND["usage"] | {"usd_micros": 0}}
+        page = self.build(ROUND_EXPORT | {"results": [INCOMPLETE_ROUND, other_product, FORMAL_ROUND]}, DEMO_EXPORT)
+        self.assertIn("<div data-public-formal-results>", page)
+        self.assertIn("Claude Code ＋ SigNoz MCP", page)
+        self.assertLess(page.index("R06 · 第 1 輪"), page.index("R06 · 第 2 輪"))
+        for expected in ("2026/12/07 17:06", "2026/12/07 17:40", "71.234 秒", "0.000 秒",
+                         "<dt>輸入 tokens</dt><dd>20,000</dd>", "<dt>輸出 tokens</dt><dd>300</dd>",
+                         "<dt>快取寫入 tokens</dt><dd>0</dd>", "<dt>快取讀取 tokens</dt><dd>500</dd>",
+                         "<dt>告警至診斷</dt><dd>未知（診斷逾時）</dd>",
+                         "<dt>輸出 tokens</dt><dd>未知（上游中斷，未取得用量回執）</dd>",
+                         "0.123456 USD", "<dt>模型費用</dt><dd>未知（缺少 gateway 用量回執）</dd>", "0.000000 USD",
+                         "<dt>費率日期（UTC）</dt><dd>2026-12-01</dd>"):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, page)
+        self.assertEqual(json.loads((self.output / "product-results.json").read_bytes()), DEMO_EXPORT["results"])
+
+    def test_outcomes_distinguish_missing_rca_from_scored_rca(self):
+        for outcome, label in (("no_rca", "未產出 RCA"), ("rca_timeout", "診斷逾時"),
+                               ("trigger_failed", "告警觸發失敗"), ("budget_exhausted", "額度截止")):
+            row = INCOMPLETE_ROUND | {
+                "outcome": outcome,
+                "missing_reasons": INCOMPLETE_ROUND["missing_reasons"] | {"timing.rca_ms": outcome},
+            }
+            if outcome == "budget_exhausted":
+                row["budget_exhausted_at"] = BUDGET_ROUND["budget_exhausted_at"]
+            del row["rca"]
+            with self.subTest(outcome=outcome):
+                page = self.build(ROUND_EXPORT | {"results": [row]})
+                self.assertIn(f"<strong>{label}</strong>", page)
+                self.assertIn("<p>無 RCA</p>", page)
+                self.assertIn("診斷 未評分", page)
+                self.assertNotIn("<details>", page)
+
+        page = self.build(ROUND_EXPORT | {"results": [FORMAL_ROUND | {"diagnosis": "incorrect"}, BUDGET_ROUND]})
+        submitted, cutoff = page.split('<article class="panel result-card">')[1:]
+        self.assertIn("<strong>已提交 RCA</strong>", submitted)
+        self.assertIn("診斷 錯誤", submitted)
+        self.assertNotIn("額度截止", submitted)
+        self.assertIn("<strong>額度截止</strong>", cutoff)
+        self.assertIn('<time datetime="2026-12-07T09:05:58Z">2026-12-07T09:05:58Z</time>', cutoff)
+        self.assertIn("用量與費用計至額度截止", cutoff)
+        self.assertIn("0.123456 USD", cutoff)
+        self.assertIn("診斷 錯誤", cutoff)
+        self.assertIn("<details>", cutoff)
+        self.assertIn(BUDGET_ROUND["rca"], cutoff)
+
+    def test_v2_rejects_invalid_outcomes_cutoff_times_rca_and_reasons(self):
+        changes = (
+            (FORMAL_ROUND, {"outcome": "token=example"}, "outcome"),
+            (FORMAL_ROUND, {"outcome": []}, "outcome"),
+            (FORMAL_ROUND, {"rca": None}, "rca"),
+            (FORMAL_ROUND, {"rca": ""}, "rca"),
+            (FORMAL_ROUND, {"outcome": "no_rca"}, "rca"),
+            (INCOMPLETE_ROUND, {"diagnosis": "incorrect"}, "rca"),
+            (FORMAL_ROUND, {"budget_exhausted_at": None}, "budget_exhausted_at"),
+            (FORMAL_ROUND, {"outcome": "budget_exhausted"}, "budget_exhausted_at"),
+            (BUDGET_ROUND, {"budget_exhausted_at": "2026-12-07T09:00:00+08:00"}, "budget_exhausted_at"),
+            (BUDGET_ROUND, {"budget_exhausted_at": "2026-12-07T09:07:00Z"}, "budget_exhausted_at"),
+            (FORMAL_ROUND, {"pricing_at": "2026-12-07T09:07:00Z"}, "pricing_at"),
+            (FORMAL_ROUND, {"missing_reasons": {"usage.input_tokens": "receipt_missing"}}, "missing_reasons"),
+            (INCOMPLETE_ROUND, {"missing_reasons": {}}, "missing_reasons.timing.rca_ms"),
+        )
+        for base, change, field in changes:
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValueError, f"row 1 {field}$") as failure:
+                    self.build(ROUND_EXPORT | {"results": [base | change]})
+                self.assertNotIn("token=example", str(failure.exception))
+                self.assertFalse(self.output.exists())
+
+    def test_each_unknown_measurement_has_its_own_allowlisted_reason(self):
+        for group, values in (("timing", FORMAL_ROUND["timing"]), ("usage", FORMAL_ROUND["usage"])):
+            for key in values:
+                field = f"{group}.{key}"
+                row = INCOMPLETE_ROUND | {
+                    "outcome": "budget_exhausted",
+                    "budget_exhausted_at": BUDGET_ROUND["budget_exhausted_at"],
+                    "timing": {"rca_ms": None},
+                    "usage": FORMAL_ROUND["usage"],
+                    "pricing_at": FORMAL_ROUND["pricing_at"],
+                }
+                row[group] = row[group] | {key: None}
+                for code, label in PUBLIC_CASES.FORMAL_MISSING_REASONS[group].items():
+                    with self.subTest(field=field, code=code):
+                        reasons = {"timing.rca_ms": "no_reference_alert", field: code}
+                        page = self.build(ROUND_EXPORT | {"results": [row | {"missing_reasons": reasons}]})
+                        self.assertIn(f"未知（{label}）", page)
+        for invalid in ("budget_exhausted", "token=example", {"raw": "token=example"}, None):
+            reasons = INCOMPLETE_ROUND["missing_reasons"] | {"usage.output_tokens": invalid}
+            row = INCOMPLETE_ROUND | {"missing_reasons": reasons}
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(
+                ValueError, r"row 1 missing_reasons\.usage\.output_tokens$"
+            ) as failure:
+                self.build(ROUND_EXPORT | {"results": [row]})
+            self.assertNotIn("token=example", str(failure.exception))
+
+    def test_invalid_formal_rounds_fail_without_echoing_values_or_publishing_files(self):
+        changes = [
+            ({"round": 0}, "round"),
+            ({"round": True}, "round"),
+            ({"completed_at": "2026-12-08T00:00:00Z"}, "completed_at"),
+            ({"completed_at": "2026-12-07T09:00:00+08:00"}, "completed_at"),
+            ({"pricing_at": None}, "pricing_at"),
+            ({"timing": {}}, "timing fields"),
+            ({"timing": {"rca_ms": 86_400_001}}, "timing.rca_ms"),
+            ({"usage": FORMAL_ROUND["usage"] | {"raw_receipt": "token=example"}}, "usage fields"),
+        ]
+        for value in (-1, 0.5, float("nan"), float("inf"), True, "token=example", 1_000_000_001):
+            changes.append(({"usage": FORMAL_ROUND["usage"] | {"input_tokens": value}}, "usage.input_tokens"))
+        for change, field in changes:
+            with self.subTest(change=change):
+                invalid = FORMAL_ROUND | change
+                with self.assertRaisesRegex(ValueError, f"row 1 {field}$") as failure:
+                    self.build(ROUND_EXPORT | {"results": [invalid]})
+                self.assertNotIn("token=example", str(failure.exception))
+                self.assertFalse(self.output.exists())
+
+    def test_v2_requires_the_public_shape_and_applies_existing_prose_rules(self):
+        for row, message in (
+            (APPROVED_EXPORT["results"][0], "public formal-result fields"),
+            (FORMAL_ROUND | {"run_id": "a" * 32}, "public formal-result fields"),
+            (FORMAL_ROUND | {"rca": "A witness reported a password=synthetic fixture"}, "telemetry redaction rule"),
+            (FORMAL_ROUND | {"pr_url": "https://github.com/example/catalog-cpu-cap/pull/5"}, "injection name"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                self.build(ROUND_EXPORT | {"results": [row]})
+            self.assertFalse(self.output.exists())
+        with self.assertRaisesRegex(ValueError, "duplicate public formal-result record"):
+            self.build(ROUND_EXPORT | {"results": [FORMAL_ROUND, FORMAL_ROUND | {"rca": "Alternate RCA"}]})
         self.assertFalse(self.output.exists())
 
 
