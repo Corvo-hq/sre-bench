@@ -74,15 +74,17 @@ def fault_orders(reported, observed, run, started, recovered):
     return orders
 
 
-def pilot(args):
+def pilot(args, *, investigation=None):
     mechanism, planned = planned_run(args)
+    if investigation is not None and args.fault != "R06":
+        raise ValueError("Formal product investigation is scoped to R06")
     journal = Journal(args.journal.resolve())
     run = uuid4().hex
     Budget(journal).preflight()
     with writer(lease_for(args), journal, run, "pilot") as fence:
         with local_locks(fence, journal.path.parent / f"k656-queue-{args.lane.name}.lock",
                          journal.path.parent / f"{args.lane.name}.lock"):
-            return run_pilot(args, journal, run, fence, mechanism, planned)
+            return run_pilot(args, journal, run, fence, mechanism, planned, investigation=investigation)
 
 
 def clients(args, journal):
@@ -114,7 +116,7 @@ def planned_run(args):
     return mechanism, planned
 
 
-def run_pilot(args, journal, run, fence, mechanism, planned):
+def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=None):
     lane = args.lane
     budget = Budget(journal)
     controls, lifecycle, injector = clients(args, journal)
@@ -303,19 +305,30 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
         baseline = next(event["payload"] for event in journal.events(run) if event["kind"] == "baseline")
         attestation = attest_baseline(images, baseline) if images else None
         traffic_variant = "step" if traffic.endswith(("-step", "-burst")) else "steady"
+        if investigation is not None:
+            investigation.arm(run, lane, baseline["start"], started)
         injector.inject(lane, run, args.fault, args.condition, args.intensity, attestation, traffic=traffic_variant)
         record("inject", started=started)
         qualification_error = None
+        activated = None
         try:
-            stage = "qualify"
-            require_pg_hba_ready(controls, lane)
-            record("qualify_pg_hba")
-            activated = until(qualify, 270)
-            record("qualified", breach_start=activated)
-        except (TimeoutError, RuntimeError) as error:
-            qualification_error = error
-            event = "qualification_timeout" if isinstance(error, TimeoutError) else "qualification_error"
-            record(event, reason=str(error))
+            try:
+                stage = "qualify"
+                require_pg_hba_ready(controls, lane)
+                record("qualify_pg_hba")
+                activated = until(qualify, 270)
+                record("qualified", breach_start=activated)
+            except (TimeoutError, RuntimeError) as error:
+                qualification_error = error
+                event = "qualification_timeout" if isinstance(error, TimeoutError) else "qualification_error"
+                record(event, reason=str(error))
+            if qualification_error is None and investigation is not None:
+                stage = "product_investigation"
+                try:
+                    investigation.investigate(run, check_active)
+                except (OSError, RuntimeError, ValueError) as error:
+                    qualification_error = error
+                    record("product_investigation_failed", reason=type(error).__name__)
         finally:
             stage = "restore"
             fence.begin_restore()
@@ -356,13 +369,15 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
             raise RuntimeError("Fault-period Checkout orders did not all reach Accounting")
         record("recovery", confirmed_at=confirmed)
         if qualification_error:
-            stage = "qualify"
+            stage = "product_investigation" if investigation and activated is not None else "qualify"
             raise qualification_error
     except (OSError, RuntimeError, ValueError, KeyError, KeyboardInterrupt, subprocess.SubprocessError) as error:
         record("failed", failed_stage=stage, reason=str(error))
         return 1
     finally:
         try:
+            if investigation is not None:
+                investigation.close(run)
             fence.begin_restore()
             with journal.transaction() as db:
                 current_lease = db.execute("SELECT run_id FROM leases WHERE lane=?", (lane.name,)).fetchone()
