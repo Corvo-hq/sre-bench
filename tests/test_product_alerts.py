@@ -1,11 +1,15 @@
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Thread
 import unittest
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
-from harness.product_alerts import ALERT_NAME, ProductAlerts, ProductInvestigation, utc
+from harness.live.product_launch import opensre_launch
+from harness.product_alerts import ALERT_NAME, ProductAlerts, ProductInvestigation, local_prometheus, utc
 from harness.service import RunService
 from harness.storage import Journal
 from injector.control import Lane
@@ -104,10 +108,69 @@ class NativeProductAlerts(unittest.TestCase):
                 with self.assertRaises(HTTPError) as caught:
                     self.post(base, "alertmanager", self.delivery(), token=token)
                 self.assertEqual(caught.exception.code, 403)
+                caught.exception.close()
             self.now = 2061
             self.assertEqual(self.post(base, "alertmanager", self.delivery()), 0)
             with self.assertRaises(TimeoutError):
                 self.alerts.take("run")
+
+    def test_runner_hook_from_prometheus_and_webhook_to_native_cli_and_candidate(self):
+        queries = []
+        observer = self.prometheus
+
+        class Prometheus(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                url = urlsplit(self.path)
+                if url.path != "/api/v1/query":
+                    self.send_error(404)
+                    return
+                params = parse_qs(url.query)
+                query, at = params["query"][0], float(params["time"][0])
+                queries.append((query, at))
+                body = json.dumps(observer(query, at)).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        candidate = object()
+
+        def check_active():
+            pass
+
+        def cli(argv, prompt, rca, pr, check):
+            check()
+            self.assertEqual(argv[0], "opensre")
+            self.assertIn(ALERT_NAME, prompt)
+            self.assertEqual((rca, pr), (2606, 3206))
+            return candidate
+
+        def verify(run, lane, proposed, check):
+            check()
+            self.assertEqual((run, lane, proposed), ("run", "lane-02", candidate))
+            return "verified"
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Prometheus) as observer_server:
+            worker = Thread(target=observer_server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                self.alerts.prometheus = local_prometheus(observer_server.server_port)
+                runner = ProductInvestigation(self.alerts, "P01", opensre_launch(cli), verify_candidate=verify)
+                with self.service.listen() as base:
+                    runner.arm("run", Lane("lane-02"), 1399, 2000)
+                    self.now = 2030
+                    self.samples = [(2006, "1")]
+                    self.assertEqual(self.post(base, "alertmanager", self.delivery()), 1)
+                    self.assertEqual(runner.investigate("run", check_active), "verified")
+                    runner.close("run")
+            finally:
+                observer_server.shutdown()
+                worker.join()
+        self.assertEqual([at for _, at in queries], [2000, 2030])
+        self.assertTrue(queries[1][0].endswith("[30s]"))
 
 
 class ProductLaunchTransports(unittest.TestCase):
