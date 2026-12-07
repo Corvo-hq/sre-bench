@@ -12,7 +12,7 @@ from threading import Event, Lock, Thread
 from . import webhook
 from .adapters import AgentRequest
 from .evidence import KINDS, encode
-from .gateway import BudgetLimit, SONNET, UpstreamFailure
+from .gateway import BudgetLimit, ProductBudgetLimit, SONNET, UpstreamFailure
 from .product_model_policy import ProductModelPolicy, ProviderToolDisallowed
 from .runner import Stopped
 
@@ -92,7 +92,7 @@ class RunService:
         """Grant a native product separate inference and checkout capabilities."""
         if not self.base_url or not isinstance(model_policy, ProductModelPolicy):
             raise RuntimeError("The product service and a fixed model policy are required")
-        self.gateway.budget.preflight()
+        self.gateway.budget.preflight(run_id, product_id=model_policy.product_id)
         revoked = Event()
         writes = Lock()
 
@@ -168,11 +168,6 @@ class RunService:
         except ProviderToolDisallowed as error:
             self.journal.append(grant.run_id, "model_policy_rejected", product_id=policy.product_id,
                                 rule=error.rule)
-            raise
-        except BudgetLimit as error:
-            if policy is not None:
-                self.journal.append(grant.run_id, "model_budget_rejected", product_id=policy.product_id,
-                                    reason=error.reason)
             raise
         return {"input_tokens": result} if count_only else result
 
@@ -264,6 +259,11 @@ class RunService:
                     return
                 except PermissionError:
                     self._write(403, encode({"error": "Capability or operation rejected"}))
+                    return
+                except ProductBudgetLimit:
+                    self._write(400, encode({"type": "error", "error": {
+                        "type": "budget_exhausted", "message": "Benchmark model budget exhausted",
+                    }}))
                     return
                 except (BudgetLimit, Stopped, TimeoutError):
                     self._write(429, encode({"error": "Budget, deadline, or kill switch reached"}))

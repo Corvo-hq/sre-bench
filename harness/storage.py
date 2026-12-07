@@ -56,9 +56,10 @@ class Journal:
         with self.transaction() as db:
             self.record(db, run_id, kind, **payload)
 
-    def record(self, db, run_id: str, kind: str, **payload):
+    def record(self, db, run_id: str, kind: str, *, event_stamp=None, **payload):
+        stamp = self.clock() if event_stamp is None else event_stamp
         db.execute("INSERT INTO events(stamp,run_id,kind,payload) VALUES(?,?,?,?)",
-                   (self.clock(), run_id, kind, json.dumps(payload, sort_keys=True, allow_nan=False)))
+                   (stamp, run_id, kind, json.dumps(payload, sort_keys=True, allow_nan=False)))
 
     def events(self, run_id: str) -> list[dict]:
         with self.transaction() as db:

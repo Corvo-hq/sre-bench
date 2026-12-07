@@ -1,5 +1,7 @@
 """Budgeted Anthropic Messages transport with classified, durable receipts."""
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import math
@@ -13,6 +15,8 @@ from .product_model_policy import MAX_OUTPUT_TOKENS, MESSAGE_FIELDS
 from .storage import Journal
 
 PILOT_USD_MICRO = 350_000_000
+PRODUCT_RUN_USD_MICRO = 2_000_000
+PRODUCT_CAMPAIGN_USD_MICRO = 13_000_000
 SONNET = "claude-sonnet-4-6"
 HAIKU = "claude-haiku-4-5-20251001"
 SCHEMA = """
@@ -36,6 +40,10 @@ class BudgetLimit(RuntimeError):
         self.reason = reason
 
 
+class ProductBudgetLimit(BudgetLimit):
+    """A native product has reached a terminal benchmark budget cutoff."""
+
+
 class UpstreamFailure(RuntimeError):
     def __init__(self, status: int | None = None, request_id: str | None = None):
         super().__init__("Model upstream request failed")
@@ -56,13 +64,20 @@ class Usage:
     def parse(cls, value: dict):
         writes = value.get("cache_creation") or {}
         cache_write = value.get("cache_creation_input_tokens", 0)
-        # Without a breakdown, use the longer TTL for conservative accounting.
-        ttl = writes.get("ephemeral_1h_input_tokens", cache_write)
+        short_write = writes.get("ephemeral_5m_input_tokens")
+        long_write = writes.get("ephemeral_1h_input_tokens")
+        split_writes = [part for part in (short_write, long_write) if part is not None]
+        if any(type(part) is not int or part < 0 for part in (cache_write, *split_writes)):
+            raise ValueError("Invalid provider cache usage")
+        # Charge unspecified writes at the longer TTL when the receipt has no breakdown.
+        if long_write is None:
+            long_write = cache_write - (short_write or 0)
         fields = [value["input_tokens"], value["output_tokens"], cache_write,
-                  value.get("cache_read_input_tokens", 0), ttl]
+                  value.get("cache_read_input_tokens", 0), long_write]
         reasoning = value.get("reasoning_tokens")
         if any(type(field) is not int or field < 0 for field in fields) or not (
-            fields[4] <= fields[2]
+            long_write <= cache_write
+        ) or (short_write is not None and short_write + long_write != cache_write
         ) or (reasoning is not None and (type(reasoning) is not int or reasoning < 0)):
             raise ValueError("Invalid provider usage")
         return cls(*fields, reasoning)
@@ -82,11 +97,9 @@ class Price:
 
     def cost(self, usage: Usage) -> int:
         short_write = usage.cache_write - usage.cache_write_1h
-        return math.ceil(
-            self.input * (usage.input + usage.cache_read * 0.1 + short_write * 1.25
-                          + usage.cache_write_1h * 2)
-            + self.output * usage.output
-        )
+        # Keep the cache weights exact and round up once per receipt.
+        input_twentieths = 20 * usage.input + 2 * usage.cache_read + 25 * short_write + 40 * usage.cache_write_1h
+        return (self.input * input_twentieths + 20 * self.output * usage.output + 19) // 20
 
 
 PRICES = {SONNET: Price(3, 15), HAIKU: Price(1, 5)}
@@ -139,9 +152,60 @@ class Budget:
         if exposure >= self.cap:
             db.execute("INSERT OR IGNORE INTO gateway_stop VALUES(1)")
 
-    def preflight(self):
+    def preflight(self, run_id=None, *, product_id=None):
+        with self._admit(run_id, product_id):
+            pass
+
+    @staticmethod
+    def _product_closed(db, run_id):
+        return db.execute("""SELECT 1 FROM events WHERE run_id=? AND kind='model_budget_rejected'
+                             AND json_extract(payload,'$.budget_exhausted_at') IS NOT NULL LIMIT 1""",
+                          (run_id,)).fetchone() is not None
+
+    @staticmethod
+    def _run_balance(db, run_id):
+        return db.execute("""SELECT COALESCE(SUM(cost),0),
+                                    COALESCE(SUM(CASE WHEN cost IS NULL THEN reserved_cost END),0)
+                             FROM model_requests WHERE run_id=?""", (run_id,)).fetchone()
+
+    def _record_product_cutoff(self, db, run_id, product_id, reason):
+        charged, reserved = self._run_balance(db, run_id)
+        usage = db.execute("""SELECT COALESCE(SUM(json_extract(payload,'$.tokens.input')),0) AS input_tokens,
+                                    COALESCE(SUM(json_extract(payload,'$.tokens.output')),0) AS output_tokens,
+                                    COALESCE(SUM(json_extract(payload,'$.tokens.cache_read')),0) AS cache_read_tokens,
+                                    COALESCE(SUM(json_extract(payload,'$.tokens.cache_write')),0) AS cache_write_tokens,
+                                    COUNT(*) - COUNT(json_extract(payload,'$.tokens.input')) AS unknown_receipts
+                             FROM events WHERE run_id=? AND kind='model_receipt'""", (run_id,)).fetchone()
+        exposure = self._exposure(db)
+        stamp = self.journal.clock()
+        cutoff = datetime.fromtimestamp(stamp, timezone.utc).isoformat().replace("+00:00", "Z")
+        self.journal.record(db, run_id, "model_budget_rejected", event_stamp=stamp, product_id=product_id, reason=reason,
+                            stage="product_investigation", budget_exhausted_at=cutoff,
+                            charged=dict(usage) | {"usd_micros": charged},
+                            reserved_usd_micros=reserved,
+                            remaining_usd_micros=max(0, PRODUCT_RUN_USD_MICRO - charged - reserved),
+                            campaign_remaining_usd_micros=max(0, PRODUCT_CAMPAIGN_USD_MICRO - exposure),
+                            pilot_remaining_usd_micros=max(0, self.cap - exposure))
+
+    @contextmanager
+    def _admit(self, run_id, product_id):
+        denial = None
         with self.journal.transaction() as db:
-            self._check_open(db)
+            if product_id is not None and self._product_closed(db, run_id):
+                raise ProductBudgetLimit("Product model budget is closed", reason="run_closed")
+            try:
+                self._check_open(db)
+                if product_id is not None and self._exposure(db) >= PRODUCT_CAMPAIGN_USD_MICRO:
+                    raise BudgetLimit("Product campaign budget is exhausted", reason="product_campaign_limit")
+                yield db
+            except BudgetLimit as error:
+                if product_id is None:
+                    raise
+                self._record_product_cutoff(db, run_id, product_id, error.reason)
+                denial = ProductBudgetLimit(str(error), reason=error.reason)
+        # Commit the first cutoff before rejecting the request.
+        if denial is not None:
+            raise denial
 
     def demo_decision(self):
         with self.journal.transaction() as db:
@@ -161,19 +225,27 @@ class Budget:
         if db.execute("SELECT 1 FROM gateway_stop").fetchone() or self._exposure(db) >= self.cap:
             raise BudgetLimit("Combined pilot budget is exhausted or stopped", reason="gateway_stopped")
 
-    def reserve(self, run_id: str, model: str, inputs: int, outputs: int) -> str:
+    def reserve(self, run_id: str, model: str, inputs: int, outputs: int, *, product_id=None) -> str:
         ident = uuid4().hex
         worst = PRICES[model].input * inputs + PRICES[model].output * outputs
-        with self.journal.transaction() as db:
-            self._check_open(db)
-            totals = db.execute("""SELECT COALESCE(SUM(COALESCE(input_used,reserved_input)),0),
-                                          COALESCE(SUM(COALESCE(output_used,reserved_output)),0)
-                                   FROM model_requests WHERE run_id=?""", (run_id,)).fetchone()
-            if totals[0] + inputs > self.input_limit or totals[1] + outputs > self.output_limit:
-                raise BudgetLimit("Requested generation exceeds remaining per-run tokens", reason="run_token_limit")
+        with self._admit(run_id, product_id) as db:
+            if product_id is None:
+                totals = db.execute("""SELECT COALESCE(SUM(COALESCE(input_used,reserved_input)),0),
+                                              COALESCE(SUM(COALESCE(output_used,reserved_output)),0)
+                                       FROM model_requests WHERE run_id=?""", (run_id,)).fetchone()
+                if totals[0] + inputs > self.input_limit or totals[1] + outputs > self.output_limit:
+                    raise BudgetLimit("Requested generation exceeds remaining per-run tokens", reason="run_token_limit")
+            else:
+                charged, reserved = self._run_balance(db, run_id)
+                if charged + reserved + worst > PRODUCT_RUN_USD_MICRO:
+                    raise BudgetLimit("Requested generation exceeds remaining product run budget",
+                                      reason="product_run_limit")
             exposure = self._exposure(db) + worst
             if exposure > self.cap:
                 raise BudgetLimit("Requested generation exceeds the combined pilot budget", reason="combined_budget")
+            if product_id is not None and exposure > PRODUCT_CAMPAIGN_USD_MICRO:
+                raise BudgetLimit("Requested generation exceeds the product campaign budget",
+                                  reason="product_campaign_limit")
             db.execute("INSERT INTO model_requests VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
                        (ident, run_id, model, inputs, outputs, worst))
             self.journal.record(db, run_id, "model_reserved", id=ident, model=model,
@@ -183,7 +255,8 @@ class Budget:
                 self._check_thresholds(db, exposure)
         return ident
 
-    def finish(self, ident: str, request_id: str | None, usage: Usage | None, status: str, *, tool_results=None):
+    def finish(self, ident: str, request_id: str | None, usage: Usage | None, status: str, *, tool_results=None,
+               product_id=None):
         with self.journal.transaction() as db:
             call = db.execute("SELECT * FROM model_requests WHERE id=?", (ident,)).fetchone()
             if not call or call["cost"] is not None:
@@ -196,7 +269,9 @@ class Budget:
             else:
                 inputs, outputs, cost = usage.equivalent_input, usage.output, PRICES[model].cost(usage)
                 actual_cost = cost
-                if inputs > call["reserved_input"] or outputs > call["reserved_output"]:
+                exceeds_reservation = (inputs > call["reserved_input"] if product_id is None
+                                       else cost > call["reserved_cost"])
+                if exceeds_reservation or outputs > call["reserved_output"]:
                     db.execute("INSERT OR IGNORE INTO gateway_stop VALUES(1)")
                     status = "reservation_exceeded"
             db.execute("UPDATE model_requests SET input_used=?,output_used=?,cost=? WHERE id=?",
@@ -206,9 +281,13 @@ class Budget:
                                 charged_to_guard=cost, status=status,
                                 **({"tool_results": tool_results} if tool_results is not None else {}))
             self._check_thresholds(db, self._exposure(db))
+            if status == "reservation_exceeded" and product_id is not None:
+                if not self._product_closed(db, call["run_id"]):
+                    self._record_product_cutoff(db, call["run_id"], product_id, status)
         if status == "reservation_exceeded":
-            raise BudgetLimit("Provider usage exceeded its reservation; the pilot gateway has stopped",
-                              reason="reservation_exceeded")
+            error_type = ProductBudgetLimit if product_id is not None else BudgetLimit
+            raise error_type("Provider usage exceeded its reservation; the pilot gateway has stopped",
+                             reason="reservation_exceeded")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -366,7 +445,8 @@ class Gateway:
             raise ValueError("Missing max_tokens")
         tools = returned_tools(payload["messages"]) if model_policy is not None and not count_only else None
         check()
-        self.budget.preflight()
+        product = model_policy.product_id if model_policy is not None else None
+        self.budget.preflight(run_id, product_id=product)
         timeout = min(60.0, deadline - self.clock())
         if timeout <= 0:
             raise TimeoutError("Model request deadline expired")
@@ -377,8 +457,8 @@ class Gateway:
             return count
         check()
         # Token counting is an estimate. Allow headroom, and assume the highest cache-write multiplier.
-        inputs = 2 * (math.ceil(count * 1.10) + 32)
-        ident = self.budget.reserve(run_id, model, inputs, payload["max_tokens"])
+        inputs = 2 * ((11 * count + 9) // 10 + 32)
+        ident = self.budget.reserve(run_id, model, inputs, payload["max_tokens"], product_id=product)
         try:
             reply = self.upstream.generate(payload, timeout, check)
         except Exception as error:
@@ -387,6 +467,6 @@ class Gateway:
         if reply.model != model:
             self.budget.finish(ident, reply.request_id, None, "unexpected_model")
             raise UpstreamFailure(request_id=reply.request_id)
-        self.budget.finish(ident, reply.request_id, reply.usage, "ok", tool_results=tools)
+        self.budget.finish(ident, reply.request_id, reply.usage, "ok", tool_results=tools, product_id=product)
         check()
         return reply

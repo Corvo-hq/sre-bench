@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from datetime import datetime
 from email.message import Message
 from io import BytesIO
 import json
@@ -10,7 +12,7 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from harness.gateway import Anthropic, Budget, Gateway, SONNET
+from harness.gateway import Anthropic, Budget, Gateway, PRICES, ProductBudgetLimit, SONNET, Usage
 from harness.product_model_policy import ProductModelPolicy
 from harness.runner import KillSwitch
 from harness.service import RunService
@@ -126,14 +128,83 @@ class ProductModelPolicyTests(unittest.TestCase):
                                          if line.startswith(b"data: ")]
             return response.status, json.loads(content)
 
-    def test_per_run_token_rejection_keeps_only_a_private_reason(self):
-        self.service.gateway.budget.reserve("run", SONNET, 119_900, 1)
-        status, _ = self.post()
-        self.assertEqual(status, 429)
+    def test_product_budget_rejection_is_terminal_and_records_first_cutoff(self):
+        budget = self.service.gateway.budget
+        ident = budget.reserve("run", SONNET, 666_600, 1, product_id="product-a")
+        budget.finish(ident, "settled", Usage(666_600, 1), "ok", product_id="product-a")
+        expected = (400, {"type": "error", "error": {
+            "type": "budget_exhausted", "message": "Benchmark model budget exhausted"}})
+        self.assertEqual(self.post(), expected)
+        self.assertEqual(self.post(), expected)
+        self.assertEqual(self.post(path="/v1/messages/count_tokens"), expected)
         self.assertEqual([call[0].rsplit("/", 1)[-1] for call in self.fake.calls], ["count_tokens"])
         events = self.journal.events("run")
-        self.assertEqual([event["kind"] for event in events], ["model_reserved", "model_budget_rejected"])
-        self.assertEqual(events[-1]["payload"], {"product_id": "product-a", "reason": "run_token_limit"})
+        self.assertEqual([event["kind"] for event in events],
+                         ["model_reserved", "model_receipt", "model_budget_rejected"])
+        cutoff = events[-1]["payload"]
+        self.assertTrue(cutoff["budget_exhausted_at"].endswith("Z"))
+        self.assertAlmostEqual(datetime.fromisoformat(cutoff["budget_exhausted_at"]).timestamp(),
+                               events[-1]["stamp"], delta=0.000_001)
+        self.assertEqual((cutoff["product_id"], cutoff["stage"], cutoff["reason"]),
+                         ("product-a", "product_investigation", "product_run_limit"))
+        self.assertEqual(cutoff["charged"], {"input_tokens": 666_600, "output_tokens": 1,
+                                            "cache_read_tokens": 0, "cache_write_tokens": 0,
+                                            "unknown_receipts": 0, "usd_micros": 1_999_815})
+        self.assertEqual(cutoff["remaining_usd_micros"], 185)
+        self.assertEqual(cutoff["reserved_usd_micros"], 0)
+
+    def test_concurrent_reservations_cannot_exceed_product_usd_limit(self):
+        budget = self.service.gateway.budget
+
+        def reserve(_):
+            try:
+                return budget.reserve("run", SONNET, 250_000, 1, product_id="product-a")
+            except ProductBudgetLimit:
+                return None
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            self.assertEqual(sum(ident is not None for ident in pool.map(reserve, range(6))), 2)
+        events = self.journal.events("run")
+        self.assertEqual([row["kind"] for row in events],
+                         ["model_reserved", "model_reserved", "model_budget_rejected"])
+        self.assertEqual(events[-1]["payload"]["reserved_usd_micros"], 1_500_030)
+        self.assertEqual(events[-1]["payload"]["remaining_usd_micros"], 499_970)
+
+    def test_campaign_budget_counts_cloud_and_model_reservations(self):
+        budget = self.service.gateway.budget
+        budget.update_cloud(12_990_000, 3_000)
+        budget.reserve("another-round", SONNET, 1_500, 10, product_id="holmesgpt")
+        status, result = self.post()
+        self.assertEqual((status, result["error"]["type"]), (400, "budget_exhausted"))
+        self.assertEqual(len(self.fake.calls), 1)
+        cutoff = self.journal.events("run")[-1]["payload"]
+        self.assertEqual(cutoff["reason"], "product_campaign_limit")
+        self.assertEqual(cutoff["campaign_remaining_usd_micros"], 2_350)
+
+    def test_four_product_requests_use_cache_prices_instead_of_aggregate_token_limits(self):
+        budget = self.service.gateway.budget
+        for product, tools in CAPTURED_GRANTS.items():
+            with self.subTest(product=product):
+                grant = self.open_grant(product, product, tools)
+                for step in range(4):
+                    ident = budget.reserve(product, SONNET, 280_000, 4_000, product_id=product)
+                    usage = Usage.parse({"input_tokens": 100, "output_tokens": 3_500,
+                                         "cache_creation_input_tokens": 1_000, "cache_read_input_tokens": 140_000,
+                                         "cache_creation": {"ephemeral_5m_input_tokens": 500,
+                                                            "ephemeral_1h_input_tokens": 500}})
+                    budget.finish(ident, f"settled-{step}", usage, "ok", product_id=product)
+                fixture = CAPTURED_REQUESTS[product]
+                status, _ = self.post(fixture["body"], fixture["path"], fixture["headers"], grant,
+                                      api_key="x-api-key" in fixture["header_names"])
+                self.assertEqual(status, 200)
+                receipts = [row["payload"] for row in self.journal.events(product) if row["kind"] == "model_receipt"]
+                self.assertEqual([row["usd_micro"] for row in receipts[:4]], [99_675] * 4)
+
+    def test_cache_write_without_ttl_uses_conservative_price(self):
+        tokens = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 100}
+        for breakdown, cost in (({}, 600), ({"ephemeral_5m_input_tokens": 100}, 375)):
+            with self.subTest(breakdown=breakdown):
+                self.assertEqual(PRICES[SONNET].cost(Usage.parse(tokens | {"cache_creation": breakdown})), cost)
 
     def test_client_tool_round_trip_keeps_tools_and_receipts(self):
         payload = deepcopy(PAYLOAD)

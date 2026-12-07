@@ -1,25 +1,28 @@
 """Synthetic two-lane upstreams exercised through the native product relays."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from functools import partial
 from io import BytesIO
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from harness.live.product_kube import KubernetesScope, KubeError, kubernetes_origin
-from harness.live.product_container import STDERR_CAPTURE_LIMIT, redact_stderr
+from harness.live.product_container import STDERR_CAPTURE_LIMIT, cli_container, redact_stderr
 from harness.live.product_launch import UnixHTTP
 from harness.live.product_native import holmes_native_toolsets, native_cli
 from harness.live.product_observation import PrivateHandler, PrivateOrigins, holmes_health_request
 from harness.live.product_run import relay_query, verify_native_observer
+from harness.storage import Journal
 from injector.control import Lane
 
 
@@ -76,6 +79,64 @@ class NativeStderrRedaction(unittest.TestCase):
         stream = BytesIO(b"x" * STDERR_CAPTURE_LIMIT + b"private suffix")
         self.assertEqual(redact_stderr(stream, ()), ("", "capture_limit"))
         self.assertEqual(stream.read(), b"")
+
+
+class NativeStderrJournal(unittest.TestCase):
+    grant = "single-run-capability-synthetic-value"
+
+    def setUp(self):
+        self.directory = TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.journal = Journal(self.root / "journal.sqlite")
+        self.record_failure = partial(self.journal.append, "run", "product_cli_diagnostics")
+
+    def launch(self, exit_code, callback):
+        sockets = self.root / "sockets"
+        sockets.mkdir(mode=0o700)
+        inputs = self.root / "inputs"
+        inputs.mkdir()
+
+        def spawn(args, *, stdin, stdout, stderr, env):
+            stdout.write(b"completed")
+            folded = self.grant[:19] + "\r\n  \x1b[31m" + self.grant[19:] + "\x1b[0m"
+            return Mock(returncode=exit_code, poll=Mock(return_value=exit_code),
+                        stderr=BytesIO(f"wrapped: {folded}\nmy diagnostic\n".encode()))
+
+        with socket.socket(socket.AF_UNIX) as origin:
+            origin.bind(str(sockets / "model.sock"))
+            with (patch("harness.live.product_container.docker"),
+                  patch("harness.live.product_container.subprocess.Popen", side_effect=spawn)):
+                with cli_container("sha256:" + "1" * 64, sockets, inputs, {},
+                                   on_failure=callback, credentials=(self.grant,)) as (run, _):
+                    return run(("product",), None, time.time() + 10, time.time() + 20, lambda: None)
+
+    def test_nonzero_exit_records_redacted_folded_grants_in_private_journal(self):
+        with self.assertRaisesRegex(RuntimeError, "exited with status 17"):
+            self.launch(17, self.record_failure)
+        event, = self.journal.events("run")
+        self.assertEqual(event["kind"], "product_cli_diagnostics")
+        self.assertEqual(event["payload"], {"exit_code": 17, "stderr_capture": "captured",
+                                            "stderr_tail": "wrapped: [redacted]\nmy diagnostic\n"})
+
+    def test_success_never_calls_failure_callback(self):
+        callback = Mock()
+        self.assertEqual(self.launch(0, callback), "completed")
+        callback.assert_not_called()
+
+    def test_callback_failure_records_marker_without_masking_process_exit(self):
+        callback = Mock(side_effect=[RuntimeError("journal callback failed"), None])
+        with self.assertRaisesRegex(RuntimeError, "exited with status 17"):
+            self.launch(17, callback)
+        self.assertEqual(callback.call_count, 2)
+        callback.assert_called_with(exit_code=17, stderr_tail="", stderr_capture="capture_failed")
+
+    def test_reader_failure_records_marker_without_masking_process_exit(self):
+        with patch("harness.live.product_container.redact_stderr", side_effect=RuntimeError("redactor failed")):
+            with self.assertRaisesRegex(RuntimeError, "exited with status 17"):
+                self.launch(17, self.record_failure)
+        event, = self.journal.events("run")
+        self.assertEqual(event["payload"], {"exit_code": 17, "stderr_capture": "capture_failed", "stderr_tail": ""})
 
 
 class FormalObservationCheck(unittest.TestCase):

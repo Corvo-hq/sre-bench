@@ -109,14 +109,20 @@ R06 的基準包括 `deploy/k8s/product-catalog.yaml`，其中 `spec.template.sp
 
 | 核准項目 | 首輪成本與範圍 |
 | --- | --- |
-| 模型與 UX | 建議每產品每輪上限 USD 2，四輪合計 8，接線 smoke 共 1，CLI／UI computer use 各產品 0.50、共 2，模型與 UX 上限 USD 11。以 `claude-sonnet-4-6` 的每百萬 input USD 3、output USD 15 及實際 cache 費率計算。每次呼叫以最壞情況原子預留成本再扣實際 receipt，避免並行請求超支。 [Anthropic 定價](https://platform.claude.com/docs/en/about-claude/pricing) |
+| 模型與 UX | H322 核准 P01–P04 每產品每輪 USD 2，四輪合計 USD 8。接線 smoke 共 USD 1，CLI／UI computer use 各產品 USD 0.50、共 USD 2，模型與 UX 上限 USD 11。 [Anthropic 定價](https://platform.claude.com/docs/en/about-claude/pricing) |
 | 單 lane SigNoz 容量 | A 的產品組合已確認。以既有核准容量可獨立運作且不影響基線為優先。若需追加獨立 node 與磁碟，按既有台灣區 `n2-standard-4` 加 30 GiB 磁碟約 USD 5.45／日估算，6 小時約 USD 1.36，含附加儲存／日誌預留建議上限 USD 2、最多 6 小時。隔離實例完成後拆除，P02 的官方 SigNoz MCP traces 替代需在預演證明原生缺項後另行核准，使用同一隔離實例容量與時限。未核准追加費用且無可用容量便暫停依賴該實例的輪次。連同模型與 UX 首輪最多 USD 13，約占共用 USD 350 的 3.7%；開跑仍檢查共用預算餘額，既有基礎設施分攤另列。 [既有費用估算](../scripts/cost-report.sh) · [Compute Engine 價格](https://cloud.google.com/products/compute/pricing) |
 | GitHub | H324 核准公開 `sre-bench-sandbox` 及 `main` 保護。組織管理員安裝僅限此 repo 的專用 GitHub App。候選 branch 由受信維運者審查後代推。 |
 | 產品帳號與 Slack | OpenSRE 官方互動式 CLI 需要有效的託管帳號，且首次執行會啟用託管模型。首輪只驗本機 BYO 的 headless CLI，互動式 CLI 標「待核准」。Nuphos 本機測試團隊和測試帳號、SigNoz 單 lane viewer、可選 Robusta 託管 UI 皆需各自核准；若 Nuphos runtime 需要第三方 OAuth 或付費方案則暫停。Slack workspace、外部 SaaS 和額外付費各自核准，首輪以私有測試 webhook 為預設。P03 走 API 計量，使用既有 Secret 參照，無 Claude Code 訂閱需求。 [OpenSRE 帳號與首啟要求](https://github.com/Tracer-Cloud/opensre/blob/214e4a4c6d4756092687378dd41b7841398bf0ad/README.md) |
 
-模型 gateway 若無法在剩餘額度內原子預留下一次呼叫，回 `budget_exhausted` 並停止該輪新模型請求。Journal 記錄截止 UTC、階段、已扣用量及餘額，兩站標「額度截止」並保留已收到的輸出。截止前已提交的 RCA 照常獨立評分，缺輸出列為額度截止，與提交後未命中分開呈現。照常回復及清理。
+P01–P04 的原生產品共用同一套金額守衛。以 H322 核准的 USD 2 單輪上限及 `claude-sonnet-4-6` 標準單價計算，每百萬 token 的未快取輸入 USD 3、5 分鐘快取寫入 USD 3.75、1 小時快取寫入 USD 6、快取讀取 USD 0.30、輸出 USD 15。快取權重分別為 1.25、2、0.10。若回執只給快取寫入總量，按 1 小時單價保守計。每筆回執費用向上取整至微美元。 [Anthropic 定價](https://platform.claude.com/docs/en/about-claude/pricing)
 
-預演以相同模型、工具設定與額度量測各產品首次請求的 input tokens（含系統提示詞與工具定義）、工具往返成本及 10 分鐘內預估可用的調查步數，兩站列出首次 input tokens 和實際工具步數。若預演顯示有產品在 10 分鐘診斷窗內預期必達上限，正式開跑前提出適用四者的新共同額度，於 USD 350 共用預算內重算並取得核准。正式輪次途中沿用固定額度。
+Gateway 以供應商估計的輸入 token 數 `n` 預留 `2 × (ceil(1.10 × n) + 32)` 個基本輸入 token 的費用，另加請求 `max_tokens` 的全額輸出費用。原子檢查本輪已扣款、未結算預留與新預留的合計，並同時檢查首輪 USD 13 及共用 USD 350 餘額。首輪守衛計入 journal 中的雲端已花及預留、模型已花及預留。收到回執後改扣實際金額，缺回執時以全額預留計入守衛。共用軌 demo 沿用原本的 token 守衛。
+
+模型 gateway 無法預留下一次呼叫時，回 HTTP 400，Anthropic 格式的 `error.type` 為 `budget_exhausted`，並停止該輪接受新模型請求。私有 journal 的 `model_budget_rejected` 記錄首次截止 UTC、階段、回執確認的各類 token、守衛已扣金額、未結算預留及單輪／首輪／共用餘額。逐輪摘要和 v2 草稿用第一筆截止事件寫入 `outcome=budget_exhausted` 與 `budget_exhausted_at`。兩站標「額度截止」，用量計至截止，截止前已提交的 RCA 照常獨立評分。故障照常還原及清理。
+
+健康清理並交還 Lease 後，可用 `python -m harness.product_results JOURNAL RUN --round N --pricing-at UTC` 從唯讀 journal 產生 `pending_review` 的 v2 草稿。費率時間取該輪的記錄。輸出送審批准後才能發布至兩站。 [v2 格式與發布](report-site.md)
+
+預演以相同模型、工具設定與額度量測各產品首次請求的 input tokens（含系統提示詞與工具定義）、工具往返成本及 10 分鐘內預估可用的調查步數，兩站列出首次 input tokens 和實際工具步數。若預演顯示有產品在 10 分鐘診斷窗內預期必達上限，任何適用四者的額度調整都須在正式輪前提出，在首輪及共用預算內重算並另行取得核准。正式輪次途中沿用固定額度。
 
 ## 評分與量測
 

@@ -20,9 +20,10 @@ from urllib.request import urlopen
 
 from demo_products.versions import SOURCES
 from injector.control import Lane
-from ..gateway import Anthropic, Budget, Gateway, SONNET
+from ..gateway import Anthropic, Budget, Gateway, PRODUCT_CAMPAIGN_USD_MICRO, SONNET
 from ..product_alerts import ProductAlerts, ProductInvestigation, local_prometheus
 from ..product_model_policy import ProductModelPolicy
+from ..product_results import product_outcome
 from ..runner import KillSwitch
 from ..service import RunService
 from ..storage import Journal
@@ -204,7 +205,7 @@ def execute(args, product, upstream=None):
     # Reserve three hours of the entire existing cluster's estimated rate, even
     # though no incremental cloud resources are needed for these two CLI runs.
     forecast = 3 * Decimal(cloud["hourly_usd"]) + Decimal("1.10") + Decimal(prior_model) / 1_000_000
-    if forecast > 13:
+    if forecast * 1_000_000 > PRODUCT_CAMPAIGN_USD_MICRO:
         raise RuntimeError("The estimated campaign exposure exceeds H322 USD 13")
     image, revision = image_version(args.images, product)
     gateway = Gateway(budget, upstream or Anthropic.from_secret_manager(), time.time)
@@ -310,11 +311,23 @@ def execute(args, product, upstream=None):
             events = journal.events(state["run"])
             selected = {"product_diagnosis_retained", "product_candidate_pending_app",
                         "product_candidate_pending_review", "model_receipt",
+                        "model_budget_rejected", "product_investigation_budget_exhausted",
                         "pilot_lease_released", "failed", "cleanup_error", "product_scope_cleanup_error",
                         "product_investigation_failed", "product_observer_baseline", "product_observer_fault",
-                        "qualified", "product_alert_trigger", "recovery", "pilot_cleanup_healthy"}
-            dump(root / "last-run.json", {"run": state["run"], "exit_code": status,
-                                         "events": [row for row in events if row["kind"] in selected]})
+                        "qualified", "product_alert_trigger", "recovery", "post_cleanup_health"}
+            kinds = {row["kind"] for row in events}
+            investigated = {"product_alert_trigger", "product_investigation_failed",
+                            "product_investigation_budget_exhausted"}
+            outcome = product_outcome(events) if kinds & investigated else {}
+            summary = []
+            for row in events:
+                if row["kind"] == "product_cli_diagnostics":
+                    summary.append(row | {"payload": {key: value for key, value in row["payload"].items()
+                                                      if key in {"product", "exit_code", "stderr_capture"}}})
+                elif row["kind"] in selected:
+                    summary.append(row)
+            dump(root / "last-run.json", {"run": state["run"], "exit_code": status, **outcome,
+                                         "events": summary})
         return status
 
 

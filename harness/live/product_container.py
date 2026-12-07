@@ -1,6 +1,7 @@
 """Run native CLIs with only fixed, per-run Unix socket relays on loopback."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import logging
 import os
 from pathlib import Path
 import re
@@ -12,6 +13,7 @@ import time
 from infra.telemetry_redaction import redact_text
 
 
+logger = logging.getLogger(__name__)
 RELAY = ("nginxinc/nginx-unprivileged:1.28.2-alpine@"
          "sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8")
 PORTS = {
@@ -91,10 +93,28 @@ def redact_stderr(stream, credentials):
     text = TERMINAL_ESCAPES.sub("", raw.decode("utf-8", errors="replace"))
     text = CONTROL_CHARACTERS.sub("", text)
     for credential in sorted(set(credentials) - {""}, key=len, reverse=True):
-        text = text.replace(credential, "[redacted]")
+        folded = r"[ \t\n]*".join(re.escape(char) for char in credential)
+        text = re.sub(folded, "[redacted]", text)
     # Redact before cutting the tail, including credentials or PEM spanning that boundary.
     tail = redact_text(text).encode("utf-8")[-STDERR_TAIL_LIMIT:]
     return tail.decode("utf-8", errors="ignore"), "captured"
+
+
+def retain_stderr(process, captured, on_failure, failure):
+    try:
+        with process.stderr:
+            tail, capture = captured.result()
+    except Exception:
+        tail, capture = "", "capture_failed"
+    if failure:
+        try:
+            on_failure(exit_code=process.returncode, stderr_tail=tail, stderr_capture=capture)
+        except Exception:
+            try:
+                on_failure(exit_code=process.returncode, stderr_tail="", stderr_capture="capture_failed")
+            except Exception:
+                # A journal that cannot be written must not mask the product's exit.
+                logger.warning("Native CLI stderr capture_failed")
 
 
 @contextmanager
@@ -184,14 +204,7 @@ def cli_container(image_id, sockets, config, environment, *, kubernetes_tls=None
                                 process.kill()
                             process.wait(timeout=3)
                             if captured is not None:
-                                try:
-                                    tail, capture = captured.result()
-                                except (OSError, ValueError):
-                                    tail, capture = "", "capture_failed"
-                                finally:
-                                    process.stderr.close()
-                                if failure:
-                                    on_failure(exit_code=process.returncode, stderr_tail=tail, stderr_capture=capture)
+                                retain_stderr(process, captured, on_failure, failure)
 
             yield launch, {name: f"{'https' if name == 'kubernetes' else 'http'}://127.0.0.1:{PORTS[name][0]}"
                            for name in names}
