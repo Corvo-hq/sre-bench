@@ -60,6 +60,25 @@ dd { margin: 0 0 .65rem; overflow-wrap: anywhere; }
 .metric strong { font-size: 1.3rem; }
 .products { list-style: none; padding: 0; margin: .5rem 0 0; }
 .products li { display: flex; justify-content: space-between; padding: .35rem 0; border-bottom: 1px solid #edf1f0; }
+.formal-results { margin-top: 1rem; }
+.formal-results .section { margin-top: 1.4rem; }
+.formal-results .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: .75rem;
+    margin-top: .65rem;
+}
+.result-card { padding: .85rem; border: 1px solid var(--line); border-radius: .5rem; overflow-wrap: anywhere; }
+.result-card h3 { margin: 0; }
+.result-card summary { cursor: pointer; }
+.result-rca { white-space: pre-wrap; }
+.result-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .35rem .75rem;
+    font-variant-numeric: tabular-nums;
+}
+.result-metrics dd { margin: 0; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f5f4; padding: .75rem; border-radius: .35rem; max-height: 34rem; overflow: auto; }
 @media (max-width: 720px) {
     .grid { grid-template-columns: minmax(0, 1fr); }

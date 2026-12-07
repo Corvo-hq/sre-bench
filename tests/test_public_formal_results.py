@@ -39,6 +39,18 @@ APPROVED_EXPORT = {
 }
 
 
+FORMAL_ROUND = {
+    **APPROVED_EXPORT["results"][0],
+    "round": 1,
+    "completed_at": "2026-12-07T09:06:10.123Z",
+    "timing": {"rca_ms": 71_234},
+    "usage": {"input_tokens": 20_000, "output_tokens": 300, "cache_write_tokens": 0,
+              "cache_read_tokens": 500, "usd_micros": 123_456},
+    "pricing_at": "2026-12-01T00:00:00Z",
+}
+ROUND_EXPORT = {**APPROVED_EXPORT, "schema_version": 2, "results": [FORMAL_ROUND]}
+
+
 DEMO_EXPORT = {**APPROVED_EXPORT, "results": [
     {"product_id": "opensre", "status": "completed", "observed_at": "2026-12-07T10:00:00.123+00:00",
      "summary": "product-catalog CPU throttling raised checkout latency."},
@@ -106,6 +118,7 @@ class PublicFormalResultsTests(unittest.TestCase):
         self.assertIn("2026/12/07 18:00", page)
         self.assertIn('href="/formal-results/report.css"', page)
         self.assertIn("診斷 正確 · 修復 驗證通過", page)
+        self.assertIn("<dt>告警至診斷</dt><dd>未知</dd>", page)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)
         self.assertIn("product-catalog CPU throttling raised checkout latency.", page)
         self.assertIn("case_" + "a" * 32, page)
@@ -195,6 +208,70 @@ class PublicFormalResultsTests(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
         self.assertIn("row 1 summary: telemetry redaction rule", run.stderr)
         self.assertNotIn("synthetic-build-fixture", run.stderr)
+        self.assertFalse(self.output.exists())
+
+
+    def test_multiple_formal_rounds_render_in_the_shared_report(self):
+        later = FORMAL_ROUND | {
+            "round": 2,
+            "rca": "The qualifying alert fired but no RCA arrived.",
+            "diagnosis": "not_scored",
+            "repair": "not_attempted",
+            "pr_url": None,
+            "completed_at": "2026-12-07T09:40:10Z",
+            "timing": {"rca_ms": None},
+            "usage": dict.fromkeys(FORMAL_ROUND["usage"]),
+            "pricing_at": None,
+        }
+        other_product = FORMAL_ROUND | {"product_id": "signoz-agent", "timing": {"rca_ms": 0},
+                                       "usage": FORMAL_ROUND["usage"] | {"usd_micros": 0}}
+        page = self.build(ROUND_EXPORT | {"results": [later, other_product, FORMAL_ROUND]}, DEMO_EXPORT)
+        self.assertIn("<div data-public-formal-results>", page)
+        self.assertIn("Claude Code ＋ SigNoz MCP", page)
+        self.assertLess(page.index("R06 · 第 1 輪"), page.index("R06 · 第 2 輪"))
+        for expected in ("2026/12/07 17:06", "2026/12/07 17:40", "71.234 秒", "0.000 秒",
+                         "<dt>輸入 tokens</dt><dd>20000</dd>", "<dt>輸出 tokens</dt><dd>300</dd>",
+                         "<dt>快取寫入 tokens</dt><dd>0</dd>", "<dt>快取讀取 tokens</dt><dd>500</dd>",
+                         "<dt>告警至診斷</dt><dd>未知</dd>", "<dt>輸入 tokens</dt><dd>未知</dd>",
+                         "0.123456 USD", "<dt>模型費用</dt><dd>未知</dd>", "0.000000 USD",
+                         "<dt>費率日期（UTC）</dt><dd>2026-12-01</dd>"):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, page)
+        self.assertEqual(json.loads((self.output / "product-results.json").read_bytes()), DEMO_EXPORT["results"])
+
+    def test_invalid_formal_rounds_fail_without_echoing_values_or_publishing_files(self):
+        changes = [
+            ({"round": 0}, "round"),
+            ({"round": True}, "round"),
+            ({"completed_at": "2026-12-08T00:00:00Z"}, "completed_at"),
+            ({"completed_at": "2026-12-07T09:00:00+08:00"}, "completed_at"),
+            ({"pricing_at": None}, "pricing_at"),
+            ({"timing": {}}, "timing fields"),
+            ({"timing": {"rca_ms": 86_400_001}}, "timing.rca_ms"),
+            ({"usage": FORMAL_ROUND["usage"] | {"raw_receipt": "token=example"}}, "usage fields"),
+        ]
+        for value in (-1, 0.5, float("nan"), float("inf"), True, "token=example", 1_000_000_001):
+            changes.append(({"usage": FORMAL_ROUND["usage"] | {"input_tokens": value}}, "usage.input_tokens"))
+        for change, field in changes:
+            with self.subTest(change=change):
+                invalid = FORMAL_ROUND | change
+                with self.assertRaisesRegex(ValueError, f"row 1 {field}$") as failure:
+                    self.build(ROUND_EXPORT | {"results": [invalid]})
+                self.assertNotIn("token=example", str(failure.exception))
+                self.assertFalse(self.output.exists())
+
+    def test_v2_requires_the_public_shape_and_applies_existing_prose_rules(self):
+        for row, message in (
+            (APPROVED_EXPORT["results"][0], "public formal-result fields"),
+            (FORMAL_ROUND | {"run_id": "a" * 32}, "public formal-result fields"),
+            (FORMAL_ROUND | {"rca": "A witness reported a password=synthetic fixture"}, "telemetry redaction rule"),
+            (FORMAL_ROUND | {"pr_url": "https://github.com/example/catalog-cpu-cap/pull/5"}, "injection name"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                self.build(ROUND_EXPORT | {"results": [row]})
+            self.assertFalse(self.output.exists())
+        with self.assertRaisesRegex(ValueError, "duplicate public formal-result record"):
+            self.build(ROUND_EXPORT | {"results": [FORMAL_ROUND, FORMAL_ROUND | {"rca": "Alternate RCA"}]})
         self.assertFalse(self.output.exists())
 
 

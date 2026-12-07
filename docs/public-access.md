@@ -103,7 +103,8 @@ H303 採一層子網域。發布前先確認 corvoai.io 現有的 Cloudflare Uni
 | 測項 | 預期 |
 | --- | --- |
 | 匿名開啟 [報告首頁](https://bench-cases.corvoai.io/)、[逐輪紀錄](https://bench-cases.corvoai.io/pilot-report.html)與[控制台案例目錄](https://bench-demo.corvoai.io/) | 200，可瀏覽題目與報告 |
-| 從兩站首頁開[報告站正式結果](https://bench-cases.corvoai.io/formal-results)及[控制台正式結果](https://bench-demo.corvoai.io/formal-results) | 匿名 200，兩頁的發布時間與內容一致，RCA 可展開，PR 連結有效，CSS 載入成功 |
+| 從兩站首頁開[報告站正式結果](https://bench-cases.corvoai.io/formal-results)及[控制台正式結果](https://bench-demo.corvoai.io/formal-results) | 匿名 200，兩頁的發布時間與內容一致，逐輪的告警至診斷耗時、token 與費用一致，RCA 可展開，PR 連結有效，CSS 載入成功 |
+| 在控制台公開首頁查看「正式結果」區 | 逐輪內容與報告站正式結果一致，缺測顯示「未知」，實測的零保留 |
 | 匿名讀取兩站的 `/formal-results.html`、`/formal-results.json` 與 `/formal-results/raw` | 404 |
 | 對兩個公開網域匿名 POST `/api/run/inject`、`/api/run/restore`、`/api/operate` 與 `/formal-results` | 403，沒有 lane 操作 |
 | 匿名向[員工操作入口](https://bench-demo-control.corvoai.io/)開頁或 POST 注入／還原 | 302 到既有 Access team |

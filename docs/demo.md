@@ -4,7 +4,7 @@
 
 部署時設 `public_browsing=true`。在變更前以 Cloudflare API 確認新操作域名無其他 DNS 或重疊 Access app，且區域憑證涵蓋它。檢查 Terraform plan 中的 Access、Tunnel、DNS 與叢集變更都對應本次兩個站點，再確認 worker journal 無活動 demo run。公開控制台僅服務靜態檔案、設定、題目投影與核准的產品摘要，所有 POST 回 403。操作域名保留每站 audience 驗證、同站 `Origin` 檢查、共用 Lease 與預算門檻。個別服務操作域名仍依原設定管理。
 
-兩站共用[正式結果](report-site.md#正式結果)，由 harness 完成盲評與去敏後提供核准快照。
+兩站共用[正式結果](report-site.md#正式結果)，由 harness 完成盲評與去敏後提供核准快照。控制台公開首頁的正式結果區會顯示同一份逐輪資料，包含參考告警到診斷耗時、模型 token 用量與模型費用。
 
 核准公開的 demo 接線摘要用報告建置器的 `--demo-results` 參數發布。建置會先檢查格式和去敏規則，再產生 Terraform 使用的 `product-results.json`。原始產品回應、私有 journal 和遙測留在執行端。未提供快照時，公開頁會顯示尚無公開結果。[發布格式與檢查](report-site.md#正式結果)
 

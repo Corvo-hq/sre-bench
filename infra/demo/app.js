@@ -61,6 +61,22 @@ async function showProductResults(config) {
     }
 }
 
+async function showFormalResults() {
+    const content = element("formal-results-content");
+    element("formal-results-card").hidden = false;
+    try {
+        // Both public hosts route this page to the same report origin.
+        const response = await fetch("/formal-results", {cache: "no-store", redirect: "error"});
+        if (!response.ok) throw new Error("Formal results unavailable");
+        const report = new DOMParser().parseFromString(await response.text(), "text/html");
+        const results = report.querySelector("[data-public-formal-results]");
+        if (!results) throw new Error("Formal results unavailable");
+        content.replaceChildren(...results.childNodes);
+    } catch {
+        content.replaceChildren(node("p", "暫時無法讀取正式結果", "muted"));
+    }
+}
+
 async function consolePage(config) {
     element("console").hidden = false;
     if (config.links.signoz) element("traces").href = new URL("/traces-explorer", config.links.signoz);
@@ -70,6 +86,7 @@ async function consolePage(config) {
         resultsLink.hidden = false;
     }
     showProductResults(config);
+    if (config.publicBrowse) showFormalResults();
     let cases = [];
     let selected;
     let run;

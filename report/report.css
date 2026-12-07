@@ -161,6 +161,9 @@ tbody tr:last-child > * { border-bottom: 0; }
 .result-card h3, .result-rca { overflow-wrap: anywhere; }
 .result-card summary { cursor: pointer; }
 .result-rca { white-space: pre-wrap; }
+.result-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem .75rem; }
+.result-metrics dt { color: var(--muted); }
+.result-metrics dd { margin: 0; font-variant-numeric: tabular-nums; }
 .run-section { margin-block: 1.6rem; }
 .run-section h2 { margin-bottom: .5rem; font-size: 1.25rem; }
 .run-section .table-scroll { background: var(--surface); border: 1px solid var(--border); border-radius: .8rem; }
