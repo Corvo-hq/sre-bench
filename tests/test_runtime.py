@@ -23,10 +23,11 @@ from harness.grader import Gold, export_review, grade, judge
 from harness.lanes import FileSnapshots, KubeLifecycle, LIFECYCLE_REQUEST, LIFECYCLE_STATUS, LaneServices
 from harness.live import controller, observer, transport, variant_rollout
 from harness.live.deploy import IMAGE, manifest
-from harness.live.evidence import catalog_throttled_windows, checkout_samples, merge_samples
+from harness.live.evidence import (catalog_cfs_windows, catalog_cpu_frames, catalog_throttled_windows, checkout_samples,
+                                   merge_samples)
 from harness.live.kafka_quota import KafkaQuotaFault
 from harness.live.pilot import fault_orders
-from harness.live.probe import SAMPLE_MINIMUM, window
+from harness.live.probe import CheckoutMetrics, SAMPLE_MINIMUM, window
 from harness.live.reset import KAFKA_CLI_TIMEOUT, create_topic, require_generation, topic_offsets
 from harness.runner import Case, KillSwitch, RESET_CHECKS, Run, Runner
 from harness.schedule import runs
@@ -36,6 +37,32 @@ from harness.webhook import ingest
 from injector.catalog_cpu import CatalogCPU, CatalogCPUFault
 from injector.control import CARD_LABEL, ImageAttestation, Injector, LANE_LABEL, MANAGED_LABEL, Lane, MemoryControl
 from injector.verifier import SLOS, Verifier
+
+
+class CheckoutMetricsTests(unittest.TestCase):
+    @patch("harness.live.probe.post")
+    def test_otlp_observations_are_cumulative_and_reset_with_generation(self, post):
+        metrics = CheckoutMetrics()
+        metrics.observe(15, "first", [{"order": "a", "latency": .2}, {"order": None}])
+        metrics.observe(30, "first", [{"order": "b", "latency": 1.5}])
+        metrics.observe(30, "first", [{"order": "duplicate", "latency": .5}])
+        metrics.observe(45, "next", [{"order": "c", "latency": .1}])
+
+        self.assertEqual(post.call_count, 3)
+        signal, data = post.call_args_list[1].args
+        self.assertEqual(signal, "metrics")
+        counters, histogram = data["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]
+        self.assertEqual(counters["name"], "srebench.checkout.requests")
+        self.assertEqual(histogram["name"], "srebench.checkout.duration")
+        self.assertEqual([row["asInt"] for row in counters["sum"]["dataPoints"]], ["2", "1"])
+        point = histogram["histogram"]["dataPoints"][0]
+        self.assertEqual(point["startTimeUnixNano"], "15000000000")
+        self.assertEqual(point["timeUnixNano"], "45000000000")
+        self.assertEqual(point["bucketCounts"], ["0", "0", "1", "0", "0", "0", "1", "0", "0"])
+        self.assertAlmostEqual(point["sum"], 1.7)
+        _, data = post.call_args.args
+        counters = data["resourceMetrics"][0]["scopeMetrics"][0]["metrics"][0]
+        self.assertEqual([row["asInt"] for row in counters["sum"]["dataPoints"]], ["1", "0"])
 
 
 class CloudInventoryTests(unittest.TestCase):
@@ -54,6 +81,26 @@ class CloudInventoryTests(unittest.TestCase):
 
 
 class CatalogCPUObservationTests(unittest.TestCase):
+    def test_paired_windows_reject_legacy_samples_and_pod_changes(self):
+        lines = [
+            "K656_OBS_11 pod-a/1 31000 50000 2 100",
+            "K656_OBS_11 pod-a/1 43000 50000 5 220",
+            "K656_OBS_11 pod-a/1 46000 50000 5 250",
+            "K656_OBS_11 pod-a/1 58000 50000 5 370",
+        ]
+        frames = list(catalog_cpu_frames(lines))
+        windows = catalog_cfs_windows(frames + frames, 30, 60)
+        self.assertEqual([(row["start"], row["throttled"], row["periods"]) for row in windows],
+                         [(30, 3, 120), (45, 0, 120)])
+        self.assertEqual(catalog_throttled_windows(lines), {30})
+        for invalid in (
+            [line.rsplit(" ", 1)[0] for line in lines],
+            lines[:2] + [line.replace("pod-a/1", "pod-b/2") for line in lines[2:]],
+            lines[:-1] + ["K656_OBS_11 pod-a/1 58000 50000 5 250"],
+        ):
+            with self.assertRaises(ValueError):
+                catalog_cfs_windows(catalog_cpu_frames(invalid), 30, 60)
+
     def test_same_window_increase_from_one_capped_catalog_process(self):
         self.assertEqual(catalog_throttled_windows([
             "CATALOG_CGROUP_CPU pod-a/1 30200 6000 4",

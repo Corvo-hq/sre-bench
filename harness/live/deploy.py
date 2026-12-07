@@ -26,14 +26,24 @@ def labels(lane):
             "app.kubernetes.io/managed-by": MANAGER}
 
 
+def runtime_code():
+    code = {name: (SOURCE / name).read_text() for name in ("api.py", "controller.py", "probe.py")}
+    code["otlp.py"] = (SOURCE.parents[1] / "infra" / "otlp.py").read_text()
+    return code
+
+
+def runtime_digest(code):
+    return sha256(json.dumps(code, sort_keys=True).encode()).hexdigest()
+
+
 def manifest(lane, api_networks, *, observer=False):
     def obj(version, kind, name, **body):
         return {"apiVersion": version, "kind": kind, "metadata": {
             "name": name, "namespace": lane.namespace, "labels": labels(lane),
         }, **body}
 
-    code = {name: (SOURCE / name).read_text() for name in ("api.py", "controller.py", "probe.py")}
-    digest = sha256(json.dumps(code, sort_keys=True).encode()).hexdigest()
+    code = runtime_code()
+    digest = runtime_digest(code)
     output = [obj("v1", "ConfigMap", CODE, data=code)]
     evidence = OBSERVER_EVIDENCE if observer else LEGACY_EVIDENCE
     for name, script, reads, writes in (
@@ -122,6 +132,59 @@ def wait_ready(client, lane, workload):
         except RuntimeError:
             if attempt == 5:
                 raise
+
+
+def refresh_publisher(client, lane):
+    """Update only the owned publisher code and restart its deployment under the lane fence."""
+    def owned(kind, name):
+        item = json.loads(command(client, lane, ["get", kind, name, "-o", "json"]))
+        current = item["metadata"]["labels"]
+        if any(current.get(key) != value for key, value in labels(lane).items()):
+            raise PermissionError(f"Unexpected owner for {kind}/{name}")
+        return item
+
+    config = owned("configmap", CODE)
+    deployment = owned("deployment", "sre-bench-publisher")
+    original = dict(config["data"])
+    annotations = deployment["spec"]["template"]["metadata"]["annotations"]
+    key = "sre-bench-runtime-sha256"
+    previous_digest = annotations[key]
+    source = runtime_code()
+    desired = original | {name: source[name] for name in ("probe.py", "otlp.py")}
+    digest = runtime_digest(desired)
+
+    def update_code(data, expected):
+        item = owned("configmap", CODE)
+        if item["data"] != expected:
+            raise RuntimeError("Publisher ConfigMap changed during update")
+        item["data"] = data
+        command(client, lane, ["replace", "-f", "-", "-o", "name"], item)
+
+    def restart(value, expected):
+        item = owned("deployment", "sre-bench-publisher")
+        metadata = item["metadata"]
+        checks = [{"op": "test", "path": f"/metadata/{key}", "value": metadata[key]}
+                  for key in ("uid", "resourceVersion")]
+        path = f"/spec/template/metadata/annotations/{key}"
+        checks.extend([{"op": "test", "path": path, "value": expected},
+                       {"op": "replace", "path": path, "value": value}])
+        command(client, lane, ["patch", "deployment", "sre-bench-publisher", "--type=json",
+                               "-p", json.dumps(checks), "-o", "name"])
+
+    if desired == original and previous_digest == digest:
+        return digest
+    update_code(desired, original)
+    try:
+        restart(digest, previous_digest)
+        wait_ready(client, lane, "sre-bench-publisher")
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
+        update_code(original, desired)
+        current = owned("deployment", "sre-bench-publisher")["spec"]["template"]["metadata"]["annotations"][key]
+        if current != previous_digest:
+            restart(previous_digest, digest)
+        wait_ready(client, lane, "sre-bench-publisher")
+        raise
+    return digest
 
 
 def install(client, lane, api_networks, *, observer=False):

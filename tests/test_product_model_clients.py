@@ -2,13 +2,17 @@
 import json
 import os
 from pathlib import Path
+from http.server import BaseHTTPRequestHandler
+from socketserver import UnixStreamServer
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import Thread
 import time
 import unittest
 
 from demo_products.process import RPC
 from harness.gateway import SONNET
+from harness.live.product_container import cli_container
 import test_product_model_policy as policy_tests
 
 
@@ -148,6 +152,56 @@ def native_requests(product, image_id, mock_image_id):
 
 @unittest.skipUnless(MANIFEST, "set SREBENCH_PRODUCTS_V2_SMOKE_MANIFEST to the built images manifest")
 class ProductModelClientTests(unittest.TestCase):
+    def test_cli_relay_only_reaches_explicit_run_sockets(self):
+        images = json.loads(Path(MANIFEST).read_text())["products"]
+
+        class ModelStub(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"scope probe")
+
+        program = """
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+assert not Path('/run/benchmark/model.sock').exists()
+assert not Path('/var/run/docker.sock').exists()
+base = 'http://127.0.0.1:8081'
+assert urlopen(Request(base + '/v1/messages?beta=true', data=b'{}')).read() == b'scope probe'
+try:
+    urlopen(Request(base + '/v1/files', data=b'{}'))
+except HTTPError as error:
+    assert error.code == 403
+else:
+    raise AssertionError('Relay passed an out-of-contract path')
+print('isolated')
+"""
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            sockets, inputs = root / "sockets", root / "inputs"
+            sockets.mkdir(mode=0o700)
+            inputs.mkdir(mode=0o755)
+            with UnixStreamServer(str(sockets / "model.sock"), ModelStub) as server:
+                serving = Thread(target=server.serve_forever, daemon=True)
+                serving.start()
+                try:
+                    for product in ("opensre", "holmesgpt"):
+                        with self.subTest(product=product), cli_container(
+                            images[product]["image_id"], sockets, inputs, {},
+                        ) as (launch, origins):
+                            self.assertEqual({"model": "http://127.0.0.1:8081"}, origins)
+                            self.assertEqual("isolated\n", launch(
+                                ("python3", "-c", program), None, time.time() + 10, time.time() + 20, lambda: None,
+                            ))
+                finally:
+                    server.shutdown()
+                    serving.join()
+
     def test_native_clients_complete_and_gateway_accepts_their_requests(self):
         images = json.loads(Path(MANIFEST).read_text())["products"]
         for product, names in policy_tests.CAPTURED_GRANTS.items():

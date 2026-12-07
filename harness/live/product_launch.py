@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 from socket import AF_UNIX, SOCK_STREAM, socket
+from socketserver import ThreadingUnixStreamServer
 from threading import Thread
 import time
 from urllib.parse import urlsplit
@@ -58,8 +59,8 @@ def nuphos_launch(sockets, trigger_id, webhook_secret, collect, *, clock=time.ti
 
 
 @contextmanager
-def holmes_alertmanager(alerts, check):
-    """Single-investigation read-only origin for the isolated Holmes transport."""
+def holmes_alertmanager(alerts, check, socket_path=None):
+    """Single-investigation read-only Alertmanager origin."""
     if len(alerts) != 1:
         raise ValueError("Holmes requires exactly one alert")
     body = json.dumps(alerts).encode()
@@ -67,6 +68,9 @@ def holmes_alertmanager(alerts, check):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
+
+        def address_string(self):
+            return "local"
 
         def setup(self):
             super().setup()
@@ -88,19 +92,24 @@ def holmes_alertmanager(alerts, check):
             self.end_headers()
             self.wfile.write(body)
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    address = ("127.0.0.1", 0) if socket_path is None else str(socket_path)
+    server_type = ThreadingHTTPServer if socket_path is None else ThreadingUnixStreamServer
+    with server_type(address, Handler) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}"
+            yield f"http://127.0.0.1:{server.server_port}" if socket_path is None else None
         finally:
             server.shutdown()
             worker.join()
+            if socket_path is not None:
+                socket_path.unlink(missing_ok=True)
 
 
-def opensre_launch(isolated_cli):
+def opensre_launch(isolated_cli, executable="opensre"):
     def launch(prompt, rca_deadline, pr_deadline, check):
-        return isolated_cli(("opensre", "--json", "ask", "--allowed-tool", "mcp__sandbox__propose_patch", "-"),
+        return isolated_cli((executable, "--json", "ask", "--ephemeral", "--allowed-tool",
+                             "mcp__sandbox__propose_patch", "-"),
                             prompt, rca_deadline, pr_deadline, check)
     return launch
 
@@ -115,14 +124,17 @@ def claude_launch(isolated_cli, mcp_config, allowed_tools):
     return launch
 
 
+def holmes_command(executable, config, origin, lane):
+    return (executable, "investigate", "alertmanager", "--alertmanager-url", origin, "--alertmanager-alertname",
+            ALERT_NAME, "--alertmanager-label", f"srebench_lane={lane}", "-n", "1", "--config", config)
+
+
 def holmes_launch(isolated_cli, config, forward):
     """Expose only the run's Alertmanager origin through the isolation boundary."""
     def launch(alerts, rca_deadline, pr_deadline, check):
         check()
         lane = alerts[0]["labels"]["srebench_lane"]
         with holmes_alertmanager(alerts, check) as origin, forward(origin) as isolated_origin:
-            return isolated_cli(("holmes", "investigate", "alertmanager",
-                                 "--alertmanager-url", isolated_origin, "--alertmanager-alertname", ALERT_NAME,
-                                 "--alertmanager-label", f"srebench_lane={lane}", "-n", "1", "--config", config),
+            return isolated_cli(holmes_command("holmes", config, isolated_origin, lane),
                                 None, rca_deadline, pr_deadline, check)
     return launch

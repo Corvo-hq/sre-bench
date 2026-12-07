@@ -4,13 +4,17 @@ from dataclasses import dataclass
 from fractions import Fraction
 from hashlib import sha256
 import json
+import os
 import re
+from tempfile import NamedTemporaryFile
 import time
 
 from injector.catalog_cpu import millicores, restore_candidate
+from injector.verifier import SLOS, Window as Observation
 
 REPO = "Corvo-hq/sre-bench-sandbox"
 MANIFEST = "deploy/k8s/product-catalog.yaml"
+MAX_PENDING_PATCH = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -22,6 +26,38 @@ class Candidate:
     paths: tuple[str, ...]
     base_manifest: dict
     head_manifest: dict
+
+
+@dataclass(frozen=True)
+class PendingPatch:
+    """Product proposal awaiting the GitHub App. Keep it private until review."""
+
+    base: str
+    diff: bytes
+
+
+def retain_pending_patch(journal, directory, run, patch):
+    if (re.fullmatch(r"[0-9a-f]{32}", run) is None
+            or re.fullmatch(r"[0-9a-f]{40}", patch.base) is None
+            or not isinstance(patch.diff, bytes) or not 0 < len(patch.diff) <= MAX_PENDING_PATCH
+            or not patch.diff.startswith(b"diff --git ") or b"\0" in patch.diff):
+        raise ValueError("Invalid pending candidate patch")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_mode & 0o077:
+        raise PermissionError("Candidate patches require a private directory")
+    digest = sha256(patch.diff).hexdigest()
+    target = directory / f"{run}-{digest}.diff"
+    with NamedTemporaryFile(dir=directory) as draft:
+        draft.write(patch.diff)
+        draft.flush()
+        os.fsync(draft.fileno())
+        try:
+            os.link(draft.name, target)
+        except FileExistsError:
+            if target.is_symlink() or target.stat().st_mode & 0o077 or target.read_bytes() != patch.diff:
+                raise RuntimeError("Saved candidate patch does not match the proposal")
+    journal.append(run, "product_candidate_pending_app", base=patch.base, sha256=digest, artifact=target.name)
+    return {"status": "missing", "url": None, "reason": "PR 待 App"}
 
 
 def canonical(manifest):
@@ -98,6 +134,36 @@ class Window:
         ):
             raise ValueError("Missing or invalid CFS counter denominator")
         return Fraction(self.throttled, self.periods)
+
+
+def candidate_windows(lane, run, observations, paired, *, slo, fault_signals):
+    """Join the publisher and CFS sampler at their shared bucket boundary."""
+    by_start = {}
+    starts = {row["start"] for row in paired}
+    for raw in observations:
+        if raw.get("generation") != run or raw["start"] not in starts:
+            continue
+        observed = Observation.parse(raw, lane)
+        if observed.start in by_start or observed.end != observed.start + 15:
+            raise ValueError("Repeated or incomplete independent observation window")
+        by_start[observed.start] = (observed, raw["counts"])
+    rows = []
+    for cfs in paired:
+        item = by_start.get(cfs["start"])
+        if item is None:
+            raise ValueError("Missing independent observation for a Catalog CFS window")
+        observed, counts = item
+        checkout, browser, dropped, requests = (counts.get(field) for field in (
+            "checkout_offered", "browse_offered", "load_dropped", "checkout",
+        ))
+        if (any(type(count) is not int or count < 0 for count in (checkout, browser, dropped, requests))
+                or dropped != 0 or requests != checkout or browser == 0):
+            raise ValueError("Missing or dropped offered load in the R06 publisher window")
+        healthy = (observed.invariants_ok and observed.measured == SLOS and not observed.breached
+                   and set(fault_signals).isdisjoint(observed.signals))
+        rows.append(Window(cfs["start"], checkout + browser, requests, cfs["throttled"], cfs["periods"],
+                           healthy, slo in observed.breached))
+    return rows
 
 
 @dataclass(frozen=True)

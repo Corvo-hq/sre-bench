@@ -74,3 +74,5 @@ K31 同時需要 Checkout 與 Shipping 的 digest。N11 的中性付款代理由
 - S07 前以實際 agent 身分驗證 Kubernetes Pod、事件、日誌、Deployment、ConfigMap、Secret 與 exec 都拒絕查閱 harness 控制或注入證據。需要修復時走限定資源與操作的 broker。共同軌證據僅由 schema 投影發布。原生產品軌須實測資料來源只開當輪 lane、時間窗及允許欄位。P01–P04 私有唯讀查詢是產品整合入口，含原始觀測欄位的查詢能力禁止交給 S07 正式 agent。
 
 P01–P04 的叢集產品程序由 coordinator 啟動在專用 `sre-bench-product-runtimes` namespace。Infra 提供只保留 loopback 的 `sre-bench-loopback` RuntimeClass、namespace 隔離 policy 和 coordinator 的具名 RoleBinding。提供並驗證前，叢集產品執行保持停用。詳見 [產品隔離及 S07 驗收](demo-products.md#產品隔離及-s07-驗收)。
+
+本機原生產品輪次需要受信任的上游入口。共享觀測命名空間提供 Prometheus、Loki、Tempo 和 Alertmanager 原生 API 給 coordinator。產品端的代理限一個 lane 和一段 UTC 視窗，以 allowlist 投影 workload 資料及告警。OpenSRE 由單輪 Grafana datasource 使用這些受限 API，HolmesGPT 的原生 toolset 直接接受限 API。Kubernetes 代理以單 lane ServiceAccount 查 workload、Events 及 Pod logs，再套用 `opaque-v1`。正式注入前需以各產品實際使用的客戶端驗證讀取，另測跨 lane、窗外、注入標記及控制資源均無法取閱。詳細 API 和欄位見 [產品隔離](products-v2.md#隔離與權限)。

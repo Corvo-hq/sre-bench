@@ -156,6 +156,8 @@ Computer use 在正式輸出封存後操作同一已完成事件和角色，依�
 
 `local_prometheus(port)` 讀取受信任的 loopback 轉送，只送 `GET /api/v1/query`。正式啟動時，coordinator 與產品的轉送分開。告警來源只轉送各自的 webhook 路徑，依原生 receiver 設定個別憑證。先確認每條路都送出帶 `srebench_lane`、`slo=checkout_latency` 的 `CheckoutLatency` firing，再進入正式輪次。本機預演以 HTTP 假 Prometheus 和原生 webhook 走同一個 runner hook，確認原生 CLI 啟動後只將該輪候選交給驗證介面。
 
+Lane publisher 將獨立 SLO 的同一批 checkout 樣本以 OTLP counter、histogram 送到本 lane 的 collector，保留 `outcome` 和 `run_id`。正式注入前以該 run 在 Prometheus 核對 5 分鐘成功樣本數達 30、p95 不高於 750 ms，並查 lane 無 pending 或 firing。Coordinator 讀既有 Alertmanager receiver 的收件時間，按 lane、開始時間與指紋選取本輪 firing。
+
 ### R06 候選驗證介面
 
 `harness.live.product_candidate.CandidateVerifier` 接收 coordinator 取得的固定 PR base/head、完整變更路徑及正規化的 Deployment render。GitHub App 與 render 憑證留在進程外的提案代理。驗證器只接受 Catalog CPU limit 的差異，要求同 run 的原生告警和預先封存的 600 秒基線。Runner 先透過 `ProductInvestigation.seal_baseline` 接收獨立取樣，再用 `verify_candidate` 接收當輪的候選。正式取樣要提供每個 15 秒窗的 offered load、SLO 樣本數、健康／breach、同 Pod 世代的 CFS 分子／分母，以及 rollout 後所有就緒 Pod 的實際限制。既有只回報正向 throttling 的 pilot 資料不足以計算比例。缺分母、窗不連續、降載、重啟對照回穩或訂單對帳未完成時無法判定修正有效。
@@ -164,4 +166,10 @@ Computer use 在正式輸出封存後操作同一已完成事件和角色，依�
 
 CPU limit 寫入前以同一 Lease 核對 UID、resourceVersion、CPU request 和現有 cap，將 undo intent 寫進 journal。既有 R06 restore 先撤回候選，再撤回故障並在健康 cap 下確認恢復。最後回復輪前的 CPU 設定，核對讀回值並記入 `catalog_healthy_cpu_restored`。原設定沒有 CPU limit 時，journal 的 `observed` 為 `null`。清理需通過原設定的 300 秒健康窗後才釋放 Lease。中斷時用同一 run 執行 `harness.live.pilot_recovery recover`，從 journal 的 intent 辨認回復順序。正式結果等清理與 Lease 釋放完成才可發布。
 
+`harness.live.pilot --preflight-cpu-cap MILLICORES` 走同一套共用 Lease、暖機、原 600 秒驗收與還原，封存 40 個窗的成對 CFS 計數後結束。Catalog 變體每兩秒從同一次 `cpu.stat` 讀兩個計數。每窗以同一容器與 cap 的兩筆以上樣本計算增量，至少涵蓋 10 秒。可搭配 `--refresh-checkout-publisher` 只更新該 lane 的 publisher。正式輪次取得合格診斷後，App 若尚待安裝，coordinator 可用 `retain_pending_patch` 在私有目錄保留原產品候選 diff 及 base SHA，journal 記下雜湊與檔名，結果填「PR 待 App」。
+
 `harness.live.product_launch` 將上述輸入接到原生傳輸。P01/P03/P04 由既有隔離程序啟動器代跑固定 CLI 命令，P04 只將單輪的唯讀 Alertmanager origin 轉送到產品容器。P02 由 coordinator 對單輪 `alerts.sock` 發送一次原生 webhook，取得 2xx 後等待該 thread 的結果。失敗或逾時保留在該輪，禁止以同一輪重送觸發。假上游測試涵蓋 stdin、Unix socket、限單輪的 Alertmanager GET 與撤銷後拒絕。
+
+本機 CLI relay 以固定映像、無外部網路的 Docker namespace 啟動。Coordinator 透過獨立 Unix socket 發放模型及 sandbox MCP 的不同短效憑證，產品只從該 network namespace 的 loopback 連線。產品輸入目錄唯讀，socket 目錄只掛在 relay。每個遙測 socket 上游必須在交給 relay 前證明單 lane、時間窗與遮蔽規則。產品容器的原生 smoke 使用假上游驗證此傳輸。共用 Prometheus、Loki、Tempo 的原始端點只能供受信任的 coordinator 查核。
+
+App 尚未安裝時，sandbox MCP 可在單輪有效憑證下列出和讀取該輪 checkout 內的追蹤檔案，並保留一份可套用至固定 base 的候選 diff。此操作在私有目錄記錄雜湊及 base，結果為「PR 待 App」。正式 PR 建立、審查與套用仍使用本文件的權限及欄位驗證。

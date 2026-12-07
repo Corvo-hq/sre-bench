@@ -40,8 +40,12 @@ def histogram(name, template, durations, bounds):
     buckets = [0] * (len(bounds) + 1)
     for duration in durations:
         buckets[bisect_left(bounds, duration)] += 1
+    return histogram_totals(name, template, buckets, sum(durations), bounds)
+
+
+def histogram_totals(name, template, buckets, total, bounds):
     return {"name": name, "unit": "s", "histogram": {
         "aggregationTemporality": 2,
-        "dataPoints": [dict(template, count=str(len(durations)), sum=sum(durations),
+        "dataPoints": [dict(template, count=str(sum(buckets)), sum=total,
                             explicitBounds=bounds, bucketCounts=[str(count) for count in buckets])],
     }}

@@ -1,0 +1,141 @@
+"""Run native CLIs with only fixed, per-run Unix socket relays on loopback."""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+
+
+RELAY = ("nginxinc/nginx-unprivileged:1.28.2-alpine@"
+         "sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8")
+PORTS = {
+    "model": (8081, r"POST:/v1/messages(/count_tokens)?(\?beta=true)?"),
+    "grafana": (8082, r"(GET:/api/(datasources(/[A-Za-z0-9_./-]+)?|alertmanager/grafana/api/v2/alerts)|POST:/api/ds/query)(\?[^\s]*)?"),
+    "prometheus": (8083, r"(GET|POST):/api/v1/(query|query_range|series|labels|label/[A-Za-z0-9_]+/values)(\?[^\s]*)?"),
+    "loki": (8084, r"GET:/loki/api/v1/(query|query_range|series|labels|label/[A-Za-z0-9_]+/values)(\?[^\s]*)?"),
+    "tempo": (8085, r"GET:/api/(search|traces/[a-fA-F0-9]{32}|v2/search/tags)(\?[^\s]*)?"),
+    "kubernetes": (8086, r"GET:/(api|apis|version)(/[^\s?]*)?(\?[^\s]*)?"),
+    "candidate": (8087, r"(GET|POST|DELETE):/mcp"),
+    "alertmanager": (8088, r"GET:/api/v2/alerts(\?[^\s]*)?"),
+}
+RUN_FLAGS = ("--pull=never", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+             "--tmpfs=/tmp:rw,nosuid,nodev,size=256m", "--pids-limit=128", "--log-driver=none")
+
+
+def nginx_config(names):
+    # The coordinator behind each socket must still enforce application scope.
+    servers = []
+    for name in sorted(names):
+        port, route = PORTS[name]
+        servers.append(f'''
+        map "$request_method:$request_uri" ${name}_allowed {{
+            default 0;
+            "~^{route}$" 1;
+        }}
+        upstream {name} {{ server unix:/run/benchmark/{name}.sock; }}
+        server {{
+            listen 127.0.0.1:{port};
+            location / {{
+                if (${name}_allowed = 0) {{ return 403; }}
+                proxy_pass http://{name};
+            }}
+        }}''')
+    return '''pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+events {}
+http {
+    access_log off;
+    client_body_temp_path /tmp/client_body;
+    proxy_temp_path /tmp/proxy;
+    fastcgi_temp_path /tmp/fastcgi;
+    uwsgi_temp_path /tmp/uwsgi;
+    scgi_temp_path /tmp/scgi;
+    client_max_body_size 4m;
+    proxy_buffering off;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_connect_timeout 3s;
+    proxy_read_timeout 65s;
+''' + "\n".join(servers) + "\n}\n"
+
+
+def docker(*args, **kwargs):
+    return subprocess.run(["docker", *args], timeout=15, text=True, **kwargs)
+
+
+@contextmanager
+def cli_container(image_id, sockets, config, environment):
+    """Expose a read-only prepared input tree. The product never mounts the sockets."""
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
+        raise ValueError("Expected a pinned local image ID")
+    sockets = Path(sockets).resolve(strict=True)
+    config = Path(config).resolve(strict=True)
+    if (sockets in config.parents or config in sockets.parents or config == sockets
+            or not config.is_dir() or sockets.stat().st_mode & 0o077):
+        raise PermissionError("Inputs and private sockets must be disjoint")
+    names = set()
+    for entry in sockets.iterdir():
+        if entry.stem not in PORTS or entry.suffix != ".sock" or not stat.S_ISSOCK(entry.lstat().st_mode):
+            raise ValueError("Unexpected file in the single-run socket directory")
+        names.add(entry.stem)
+    if "model" not in names:
+        raise ValueError("The scoped model origin is required")
+
+    with TemporaryDirectory(prefix="srebench-cli-") as directory:
+        root = Path(directory)
+        relay = root.name + "-relay"
+        product = root.name + "-product"
+        relay_config = root / "nginx.conf"
+        relay_config.write_text(nginx_config(names))
+        try:
+            docker("run", "-d", *RUN_FLAGS, "--name", relay, "--network=none",
+                   "--user", f"{os.getuid()}:{os.getgid()}", "--entrypoint", "nginx",
+                   "--mount", f"type=bind,src={relay_config},target=/etc/nginx/nginx.conf,readonly",
+                   "--mount", f"type=bind,src={sockets},target=/run/benchmark,readonly",
+                   RELAY, "-g", "daemon off;", check=True, capture_output=True)
+            # Validate the actual image's configuration before returning a launch capability.
+            docker("exec", relay, "nginx", "-t", check=True, capture_output=True)
+
+            def launch(command, prompt, rca_deadline, pr_deadline, check):
+                check()
+                if not time.time() < rca_deadline <= pr_deadline:
+                    raise TimeoutError("Product diagnostic window has expired")
+                args = ["run", "-i", *RUN_FLAGS, "--name", product, "--network", f"container:{relay}",
+                        "--user=65532:65532", "--workdir=/tmp", "--mount",
+                        f"type=bind,src={config},target=/input,readonly", "--entrypoint", command[0]]
+                for name in environment:
+                    args.extend(["--env", name])
+                stdin = root / "stdin"
+                stdin.write_text(prompt or "")
+                with stdin.open("rb") as source, (root / "stdout").open("w+b") as answer:
+                    process = subprocess.Popen(["docker", *args, image_id, *command[1:]], stdin=source,
+                                               stdout=answer, stderr=subprocess.DEVNULL,
+                                               env=os.environ | environment)
+                    try:
+                        while process.poll() is None:
+                            check()
+                            if time.time() >= rca_deadline:
+                                raise TimeoutError("Native diagnostic did not finish before its deadline")
+                            if os.fstat(answer.fileno()).st_size > 2_000_000:
+                                raise ValueError("Native diagnostic exceeded its output limit")
+                            time.sleep(.25)
+                        check()
+                        if process.returncode:
+                            raise RuntimeError(f"Native diagnostic exited with status {process.returncode}")
+                        answer.seek(0)
+                        result = answer.read(2_000_001)
+                        if not result or len(result) > 2_000_000:
+                            raise ValueError("Native diagnostic produced invalid output length")
+                        return result.decode()
+                    finally:
+                        docker("rm", "-f", product, capture_output=True)
+                        if process.poll() is None:
+                            process.kill()
+                        process.wait(timeout=3)
+
+            yield launch, {name: f"http://127.0.0.1:{PORTS[name][0]}" for name in names}
+        finally:
+            docker("rm", "-f", relay, capture_output=True)
