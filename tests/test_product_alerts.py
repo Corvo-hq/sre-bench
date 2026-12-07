@@ -108,3 +108,90 @@ class NativeProductAlerts(unittest.TestCase):
             self.assertEqual(self.post(base, "alertmanager", self.delivery()), 0)
             with self.assertRaises(TimeoutError):
                 self.alerts.take("run")
+
+
+class ProductLaunchTransports(unittest.TestCase):
+    def test_headless_commands_receive_prompt_via_stdin(self):
+        from harness.live.product_launch import claude_launch, opensre_launch
+
+        def fake_cli(argv, prompt, rca, pr, check):
+            check()
+            self.assertEqual((prompt, rca, pr), ("agreed prompt", 120, 240))
+            return argv
+
+        opensre = opensre_launch(fake_cli)
+        claude = claude_launch(fake_cli, "/run/mcp.json", "mcp__signoz__signoz_query_metrics")
+        self.assertEqual(opensre("agreed prompt", 120, 240, lambda: None)[-1], "-")
+        self.assertIn("--strict-mcp-config", claude("agreed prompt", 120, 240, lambda: None))
+
+    def test_holmes_reads_only_live_scoped_alert(self):
+        from contextlib import nullcontext
+        from harness.live.product_launch import holmes_launch
+
+        revoked = False
+        payload = [{"labels": LABELS}]
+
+        def check():
+            if revoked:
+                raise PermissionError("closed")
+
+        def fake_cli(argv, prompt, rca, pr, lease):
+            nonlocal revoked
+            lease()
+            self.assertIsNone(prompt)
+            self.assertIn("srebench_lane=lane-02", argv)
+            origin = argv[argv.index("--alertmanager-url") + 1]
+            with urlopen(origin + "/api/v2/alerts?active=true", timeout=2) as response:
+                self.assertEqual(json.load(response), payload)
+            for method, path, status in (("GET", "/ui", 404), ("POST", "/api/v2/alerts", 501)):
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(Request(origin + path, method=method), timeout=2)
+                self.assertEqual(error.exception.code, status)
+                error.exception.close()
+            revoked = True
+            with self.assertRaises(HTTPError) as error:
+                urlopen(origin + "/api/v2/alerts", timeout=2)
+            self.assertEqual(error.exception.code, 403)
+            error.exception.close()
+            return "done"
+
+        self.assertEqual(holmes_launch(fake_cli, "/run/holmes.yaml", nullcontext)(
+            payload, 120, 240, check), "done")
+
+    def test_nuphos_uses_private_socket_and_native_capability_exactly_once(self):
+        from http.server import BaseHTTPRequestHandler
+        from socketserver import UnixStreamServer
+        from threading import Thread
+        from harness.live.product_launch import nuphos_launch
+
+        seen = []
+
+        class Nuphos(BaseHTTPRequestHandler):
+            def address_string(self):
+                return "unix"
+
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                seen.append((self.path, self.headers["X-Webhook-Secret"],
+                             json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        with TemporaryDirectory() as directory, UnixStreamServer(str(Path(directory) / "alerts.sock"), Nuphos) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                payload = {"annotations": {"benchmark_task": "test"}}
+                launch = nuphos_launch(directory, "fixed-run", "fake-fixture",
+                                       lambda rca, pr, check: (rca, pr), clock=lambda: 90)
+                self.assertEqual(launch(payload, 120, 240, lambda: None), (120, 240))
+                self.assertEqual(seen, [("/webhooks/fixed-run", "fake-fixture", payload)])
+                with self.assertRaises(TimeoutError):
+                    launch(payload, 90, 240, lambda: None)
+                self.assertEqual(len(seen), 1)
+            finally:
+                server.shutdown()
+                worker.join()
