@@ -309,13 +309,58 @@ class PublicFormalResultsTests(unittest.TestCase):
                 self.assertNotIn("token=example", str(failure.exception))
                 self.assertFalse(self.output.exists())
 
+    def test_timeout_rca_requires_a_measured_latency_and_trigger_failure_rejects_rca(self):
+        cases = (
+            INCOMPLETE_ROUND | {"rca": "Unmeasured RCA."},
+            FORMAL_ROUND | {"outcome": "trigger_failed"},
+        )
+        for row in cases:
+            with self.subTest(outcome=row["outcome"]), self.assertRaisesRegex(ValueError, r"row 1 rca$"):
+                self.build(ROUND_EXPORT | {"results": [row]})
+            self.assertFalse(self.output.exists())
+
+        late = FORMAL_ROUND | {"outcome": "rca_timeout", "timing": {"rca_ms": 602_345}}
+        page = self.build(ROUND_EXPORT | {"results": [late]})
+        self.assertIn("<strong>診斷逾時</strong>", page)
+        self.assertIn("602.345 秒", page)
+        self.assertIn("<details>", page)
+        self.assertIn("product-catalog CPU throttling raised checkout latency.", page)
+
+    def test_missing_reasons_must_match_the_outcome_and_rca_presence(self):
+        for group, key, invalid in (
+            ("timing", "rca_ms", ("no_rca", "rca_timeout", "trigger_failed", "budget_exhausted")),
+            ("usage", "output_tokens", ("rca_timeout", "trigger_failed", "budget_exhausted")),
+        ):
+            field = f"{group}.{key}"
+            row = FORMAL_ROUND | {group: FORMAL_ROUND[group] | {key: None}}
+            for reason in invalid:
+                with self.subTest(field=field, reason=reason), self.assertRaisesRegex(
+                    ValueError, rf"row 1 missing_reasons\.{group}\.{key}$"
+                ):
+                    self.build(ROUND_EXPORT | {"results": [row | {"missing_reasons": {field: reason}}]})
+                self.assertFalse(self.output.exists())
+
+        timeout = INCOMPLETE_ROUND | {
+            "missing_reasons": INCOMPLETE_ROUND["missing_reasons"] | {"usage.output_tokens": "trigger_failed"},
+        }
+        with self.assertRaisesRegex(ValueError, r"row 1 missing_reasons\.usage\.output_tokens$"):
+            self.build(ROUND_EXPORT | {"results": [timeout]})
+        self.assertFalse(self.output.exists())
+
+        submitted = FORMAL_ROUND | {
+            "timing": {"rca_ms": None},
+            "usage": FORMAL_ROUND["usage"] | {"output_tokens": None},
+            "missing_reasons": {"timing.rca_ms": "no_reference_alert", "usage.output_tokens": "receipt_missing"},
+        }
+        page = self.build(ROUND_EXPORT | {"results": [submitted]})
+        self.assertIn("未知（無共同參考告警）", page)
+        self.assertIn("未知（缺少 gateway 用量回執）", page)
+
     def test_each_unknown_measurement_has_its_own_allowlisted_reason(self):
         for group, values in (("timing", FORMAL_ROUND["timing"]), ("usage", FORMAL_ROUND["usage"])):
             for key in values:
                 field = f"{group}.{key}"
                 row = INCOMPLETE_ROUND | {
-                    "outcome": "budget_exhausted",
-                    "budget_exhausted_at": BUDGET_ROUND["budget_exhausted_at"],
                     "timing": {"rca_ms": None},
                     "usage": FORMAL_ROUND["usage"],
                     "pricing_at": FORMAL_ROUND["pricing_at"],
@@ -324,7 +369,11 @@ class PublicFormalResultsTests(unittest.TestCase):
                 for code, label in PUBLIC_CASES.FORMAL_MISSING_REASONS[group].items():
                     with self.subTest(field=field, code=code):
                         reasons = {"timing.rca_ms": "no_reference_alert", field: code}
-                        page = self.build(ROUND_EXPORT | {"results": [row | {"missing_reasons": reasons}]})
+                        outcome = code if code in ("rca_timeout", "trigger_failed", "budget_exhausted") else "no_rca"
+                        result = row | {"outcome": outcome, "missing_reasons": reasons}
+                        if outcome == "budget_exhausted":
+                            result["budget_exhausted_at"] = BUDGET_ROUND["budget_exhausted_at"]
+                        page = self.build(ROUND_EXPORT | {"results": [result]})
                         self.assertIn(f"未知（{label}）", page)
         for invalid in ("budget_exhausted", "token=example", {"raw": "token=example"}, None):
             reasons = INCOMPLETE_ROUND["missing_reasons"] | {"usage.output_tokens": invalid}
