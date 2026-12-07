@@ -73,6 +73,12 @@ gc pubsub subscriptions pull sre-bench-k656-budget-guard --limit=10 --format=jso
 
 審查修正後以 `scripts/verify-review.sh` 在兩個 lane 使用實際 ServiceAccount 驗證。觀測及 lifecycle 身分讀取或列舉應用 DB Secret、Pod、Deployment 均遭拒，受控端點按身分放行。唯讀 SQL 可查訂單欄位，即使解除 session 的唯讀設定，仍無法寫入。管理員帳號的遠端登入也遭拒。帶 Collector 標籤的探針只可連至本 lane 的中央 OTLP 接收器。
 
+### Checkout 上游連線維護
+
+固定版 frontend 的 Node 會在 HTTP/1.1 socket 閒置約 6 秒後關閉連線。Lane-02 的三筆基線 Checkout 503 都在 Envoy 重用同一上游 socket 時發生，距離上一筆 200 完成 6.001–6.005 秒。Frontend proxy 從固定映像內的模板啟動，將 `frontend` upstream cluster 的 idle timeout 設為 4 秒，讓 Envoy 先關閉閒置連線。Checkout POST 維持原有重試政策，SLO 和訂單對帳門檻照常。
+
+部署安排在逐 lane 的維護窗口。用 `infra/render.py lane` 與既有固定 chart 產生 manifest，審閱差異後先套用 `sre-bench-frontend-proxy` ConfigMap，再更新同 namespace 的 `frontend-proxy` Deployment。等 rollout 完成後，驗證私有 HTTPS、查到新版 proxy 的 trace／access log，並跑至少 600 秒獨立無故障基線。檢查 Envoy access log 的 `UC`、Checkout 成功率及逐筆收據和訂單對帳。需要回復時，從維護前的固定版本重新套用原 Deployment，再驗同一段正常流量。
+
 ## Terraform 維護
 
 先完成專用 GKE、Registry、lane、Accounting 基線欄位和 observability namespace 的部署。可設定 `SRE_BENCH_CACHE` 和 `SRE_BENCH_KUBECONFIG`。預設使用 `${XDG_CACHE_HOME:-$HOME/.cache}/corvo-srebench` 及該目錄的 `kubeconfig`。State 位於 K656 專用且啟用版本控管的 `gs://corvo-qa-sre-bench-k656-tfstate/pilot/default.tfstate`。使用有權讀寫該 bucket 的維運身分從 repo 根目錄執行以下指令。
