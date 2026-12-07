@@ -106,7 +106,7 @@ class PendingCandidateTests(unittest.TestCase):
             git("restore", "--", MANIFEST, "README")
 
             journal = Journal(root / "journal.sqlite")
-            gateway = SimpleNamespace(budget=SimpleNamespace(preflight=lambda run, *, product_id: None))
+            gateway = SimpleNamespace(budget=SimpleNamespace(preflight=lambda run, *, product_id, stage: None))
             service = RunService(gateway, journal, SimpleNamespace(check=lambda: None), [], "W" * 32)
             run = "2" * 32
             sandbox = ProductSandbox(checkout, journal, root / "pending", run, lambda: None, app_installed=True)

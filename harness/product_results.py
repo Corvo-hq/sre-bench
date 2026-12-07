@@ -16,10 +16,25 @@ def budget_cutoff(events):
                  and row["payload"].get("budget_exhausted_at")), None)
 
 
+def unresolved_budget_failure(events):
+    settled = set()
+    for row in reversed(events):
+        payload = row["payload"]
+        if row["kind"] == "model_budget_unavailable":
+            return payload["reason"]
+        if row["kind"] == "model_receipt" and payload["status"] == "ok":
+            settled.add(payload["id"])
+        if row["kind"] == "model_reserved" and payload["id"] in settled:
+            break
+    return None
+
+
 def product_outcome(events):
     cutoff = budget_cutoff(events)
     if cutoff:
         return {"outcome": "budget_exhausted", "budget_exhausted_at": cutoff["payload"]["budget_exhausted_at"]}
+    if any(row["kind"] == "product_investigation_harness_failed" for row in events):
+        return {"outcome": "harness_error"}
     if any(row["kind"] == "product_diagnosis_retained" for row in events):
         return {"outcome": "submitted"}
     failure = next((row["payload"]["reason"] for row in events
@@ -69,13 +84,21 @@ def project(events, round_number, *, pricing_at=None, reviewed=None):
     inject = first["inject"]["payload"]
     ended = first["pilot_lease_released"]["stamp"]
     outcome = product_outcome(events)
+    if outcome["outcome"] == "harness_error":
+        raise ValueError("An investigation interrupted by the harness budget guard requires a rerun before publication")
     cutoff = budget_cutoff(events)
-    measured = events if cutoff is None else [row for row in events if row["seq"] <= cutoff["seq"]]
-    usage, reasons = measured_usage(measured)
+    before_cutoff = events if cutoff is None else [row for row in events if row["seq"] <= cutoff["seq"]]
+    if cutoff is None:
+        usage, reasons = measured_usage(events)
+    else:
+        reservations = [row for row in before_cutoff if row["kind"] == "model_reserved"]
+        admitted = {row["payload"]["id"] for row in reservations}
+        receipts = [row for row in events if row["kind"] == "model_receipt" and row["payload"]["id"] in admitted]
+        usage, reasons = measured_usage(reservations + receipts)
     if usage["usd_micros"] is not None and pricing_at is None:
         raise ValueError("Supply the recorded pricing date for the measured fee")
-    retained = next((row for row in measured if row["kind"] == "product_diagnosis_retained"), None)
-    rca, rca_ms = None, None
+    retained = next((row for row in before_cutoff if row["kind"] == "product_diagnosis_retained"), None)
+    rca_ms = None
     if retained:
         if "product_alert_trigger" not in first:
             raise ValueError("A retained diagnosis requires the reference SLO alert")
@@ -84,19 +107,20 @@ def project(events, round_number, *, pricing_at=None, reviewed=None):
         if not inject["started"] <= breach <= reference <= retained["stamp"] <= ended:
             raise ValueError("Formal diagnosis timeline is inconsistent")
         rca_ms = round((retained["stamp"] - reference) * 1000)
-        rca = "產品診斷已記錄，待盲評及去敏審閱。"
     else:
         reasons["timing.rca_ms"] = outcome["outcome"]
     attempted_repair = {"product_candidate_pending_app", "product_candidate_pending_review"} & first.keys()
     product = first["product_version_verified"]["payload"]["product"]
     result = {"product_id": PRODUCTS[product], "case_id": inject["mechanism"], "round": round_number,
               "diagnosis": "not_scored", "repair": "not_scored" if attempted_repair else "not_attempted",
-              "rca": rca, "pr_url": None, **outcome,
+              "rca": None, "pr_url": None, **outcome,
               "completed_at": datetime.fromtimestamp(ended, timezone.utc).isoformat().replace("+00:00", "Z"),
               "timing": {"rca_ms": rca_ms}, "usage": usage, "pricing_at": pricing_at, "missing_reasons": reasons}
     if reviewed is not None:
         if set(reviewed) != {"diagnosis", "repair", "rca", "pr_url"}:
             raise ValueError("Only the reviewed diagnosis, repair, RCA text and PR may override the draft")
+        if retained and (not isinstance(reviewed["rca"], str) or not reviewed["rca"].strip()):
+            raise ValueError("A retained diagnosis requires reviewed RCA text")
         if not retained and (reviewed["rca"] is not None or reviewed["diagnosis"] != "not_scored"):
             raise ValueError("A review cannot add an RCA or diagnosis score where the product produced none")
         result.update(reviewed)

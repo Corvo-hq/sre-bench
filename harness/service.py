@@ -12,7 +12,7 @@ from threading import Event, Lock, Thread
 from . import webhook
 from .adapters import AgentRequest
 from .evidence import KINDS, encode
-from .gateway import BudgetLimit, ProductBudgetLimit, SONNET, UpstreamFailure
+from .gateway import BudgetLimit, ProductBudgetLimit, ProductBudgetUnavailable, SONNET, UpstreamFailure
 from .product_model_policy import ProductModelPolicy, ProviderToolDisallowed
 from .runner import Stopped
 
@@ -92,7 +92,7 @@ class RunService:
         """Grant a native product separate inference and checkout capabilities."""
         if not self.base_url or not isinstance(model_policy, ProductModelPolicy):
             raise RuntimeError("The product service and a fixed model policy are required")
-        self.gateway.budget.preflight(run_id, product_id=model_policy.product_id)
+        self.gateway.budget.preflight(run_id, product_id=model_policy.product_id, stage="product_preflight")
         revoked = Event()
         writes = Lock()
 
@@ -263,6 +263,11 @@ class RunService:
                 except ProductBudgetLimit:
                     self._write(400, encode({"type": "error", "error": {
                         "type": "budget_exhausted", "message": "Benchmark model budget exhausted",
+                    }}))
+                    return
+                except ProductBudgetUnavailable:
+                    self._write(503, encode({"type": "error", "error": {
+                        "type": "api_error", "message": "Benchmark budget guard unavailable",
                     }}))
                     return
                 except (BudgetLimit, Stopped, TimeoutError):

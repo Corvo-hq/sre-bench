@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
 import math
@@ -17,6 +18,8 @@ from .storage import Journal
 PILOT_USD_MICRO = 350_000_000
 PRODUCT_RUN_USD_MICRO = 2_000_000
 PRODUCT_CAMPAIGN_USD_MICRO = 13_000_000
+PRODUCT_ROUND_SECONDS = 3 * 3600
+PRODUCT_CUTOFFS = {"product_run_limit", "product_campaign_limit", "combined_budget", "reservation_exceeded"}
 SONNET = "claude-sonnet-4-6"
 HAIKU = "claude-haiku-4-5-20251001"
 SCHEMA = """
@@ -42,6 +45,10 @@ class BudgetLimit(RuntimeError):
 
 class ProductBudgetLimit(BudgetLimit):
     """A native product has reached a terminal benchmark budget cutoff."""
+
+
+class ProductBudgetUnavailable(BudgetLimit):
+    """The native budget guard cannot safely admit requests at present."""
 
 
 class UpstreamFailure(RuntimeError):
@@ -115,6 +122,7 @@ class Budget:
         self.input_limit = input_limit
         self.output_limit = output_limit
         self.cloud_max_age = cloud_max_age
+        self.product_round_end = None
         with journal.transaction() as db:
             db.executescript(SCHEMA)
 
@@ -142,6 +150,85 @@ class Budget:
         cloud = db.execute("SELECT accrued + reserved FROM cloud_budget WHERE id=1").fetchone()
         return model + (cloud[0] if cloud else 0)
 
+    def start_product_round(self, *, campaign_start=None):
+        """Pin the H322 baseline once and reserve the cloud horizon for this runner."""
+        denial = None
+        with self.journal.transaction() as db:
+            now = self.journal.clock()
+            self._check_open(db, now=now)
+            campaign = self._product_campaign(db)
+            if campaign is None:
+                # Use the first native round's actual start when upgrading a live journal.
+                prior = db.execute("""SELECT MIN(COALESCE(
+                        (SELECT MIN(a.stamp) FROM events a WHERE a.run_id=v.run_id AND a.kind='pilot_lease_acquired'),
+                        v.stamp))
+                    FROM events v WHERE v.kind='product_version_verified'""").fetchone()[0]
+                started = campaign_start if campaign_start is not None else (prior if prior is not None else now)
+                if not math.isfinite(started) or started > now:
+                    raise ValueError("The H322 campaign start must be a UTC timestamp at or before now")
+                sample = db.execute("""SELECT payload FROM events
+                    WHERE run_id='' AND kind='cloud_budget' AND json_extract(payload,'$.sampled_at') <= ?
+                    ORDER BY seq DESC LIMIT 1""", (started,)).fetchone()
+                sample = json.loads(sample["payload"]) if sample else None
+                if sample is None or started - sample["sampled_at"] >= self.cloud_max_age:
+                    raise ProductBudgetUnavailable("H322 has no fresh baseline at the campaign start",
+                                                   reason="campaign_baseline_unavailable")
+                self.journal.record(db, "", "product_campaign_started", campaign="H322", started_at=started,
+                                    baseline_sampled_at=sample["sampled_at"],
+                                    baseline_cloud_usd_micros=sample["accrued"])
+            elif campaign_start is not None and campaign_start != campaign["started_at"]:
+                raise ValueError("The H322 campaign start already recorded in this journal cannot change")
+            self.product_round_end = now + PRODUCT_ROUND_SECONDS
+            balance = self._campaign_balance(db, now=now)
+            admitted = sum(balance.values()) < PRODUCT_CAMPAIGN_USD_MICRO
+            self.journal.record(db, "", "product_round_budget", campaign="H322", forecast_end=self.product_round_end,
+                                **balance, campaign_remaining_usd_micros=self._campaign_remaining(balance),
+                                pilot_remaining_usd_micros=max(0, self.cap - self._exposure(db)),
+                                admitted=admitted)
+            if not admitted:
+                denial = ProductBudgetLimit("Product campaign budget is exhausted", reason="product_campaign_limit")
+        if denial is not None:
+            raise denial
+        return balance
+
+    @staticmethod
+    def _product_campaign(db):
+        row = db.execute("""SELECT payload FROM events WHERE run_id='' AND kind='product_campaign_started'
+                            ORDER BY seq LIMIT 1""").fetchone()
+        return json.loads(row["payload"]) if row else None
+
+    def _campaign_balance(self, db, *, now=None):
+        now = self.journal.clock() if now is None else now
+        campaign = self._product_campaign(db)
+        if campaign is None or self.product_round_end is None:
+            raise ProductBudgetUnavailable("H322 round budget has not been initialized", reason="campaign_not_started")
+        if now >= self.product_round_end:
+            raise ProductBudgetUnavailable("H322 cloud projection has expired", reason="round_forecast_expired")
+        sample = json.loads(db.execute("""SELECT payload FROM events WHERE run_id='' AND kind='cloud_budget'
+                                          ORDER BY seq DESC LIMIT 1""").fetchone()["payload"])
+        try:
+            hourly = Decimal((sample["inventory"] or {})["hourly_usd"])
+            if not hourly.is_finite() or hourly < 0:
+                raise ValueError
+        except (KeyError, TypeError, ValueError, InvalidOperation):
+            raise ProductBudgetUnavailable("H322 cloud projection needs an estimated hourly rate",
+                                           reason="cloud_rate_unavailable") from None
+        model = db.execute("""SELECT COALESCE(SUM(COALESCE(m.cost,m.reserved_cost)),0)
+                             FROM events e JOIN model_requests m ON m.id=json_extract(e.payload,'$.id')
+                             WHERE e.kind='model_reserved' AND e.stamp>=?""", (campaign["started_at"],)).fetchone()[0]
+        until_end = Decimal(str(self.product_round_end - sample["sampled_at"]))
+        cloud_reserved = math.ceil(hourly * until_end * 1_000_000 / 3600)
+        return {"cloud_increment_usd_micros": sample["accrued"] - campaign["baseline_cloud_usd_micros"],
+                "round_cloud_reserved_usd_micros": cloud_reserved, "model_usd_micros": model}
+
+    @staticmethod
+    def _campaign_remaining(balance):
+        return max(0, PRODUCT_CAMPAIGN_USD_MICRO - sum(balance.values()))
+
+    def _stop_gateway(self, db, reason):
+        if db.execute("INSERT OR IGNORE INTO gateway_stop VALUES(1)").rowcount:
+            self.journal.record(db, "", "model_gateway_stopped", reason=reason)
+
     def _check_thresholds(self, db, exposure):
         for threshold in (70, 85, 100):
             if exposure * 100 >= self.cap * threshold:
@@ -150,10 +237,10 @@ class Budget:
                     self.journal.record(db, "", "budget_threshold", percent=threshold, exposure=exposure,
                                         cap=self.cap)
         if exposure >= self.cap:
-            db.execute("INSERT OR IGNORE INTO gateway_stop VALUES(1)")
+            self._stop_gateway(db, "combined_budget")
 
-    def preflight(self, run_id=None, *, product_id=None):
-        with self._admit(run_id, product_id):
+    def preflight(self, run_id=None, *, product_id=None, stage="product_investigation"):
+        with self._admit(run_id, product_id, stage):
             pass
 
     @staticmethod
@@ -168,7 +255,7 @@ class Budget:
                                     COALESCE(SUM(CASE WHEN cost IS NULL THEN reserved_cost END),0)
                              FROM model_requests WHERE run_id=?""", (run_id,)).fetchone()
 
-    def _record_product_cutoff(self, db, run_id, product_id, reason):
+    def _record_product_cutoff(self, db, run_id, product_id, reason, stage, balance):
         charged, reserved = self._run_balance(db, run_id)
         usage = db.execute("""SELECT COALESCE(SUM(json_extract(payload,'$.tokens.input')),0) AS input_tokens,
                                     COALESCE(SUM(json_extract(payload,'$.tokens.output')),0) AS output_tokens,
@@ -177,33 +264,52 @@ class Budget:
                                     COUNT(*) - COUNT(json_extract(payload,'$.tokens.input')) AS unknown_receipts
                              FROM events WHERE run_id=? AND kind='model_receipt'""", (run_id,)).fetchone()
         exposure = self._exposure(db)
+        completed_tools = db.execute("""SELECT COUNT(DISTINCT json_extract(t.value,'$.id_sha256'))
+                                    FROM events e, json_each(e.payload,'$.tool_results') t
+                                    WHERE e.run_id=? AND e.kind='model_receipt'
+                                      AND json_extract(t.value,'$.error')=0""", (run_id,)).fetchone()[0]
         stamp = self.journal.clock()
         cutoff = datetime.fromtimestamp(stamp, timezone.utc).isoformat().replace("+00:00", "Z")
         self.journal.record(db, run_id, "model_budget_rejected", event_stamp=stamp, product_id=product_id, reason=reason,
-                            stage="product_investigation", budget_exhausted_at=cutoff,
+                            stage=stage, budget_exhausted_at=cutoff,
                             charged=dict(usage) | {"usd_micros": charged},
+                            completed_tool_steps=completed_tools,
                             reserved_usd_micros=reserved,
                             remaining_usd_micros=max(0, PRODUCT_RUN_USD_MICRO - charged - reserved),
-                            campaign_remaining_usd_micros=max(0, PRODUCT_CAMPAIGN_USD_MICRO - exposure),
+                            campaign_remaining_usd_micros=self._campaign_remaining(balance) if balance else None,
                             pilot_remaining_usd_micros=max(0, self.cap - exposure))
 
     @contextmanager
-    def _admit(self, run_id, product_id):
+    def _admit(self, run_id, product_id, stage="product_investigation"):
         denial = None
+        balance = None
         with self.journal.transaction() as db:
             if product_id is not None and self._product_closed(db, run_id):
                 raise ProductBudgetLimit("Product model budget is closed", reason="run_closed")
             try:
-                self._check_open(db)
-                if product_id is not None and self._exposure(db) >= PRODUCT_CAMPAIGN_USD_MICRO:
-                    raise BudgetLimit("Product campaign budget is exhausted", reason="product_campaign_limit")
-                yield db
+                now = self.journal.clock()
+                self._check_open(db, now=now)
+                if product_id is not None:
+                    balance = self._campaign_balance(db, now=now)
+                    if not self._campaign_remaining(balance):
+                        raise BudgetLimit("Product campaign budget is exhausted", reason="product_campaign_limit")
+                yield db, balance
             except BudgetLimit as error:
                 if product_id is None:
                     raise
-                self._record_product_cutoff(db, run_id, product_id, error.reason)
-                denial = ProductBudgetLimit(str(error), reason=error.reason)
-        # Commit the first cutoff before rejecting the request.
+                if error.reason in PRODUCT_CUTOFFS:
+                    if balance is None:
+                        try:
+                            balance = self._campaign_balance(db, now=now)
+                        except ProductBudgetUnavailable:
+                            pass
+                    self._record_product_cutoff(db, run_id, product_id, error.reason, stage, balance)
+                    denial = ProductBudgetLimit(str(error), reason=error.reason)
+                else:
+                    self.journal.record(db, run_id, "model_budget_unavailable", product_id=product_id,
+                                        reason=error.reason, stage=stage)
+                    denial = ProductBudgetUnavailable(str(error), reason=error.reason)
+        # Commit the guard decision before rejecting the request.
         if denial is not None:
             raise denial
 
@@ -222,13 +328,19 @@ class Budget:
         now = self.journal.clock() if now is None else now
         if cloud is None or not 0 <= now - cloud["recorded_at"] < self.cloud_max_age:
             raise BudgetLimit("Cloud budget update is missing or stale", reason="cloud_sample_unavailable")
-        if db.execute("SELECT 1 FROM gateway_stop").fetchone() or self._exposure(db) >= self.cap:
-            raise BudgetLimit("Combined pilot budget is exhausted or stopped", reason="gateway_stopped")
+        if self._exposure(db) >= self.cap:
+            raise BudgetLimit("Combined pilot budget is exhausted", reason="combined_budget")
+        if db.execute("SELECT 1 FROM gateway_stop").fetchone():
+            stop = db.execute("""SELECT json_extract(payload,'$.reason') FROM events
+                                 WHERE run_id='' AND kind='model_gateway_stopped' ORDER BY seq DESC LIMIT 1""").fetchone()
+            if stop and stop[0] == "combined_budget":
+                raise BudgetLimit("Combined pilot budget reached its hard cap", reason="combined_budget")
+            raise BudgetLimit("Pilot gateway is stopped pending reconciliation", reason="gateway_stopped")
 
     def reserve(self, run_id: str, model: str, inputs: int, outputs: int, *, product_id=None) -> str:
         ident = uuid4().hex
         worst = PRICES[model].input * inputs + PRICES[model].output * outputs
-        with self._admit(run_id, product_id) as db:
+        with self._admit(run_id, product_id) as (db, balance):
             if product_id is None:
                 totals = db.execute("""SELECT COALESCE(SUM(COALESCE(input_used,reserved_input)),0),
                                               COALESCE(SUM(COALESCE(output_used,reserved_output)),0)
@@ -243,7 +355,7 @@ class Budget:
             exposure = self._exposure(db) + worst
             if exposure > self.cap:
                 raise BudgetLimit("Requested generation exceeds the combined pilot budget", reason="combined_budget")
-            if product_id is not None and exposure > PRODUCT_CAMPAIGN_USD_MICRO:
+            if balance is not None and worst > self._campaign_remaining(balance):
                 raise BudgetLimit("Requested generation exceeds the product campaign budget",
                                   reason="product_campaign_limit")
             db.execute("INSERT INTO model_requests VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
@@ -265,14 +377,14 @@ class Budget:
             if usage is None:
                 inputs, outputs, cost = call["reserved_input"], call["reserved_output"], call["reserved_cost"]
                 actual_cost = None
-                db.execute("INSERT OR IGNORE INTO gateway_stop VALUES(1)")
+                self._stop_gateway(db, "unreconciled_receipt")
             else:
                 inputs, outputs, cost = usage.equivalent_input, usage.output, PRICES[model].cost(usage)
                 actual_cost = cost
                 exceeds_reservation = (inputs > call["reserved_input"] if product_id is None
                                        else cost > call["reserved_cost"])
                 if exceeds_reservation or outputs > call["reserved_output"]:
-                    db.execute("INSERT OR IGNORE INTO gateway_stop VALUES(1)")
+                    self._stop_gateway(db, "reservation_exceeded")
                     status = "reservation_exceeded"
             db.execute("UPDATE model_requests SET input_used=?,output_used=?,cost=? WHERE id=?",
                        (inputs, outputs, cost, ident))
@@ -283,7 +395,12 @@ class Budget:
             self._check_thresholds(db, self._exposure(db))
             if status == "reservation_exceeded" and product_id is not None:
                 if not self._product_closed(db, call["run_id"]):
-                    self._record_product_cutoff(db, call["run_id"], product_id, status)
+                    try:
+                        balance = self._campaign_balance(db)
+                    except ProductBudgetUnavailable:
+                        balance = None
+                    self._record_product_cutoff(db, call["run_id"], product_id, status,
+                                                "product_investigation", balance)
         if status == "reservation_exceeded":
             error_type = ProductBudgetLimit if product_id is not None else BudgetLimit
             raise error_type("Provider usage exceeded its reservation; the pilot gateway has stopped",

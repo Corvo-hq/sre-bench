@@ -16,7 +16,7 @@ from injector.verifier import Verifier
 
 from harness.gateway import Budget
 from harness.lanes import KubeLifecycle
-from harness.product_results import budget_cutoff
+from harness.product_results import budget_cutoff, unresolved_budget_failure
 from harness.storage import Journal
 
 from . import cart_cache, shipping_legacy
@@ -380,11 +380,16 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
                 try:
                     investigation.investigate(run, check_active)
                 except (OSError, RuntimeError, ValueError) as error:
-                    cutoff = budget_cutoff(journal.events(run))
+                    events = journal.events(run)
+                    cutoff = budget_cutoff(events)
+                    guard_failure = unresolved_budget_failure(events)
                     if cutoff:
                         qualification_error = RuntimeError("Product investigation reached the model budget cutoff")
                         record("product_investigation_budget_exhausted",
                                budget_exhausted_at=cutoff["payload"]["budget_exhausted_at"])
+                    elif guard_failure:
+                        qualification_error = RuntimeError("Product investigation was interrupted by the budget guard")
+                        record("product_investigation_harness_failed", reason=guard_failure)
                     else:
                         qualification_error = RuntimeError("Product investigation did not complete")
                         record("product_investigation_failed", reason=type(error).__name__)

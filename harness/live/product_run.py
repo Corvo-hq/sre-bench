@@ -1,7 +1,7 @@
 """Run the approved lane-01 R06 cohort through the pinned native product clients."""
 import argparse
 from contextlib import ExitStack
-from decimal import Decimal
+from datetime import datetime
 from functools import partial
 import json
 import math
@@ -20,7 +20,7 @@ from urllib.request import urlopen
 
 from demo_products.versions import SOURCES
 from injector.control import Lane
-from ..gateway import Anthropic, Budget, Gateway, PRODUCT_CAMPAIGN_USD_MICRO, SONNET
+from ..gateway import Anthropic, Budget, Gateway, SONNET
 from ..product_alerts import ProductAlerts, ProductInvestigation, local_prometheus
 from ..product_model_policy import ProductModelPolicy
 from ..product_results import product_outcome
@@ -198,15 +198,7 @@ def execute(args, product, upstream=None):
     if journal.path.stat().st_mode & 0o077:
         raise PermissionError("Product journal must be accessible only by its owner")
     budget = Budget(journal)
-    budget.preflight()
-    cloud = next(e["payload"]["inventory"] for e in reversed(journal.events("")) if e["kind"] == "cloud_budget")
-    with journal.transaction() as db:
-        prior_model = db.execute("SELECT COALESCE(SUM(COALESCE(cost,reserved_cost)),0) FROM model_requests").fetchone()[0]
-    # Reserve three hours of the entire existing cluster's estimated rate, even
-    # though no incremental cloud resources are needed for these two CLI runs.
-    forecast = 3 * Decimal(cloud["hourly_usd"]) + Decimal("1.10") + Decimal(prior_model) / 1_000_000
-    if forecast * 1_000_000 > PRODUCT_CAMPAIGN_USD_MICRO:
-        raise RuntimeError("The estimated campaign exposure exceeds H322 USD 13")
+    budget.start_product_round(campaign_start=args.campaign_start)
     image, revision = image_version(args.images, product)
     gateway = Gateway(budget, upstream or Anthropic.from_secret_manager(), time.time)
     kube = ("kubectl", "--kubeconfig", str(args.kubeconfig), "--context", args.context)
@@ -312,12 +304,13 @@ def execute(args, product, upstream=None):
             selected = {"product_diagnosis_retained", "product_candidate_pending_app",
                         "product_candidate_pending_review", "model_receipt",
                         "model_budget_rejected", "product_investigation_budget_exhausted",
+                        "model_budget_unavailable", "product_investigation_harness_failed",
                         "pilot_lease_released", "failed", "cleanup_error", "product_scope_cleanup_error",
                         "product_investigation_failed", "product_observer_baseline", "product_observer_fault",
                         "qualified", "product_alert_trigger", "recovery", "post_cleanup_health"}
             kinds = {row["kind"] for row in events}
             investigated = {"product_alert_trigger", "product_investigation_failed",
-                            "product_investigation_budget_exhausted"}
+                            "product_investigation_budget_exhausted", "product_investigation_harness_failed"}
             outcome = product_outcome(events) if kinds & investigated else {}
             summary = []
             for row in events:
@@ -331,6 +324,15 @@ def execute(args, product, upstream=None):
         return status
 
 
+def campaign_timestamp(value):
+    try:
+        if value.endswith("Z"):
+            return datetime.fromisoformat(value).timestamp()
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("Use an ISO 8601 UTC timestamp ending in Z")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("kubeconfig", "journal", "images", "source", "output"):
@@ -339,6 +341,8 @@ def main():
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--app-installed", action="store_true",
                         help="Use the operator review queue after separately verifying the sandbox App installation")
+    parser.add_argument("--campaign-start", type=campaign_timestamp, metavar="UTC",
+                        help="Set the initial H322 boundary to an approved historical UTC timestamp")
     parser.add_argument("product", choices=PRODUCT)
     args = parser.parse_args()
 

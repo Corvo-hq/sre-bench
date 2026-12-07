@@ -116,13 +116,23 @@ R06 的基準包括 `deploy/k8s/product-catalog.yaml`，其中 `spec.template.sp
 
 P01–P04 的原生產品共用同一套金額守衛。以 H322 核准的 USD 2 單輪上限及 `claude-sonnet-4-6` 標準單價計算，每百萬 token 的未快取輸入 USD 3、5 分鐘快取寫入 USD 3.75、1 小時快取寫入 USD 6、快取讀取 USD 0.30、輸出 USD 15。快取權重分別為 1.25、2、0.10。若回執只給快取寫入總量，按 1 小時單價保守計。每筆回執費用向上取整至微美元。 [Anthropic 定價](https://platform.claude.com/docs/en/about-claude/pricing)
 
-Gateway 以供應商估計的輸入 token 數 `n` 預留 `2 × (ceil(1.10 × n) + 32)` 個基本輸入 token 的費用，另加請求 `max_tokens` 的全額輸出費用。原子檢查本輪已扣款、未結算預留與新預留的合計，並同時檢查首輪 USD 13 及共用 USD 350 餘額。首輪守衛計入 journal 中的雲端已花及預留、模型已花及預留。收到回執後改扣實際金額，缺回執時以全額預留計入守衛。共用軌 demo 沿用原本的 token 守衛。
+Gateway 以供應商估計的輸入 token 數 `n` 預留 `2 × (ceil(1.10 × n) + 32)` 個基本輸入 token 的費用，另加請求 `max_tokens` 的全額輸出費用。原子檢查本輪已扣款、未結算預留與新預留的合計，並同時檢查首輪 USD 13 及共用 USD 350 餘額。收到回執後改扣實際金額，缺回執時以全額預留計入守衛。共用軌 demo 沿用原本的 token 守衛。
 
-模型 gateway 無法預留下一次呼叫時，回 HTTP 400，Anthropic 格式的 `error.type` 為 `budget_exhausted`，並停止該輪接受新模型請求。私有 journal 的 `model_budget_rejected` 記錄首次截止 UTC、階段、回執確認的各類 token、守衛已扣金額、未結算預留及單輪／首輪／共用餘額。逐輪摘要和 v2 草稿用第一筆截止事件寫入 `outcome=budget_exhausted` 與 `budget_exhausted_at`。兩站標「額度截止」，用量計至截止，截止前已提交的 RCA 照常獨立評分。故障照常還原及清理。
+H322 首輪活動從第一輪原生產品實測開始計時，包含後來中止的輪次。首次啟用時以 journal 中最早的原生產品輪次取得 Lease 的時間為起點。新 journal 以 runner 首次啟動額度檢查的時間為起點。也可在第一次初始化以 `--campaign-start UTC` 指定經核准的歷史起點。私有 journal 的 `product_campaign_started` 保存起點、起點之前或當下最近一筆雲端估算的取樣時間及累計金額。該樣本距起點須少於 15 分鐘，重啟會沿用同一筆起點。
 
-健康清理並交還 Lease 後，可用 `python -m harness.product_results JOURNAL RUN --round N --pricing-at UTC` 從唯讀 journal 產生 `pending_review` 的 v2 草稿。費率時間取該輪的記錄。輸出送審批准後才能發布至兩站。 [v2 格式與發布](report-site.md)
+Runner 開跑和 gateway 的 USD 13 守衛共用同一公式。
 
-預演以相同模型、工具設定與額度量測各產品首次請求的 input tokens（含系統提示詞與工具定義）、工具往返成本及 10 分鐘內預估可用的調查步數，兩站列出首次 input tokens 和實際工具步數。若預演顯示有產品在 10 分鐘診斷窗內預期必達上限，任何適用四者的額度調整都須在正式輪前提出，在首輪及共用預算內重算並另行取得核准。正式輪次途中沿用固定額度。
+1. 雲端增量為最新雲端累計估算減去 H322 起點的累計估算。
+2. 模型用量從起點開始按受理時間納入，已結算取回執金額，未結算和無回執的呼叫按預留金額計。
+3. Runner 每輪開跑時設三小時預估結束時間。以最新取樣的每小時雲端費率預留自該樣本至預估結束之間的費用，涵蓋樣本後尚未入帳的時段。Gateway 在同一輪沿用該結束時間。這三項與本次新模型請求預留的合計不得超過 USD 13。共用 USD 350 守衛仍以叢集累計雲端費、共用 24 小時預留及共用模型帳獨立檢查。
+
+先前回報的 USD 5.60 約為三小時雲端費 USD 4.246162、當時的規劃預留 USD 1.10 與模型費 USD 0.250995（含一筆中斷呼叫的完整預留）。沿 HolmesGPT 當時的時間窗回算，H322 第一個原生輪次起點後的雲端增量是 USD 3.364325，HolmesGPT 調查結束前最後樣本到三小時預估終點的雲端預留是 USD 3.776970，加上同一筆 USD 0.250995 模型費，合計 USD 7.392290。差額來自納入起點後已發生的雲端增量、以剩餘時數計算預留及移除舊的 USD 1.10 規劃預留。
+
+額度用完時，模型 gateway 回 HTTP 400，Anthropic 格式的 `error.type` 為 `budget_exhausted`，並停止該輪接受新模型請求。私有 journal 的 `model_budget_rejected` 記錄首次截止 UTC、授予產品能力前的預檢或調查階段、回執確認的各類 token、守衛已扣金額、未結算預留、已完成工具步數及單輪／首輪／共用餘額。逐輪摘要和 v2 草稿用第一筆截止事件寫入 `outcome=budget_exhausted` 與 `budget_exhausted_at`。用量與費用涵蓋截止前已受理的請求，包含截止後才結算的回執。截止前已提交的 RCA 照常獨立評分。雲端取樣過期或帳目待對帳時，gateway 暫停新請求並回 HTTP 503。守衛恢復後可在原輪繼續，若調查因守衛中斷，私有 journal 標為 harness 失敗，確認後重跑。故障照常還原及清理。
+
+健康清理並交還 Lease 後，可用 `python -m harness.product_results JOURNAL RUN --round N --pricing-at UTC` 從唯讀 journal 產生 `pending_review` 的 v2 草稿。費率時間取該輪的記錄。草稿的 RCA 文字留空，若有保留診斷，審閱時須填入已去敏的實際 RCA 才能送審發布至兩站。 [v2 格式與發布](report-site.md)
+
+預演以相同模型、工具設定與額度量測各產品首次請求的 input tokens（含系統提示詞與工具定義）、工具往返成本及 10 分鐘內預估可用的調查步數。預演記錄實際已用金額、截止時餘額及完成的工具步數。單次請求按最壞情況預留，若剩餘額度不足以涵蓋下一筆預留，便可能在累計扣款達 USD 2 前截止。兩站列出首次 input tokens 和實際工具步數。若預演顯示有產品在 10 分鐘診斷窗內預期必達上限，任何適用四者的額度調整都須在正式輪前提出，在首輪及共用預算內重算並另行取得核准。正式輪次途中沿用固定額度。
 
 ## 評分與量測
 

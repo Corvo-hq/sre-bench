@@ -65,7 +65,7 @@ scripts/public-cases.py "$cases_dir" --pilot-snapshot report/data/pilot.json \
 
 - `product_id` 使用 `opensre`、`nuphos-claude`、`signoz-agent` 或 `holmesgpt`。每一產品、公開案號及輪次組合一筆。同一產品與案號的多輪使用不同的正整數 `round`（上限 1,000,000）。案號使用機制目錄 ID 或已核准公開的 `case_` 加 32 位小寫十六進位數。
 - `diagnosis` 使用 `correct`、`incorrect` 或 `not_scored`。`repair` 使用 `verified`、`failed`、`not_attempted` 或 `not_scored`。
-- `outcome` 使用 `submitted`（已提交 RCA）、`no_rca`（未產出 RCA）、`rca_timeout`（診斷逾時）、`trigger_failed`（告警觸發失敗）或 `budget_exhausted`（額度截止）。額度截止輪次必填 `budget_exhausted_at`，用量與費用計至截止，已提交的 RCA 和判定照常顯示。其餘輪次省略截止時間。
+- `outcome` 使用 `submitted`（已提交 RCA）、`no_rca`（未產出 RCA）、`rca_timeout`（診斷逾時）、`trigger_failed`（告警觸發失敗）或 `budget_exhausted`（額度截止）。額度截止輪次必填 `budget_exhausted_at`。用量與費用涵蓋截止前已受理的請求，包含截止後才結算的回執。截止前已提交的 RCA 和判定照常顯示。其餘輪次省略截止時間。
 - `rca` 是核准公開的產品原文（純文字，最多 8,000 字元）。`submitted` 必填。`rca_timeout` 只有在實際收到逾期 RCA 且有 `timing.rca_ms` 量測時才可附原文。`no_rca` 和 `trigger_failed` 須省略 RCA 或填 `null`。缺 RCA 時，`diagnosis` 填 `not_scored`，`timing.rca_ms` 填 `null`，網站顯示「無 RCA」。未命中的已提交 RCA 會顯示判定及原文。
 - `pr_url` 可為 `null`，或無查詢參數及片段的 `https://github.com/OWNER/REPO/pull/NUMBER`。建置拒絕未列出的欄位。輸入與產生的正式頁各限 384 KiB，以保留既有 ConfigMap 的空間。
 - `completed_at` 是輪次結束時間。`timing.rca_ms` 是共同參考 SLO 告警首次 firing 至首次 RCA 的毫秒數，上限 86,400,000。未取得參考 firing 或 RCA 時填 `null`。
