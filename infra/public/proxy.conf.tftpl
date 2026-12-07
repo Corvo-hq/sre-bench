@@ -48,6 +48,12 @@ server {
     location = / {
         try_files /index.html =404;
     }
+    location ~ ^/formal-results/?$ {
+        try_files /formal-results.html =404;
+    }
+    location = /formal-results/report.css {
+        try_files /report.css =404;
+    }
     location ~ ^/(?:mechanisms\.json|pilot-report\.html|report\.(?:css|js)|formal-cases\.json)$ {
         try_files $uri =404;
     }

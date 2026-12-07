@@ -64,6 +64,11 @@ async function showProductResults(config) {
 async function consolePage(config) {
     element("console").hidden = false;
     if (config.links.signoz) element("traces").href = new URL("/traces-explorer", config.links.signoz);
+    if (config.links.demo && config.links["demo-control"]) {
+        const resultsLink = element("formal-results-link");
+        resultsLink.href = new URL("/formal-results", config.links.demo);
+        resultsLink.hidden = false;
+    }
     showProductResults(config);
     let cases = [];
     let selected;
