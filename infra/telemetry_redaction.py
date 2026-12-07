@@ -20,11 +20,13 @@ TEXT_RULES = (
     (r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[redacted token]"),
     (r"\b(?:gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{12,}|"
      r"AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,})\b", "[redacted key]"),
-    (r'''(?i)\b(?:password|passwd|secret|credential|authorization|(?:api|access|refresh)[_. -]?(?:key|token)|'''
+    # An unquoted value can include spaces. Stop at a field delimiter or end of line.
+    (r'''(?i)\b(?:(?:password|passwd|secret|credential|authorization|(?:api|access|refresh)[_. -]?(?:key|token)|'''
      r'''token|session[_. -]?id|(?:set[_. -]?)?cookie|(?:credit[_. -]?)?card[_. -]?number|cvv|'''
      r'''(?:customer|user|full|first|last)[_. -]?name|(?:street[_. -]?)?address|phone|postal[_. -]?code|'''
      r'''(?:user[_. -]?)?email)'''
-     r'''["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^"'\r\n,;&}\s]+)?''', "[redacted field]"),
+     r'''["']?[ \t]*[:=][ \t]*|(?:password|passwd|secret|token)\b[ \t]+)'''
+     r'''(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\r\n,;&}]*)''', "[redacted field]"),
     (r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[email]"),
     (r"\b[0-9](?:[ -]?[0-9]){12,18}\b", "[number]"),
     (r"(?:\+?[0-9]{1,3}[ .-])?(?:\([0-9]{3}\)|\b[0-9]{3})[ .-]?[0-9]{3}[ .-]?[0-9]{4}\b",

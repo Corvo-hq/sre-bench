@@ -72,7 +72,7 @@ class Source:
         if backend == "loki":
             return success([
                 {"stream": {"srebench_lane": "lane-01", "service_name": "checkout", "pod": "hidden-pod"},
-                 "values": [[str((NOW - 1) * NS), 'product-catalog timeout user_email=synthetic@example.invalid '
+                "values": [[str((NOW - 1) * NS), 'product-catalog timeout user_email=synthetic@example.invalid; '
                              'Authorization: Bearer synthetic-token', {"severity_text": "error"}],
                             [str((NOW - 2) * NS), "hidden-info-body", {"severity_text": "info"}],
                             [str((START - 1) * NS), "outside-window", {"severity_text": "error"}]]},
@@ -179,7 +179,7 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(result["data"]["result"], [
             {"stream": {"srebench_lane": "lane-01", "service_name": "checkout"},
              "values": [[str((NOW - 1) * NS),
-                         "severity=ERROR product-catalog timeout [redacted field] [redacted auth]"]]},
+                         "severity=ERROR product-catalog timeout [redacted field]; [redacted auth]"]]},
         ])
         no_raw_query = self.query("/loki/api/v1/query_range", query='{} |= "synthetic-token"')
         self.assertEqual(no_raw_query["data"]["result"], [])

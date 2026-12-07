@@ -13,6 +13,8 @@ from baseline import kube
 from otlp import attributes, payload, point
 from render import LANES, OBS
 
+PARITY_SPAN_NAME = "baseline.parity"
+
 HTTP = """import sys, urllib.request
 request = urllib.request.Request(sys.argv[1], sys.argv[2].encode() if len(sys.argv) > 2 else None,
                                  {"Content-Type": "application/json", "Accept": "application/json"})
@@ -67,7 +69,7 @@ def emit(lane, probe, trace_id, stamp):
         }]}]},
         "traces": {"resourceSpans": [{"resource": {"attributes": attrs}, "scopeSpans": [{
             "scope": {"name": "sre-bench"}, "spans": [{
-                "traceId": trace_id, "spanId": "0000000000000656", "name": "baseline.parity",
+                "traceId": trace_id, "spanId": "0000000000000656", "name": PARITY_SPAN_NAME,
                 "kind": 1, "startTimeUnixNano": str(stamp - 1000000), "endTimeUnixNano": str(stamp),
                 "status": {"code": 2}, "attributes": common,
             }],
@@ -144,7 +146,7 @@ def signoz(lane, other, probe, trace_id, stamp):
                 attributes_string['email'] = '' AS redacted
             FROM signoz_traces.distributed_signoz_index_v3
             WHERE trace_id = '{trace_id}' AND resources_string['srebench.lane'] = '{scope}'
-              AND attributes_string['probe_id'] = '{probe}'
+              AND name = '{PARITY_SPAN_NAME}'
             FORMAT JSONEachRow
         """)
         results[scope] = {"samples": samples, "logs": [json.loads(row) for row in logs.splitlines()],

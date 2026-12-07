@@ -12,6 +12,8 @@
 
 lane Collector 與產品入口用同一套文字遮蔽規則，包含憑證、授權 header、URL 帳密、電子郵件、信用卡號、電話及具名的個資欄位。兩條入口都保留症狀，例如 `product-catalog timeout` 或 `DeadlineExceeded`。P03 只接當輪經同一 Collector 遮蔽的資料，與 P01／P04 用同一診斷樣本預演。
 
+具名欄位的未加引號值會遮到下一個欄位分隔符或行尾，包含 `passwd` 等只用空格接值的寫法。自由文字中的街道地址仍可能未被遮蔽，產品預演請使用合成地址。
+
 ## Catalog CPU／CFS
 
 `sre-bench-catalog-cadvisor` 在既有觀測池用 5m CPU、64Mi 記憶體 request。內建的 Prometheus scraper 每 15 秒透過 TLS 抓 K656 lane pool 的 kubelet `/metrics/cadvisor`。專用身分只需 list/watch nodes 和 get nodes/metrics。抓取前限制為 K656 既有 lane pool 的內網節點。寫入前只保留兩個 lane namespace 的 `product-catalog` 容器、CPU usage、CFS periods、throttled periods 和 throttled seconds。依 namespace 加上 `srebench_lane`。每次抓取至多 4 個節點、每節點 64 個保留樣本。Pod 與 cgroup ID 留在後端區分 rollout 前後的 counter，產品查詢省略這些欄位。
