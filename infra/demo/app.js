@@ -2,7 +2,7 @@
 
 const element = (id) => document.getElementById(id);
 const datasets = { public: "公開機制", formal: "Holdout", replacement: "替補" };
-const tools = { opensre: "OpenSRE", "nuphos-claude": "Nuphos", "signoz-agent": "SigNoz Agent", holmesgpt: "HolmesGPT" };
+const tools = { opensre: "OpenSRE", "nuphos-claude": "Nuphos", "signoz-agent": "Claude Code ＋ SigNoz MCP", holmesgpt: "HolmesGPT" };
 const phases = {
     idle: "可用", busy: "benchmark 使用中", preflight: "前置檢查", preparing: "準備工作負載",
     warmup: "健康暖機", baseline: "驗證 600 秒基線", qualifying: "等待故障訊號", active: "注入已生效",

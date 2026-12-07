@@ -46,6 +46,7 @@ scripts/public-cases.py "$cases_dir" --pilot-snapshot report/data/pilot.json \
       "rca": "已核准公開的根因分析文字。",
       "pr_url": null,
       "round": 1,
+      "outcome": "submitted",
       "completed_at": "2026-12-07T09:40:10Z",
       "timing": {"rca_ms": 71234},
       "usage": {
@@ -55,7 +56,8 @@ scripts/public-cases.py "$cases_dir" --pilot-snapshot report/data/pilot.json \
         "cache_read_tokens": 500,
         "usd_micros": 123456
       },
-      "pricing_at": "2026-12-01T00:00:00Z"
+      "pricing_at": "2026-12-01T00:00:00Z",
+      "missing_reasons": {}
     }
   ]
 }
@@ -63,10 +65,15 @@ scripts/public-cases.py "$cases_dir" --pilot-snapshot report/data/pilot.json \
 
 - `product_id` 使用 `opensre`、`nuphos-claude`、`signoz-agent` 或 `holmesgpt`。每一產品、公開案號及輪次組合一筆。同一產品與案號的多輪使用不同的正整數 `round`（上限 1,000,000）。案號使用機制目錄 ID 或已核准公開的 `case_` 加 32 位小寫十六進位數。
 - `diagnosis` 使用 `correct`、`incorrect` 或 `not_scored`。`repair` 使用 `verified`、`failed`、`not_attempted` 或 `not_scored`。
-- `rca` 是純文字，單筆最多 8,000 字元。`pr_url` 可為 `null`，或無查詢參數及片段的 `https://github.com/OWNER/REPO/pull/NUMBER`。建置拒絕未列出的欄位。輸入與產生的正式頁各限 384 KiB，以保留既有 ConfigMap 的空間。
+- `outcome` 使用 `submitted`（已提交 RCA）、`no_rca`（未產出 RCA）、`rca_timeout`（診斷逾時）、`trigger_failed`（告警觸發失敗）或 `budget_exhausted`（額度截止）。額度截止輪次必填 `budget_exhausted_at`，用量與費用計至截止，已提交的 RCA 和判定照常顯示。其餘輪次省略截止時間。
+- `rca` 是核准公開的產品原文（純文字，最多 8,000 字元）。有提交才填，`submitted` 必填。缺 RCA 時可省略或填 `null`，`diagnosis` 填 `not_scored`，`timing.rca_ms` 填 `null`。網站顯示「無 RCA」，未命中的已提交 RCA 則顯示判定及原文。
+- `pr_url` 可為 `null`，或無查詢參數及片段的 `https://github.com/OWNER/REPO/pull/NUMBER`。建置拒絕未列出的欄位。輸入與產生的正式頁各限 384 KiB，以保留既有 ConfigMap 的空間。
 - `completed_at` 是輪次結束時間。`timing.rca_ms` 是共同參考 SLO 告警首次 firing 至首次 RCA 的毫秒數，上限 86,400,000。未取得參考 firing 或 RCA 時填 `null`。
-- `usage` 依 gateway receipt 分列輸入、輸出、快取寫入及快取讀取的 token 數。`usd_micros` 是該輪已計量的模型費用（1 USD = 1,000,000 微美元），採 receipt 的實際費用。缺少 receipt 而無法確認該輪合計時，受影響的欄位填 `null`。兩站把 `null` 顯示為「未知」，已量得的零照常顯示。各值只接受上限 1,000,000,000 的非負整數或 `null`。
-- `completed_at` 與 `pricing_at` 均使用 UTC RFC 3339，時間不得晚於 `published_at`。費用有值須附 `pricing_at`，網站顯示該時間的 UTC 日期。費用未知且無費率記錄可填 `null`。
+- `usage` 依 gateway journal 的 `model_receipt` 分列輸入、輸出、快取寫入及快取讀取的 token 數。`usd_micros` 加總 gateway 以供應商用量和 `PRICES` 算出的 `usd_micro`（1 USD = 1,000,000 微美元）。缺少回執而無法確認合計時，受影響的值填 `null`。各值只接受上限 1,000,000,000 的非負整數或 `null`。
+- `missing_reasons` 為每個值是 `null` 的量測提供一項原因。使用完整欄位名稱作鍵，例如 `{"timing.rca_ms": "rca_timeout", "usage.output_tokens": "upstream_interrupted"}`。已量得的欄位（包含零）省略原因，全數已知時填 `{}`。兩站在每個缺值旁顯示「未知」及原因。
+  - `timing.rca_ms` 允許 `no_reference_alert`、`no_rca`、`rca_timeout`、`trigger_failed` 或 `budget_exhausted`。
+  - `usage.*` 允許 `receipt_missing`（缺用量回執）、`upstream_interrupted`（上游中斷、無用量回執）、`rca_timeout`、`trigger_failed` 或 `budget_exhausted`。只有額度截止輪次可用 `budget_exhausted` 原因。
+- 時間均須使用 UTC RFC 3339。輪次結束時間不得晚於發布時間，額度截止及費率時間不得晚於輪次結束。費用有值須附 `pricing_at`（gateway 採用的 `PRICES` 版本日期），網站顯示 UTC 日期。費用未知且無費率記錄可填 `null`。
 - 正式 v1 快照仍可建置，新增量測顯示「未知」。Demo 接線摘要維持 v1。
 
 demo 接線摘要同樣使用 `schema_version`、`status`、`published_at`、`results` 的核准快照格式。每筆 `results` 有四個欄位。

@@ -7,7 +7,7 @@ import re
 PRODUCTS = {
     "opensre": "OpenSRE",
     "nuphos-claude": "Nuphos",
-    "signoz-agent": "SigNoz Agent",
+    "signoz-agent": "Claude Code ＋ SigNoz MCP",
     "holmesgpt": "HolmesGPT",
 }
 DEMO_RESULTS_LIMIT = 128 * 1024
