@@ -296,6 +296,9 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
         checkout_log = CheckoutLog(controls, lane, args.journal.parent)
         healthy = check_health(started, 600, BASELINE_OBSERVATION_TIMEOUT)
         record("baseline", start=started, confirmed_at=healthy, variant_images=images)
+        if investigation is not None:
+            stage = "product_baseline"
+            investigation.baseline(run, lane, started, time.time(), check_active)
         stage = "inject"
         budget.preflight()
         check_workload_generation()
@@ -327,7 +330,7 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
                 try:
                     investigation.investigate(run, check_active)
                 except (OSError, RuntimeError, ValueError) as error:
-                    qualification_error = error
+                    qualification_error = RuntimeError("Product investigation did not complete")
                     record("product_investigation_failed", reason=type(error).__name__)
         finally:
             stage = "restore"

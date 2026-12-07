@@ -73,6 +73,8 @@ class CatalogCPUClient:
             {"op": "test", "path": "/metadata/uid", "value": state.uid},
             {"op": "test", "path": "/metadata/resourceVersion", "value": state.revision},
         ]
+        if state.cpu_limit:
+            operations.append({"op": "test", "path": prefix + "/cpu", "value": state.cpu_limit})
         if new_limit and not state.has_limits:
             operations.append({"op": "add", "path": prefix, "value": {"cpu": new_limit}})
         elif new_limit:
@@ -86,6 +88,26 @@ class CatalogCPUClient:
         if self.dry_run:
             args.append("--dry-run=server")
         self._run(*args)
+
+
+def restore_candidate(client, journal, lane, run_id):
+    """Reverse an interrupted candidate before the ordinary R06 fault restore."""
+    facts = {event["kind"]: event["payload"] for event in journal.events(run_id)}
+    intent = facts.get("candidate_cpu_intent")
+    if intent is None or "candidate_cpu_restored" in facts:
+        return
+    active = client.read(lane)
+    if (intent["lane"] != lane.name or active.uid != intent["uid"]
+            or active.cpu_request != intent["request"]):
+        raise RuntimeError("Catalog identity or CPU request changed during candidate validation")
+    if active.cpu_limit != intent["previous"]:
+        if not (active.cpu_limit == intent["target"] or (
+            active.cpu_limit and intent["target"]
+            and millicores(active.cpu_limit) == millicores(intent["target"])
+        )):
+            raise RuntimeError("Catalog CPU limit changed outside the candidate")
+        client.change(lane, active, intent["previous"])
+    journal.append(run_id, "candidate_cpu_restored", lane=lane.name)
 
 
 class CatalogCPUFault:
@@ -121,6 +143,7 @@ class CatalogCPUFault:
         saved = self._stored(run_id, lane)
         if saved is None:
             return
+        restore_candidate(self.client, self.journal, lane, run_id)
         active = self.client.read(lane)
         self._expected(active, saved, saved["target"])
         original = saved["previous"]["cpu_limit"]
