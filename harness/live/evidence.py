@@ -361,6 +361,7 @@ class Evidence:
         self.observer = observer
         self.cpu = {}
         self.signals = defaultdict(set)
+        self.checkout = {}
 
     def publish(self):
         now = time.time()
@@ -370,8 +371,12 @@ class Evidence:
                           else pool.submit(cpu_counters, self.client, self.lane))
             lock_result = pool.submit(observer_lock_wait if self.observer else waiting, self.client, self.lane)
             report_result = pool.submit(samples, self.client, self.lane, since="150s")
-            obj = self.client._get(self.lane, OBSERVER_EVIDENCE if self.observer else LEGACY_EVIDENCE)
-            reported = report_result.result()
+            config_result = pool.submit(self.client._get, self.lane,
+                                        OBSERVER_EVIDENCE if self.observer else LEGACY_EVIDENCE)
+            # kubectl logs only reads the current file. Keep samples seen before they are eligible to join.
+            self.checkout = {start: rows for start, rows in merge_samples(self.checkout, report_result.result()).items()
+                             if now - MAX_WINDOW_AGE <= start <= bucket}
+            obj = config_result.result()
             try:
                 counters = cpu_result.result()
                 if self.observer:
@@ -386,8 +391,8 @@ class Evidence:
                 self.signals[bucket].add("postgres.accounting_row_lock_wait")
         data = json.loads(obj.get("data", {}).get("evidence.json", "{}"))
         new = {key: value for key, value in data.items() if int(key) >= bucket - 150}
-        fresh = {start: rows for start, rows in reported.items()
-                 if now - MAX_WINDOW_AGE <= start <= now - 48 and "receipts" not in new.get(str(start), {})}
+        fresh = {start: rows for start, rows in self.checkout.items()
+                 if start <= now - 48 and "receipts" not in new.get(str(start), {})}
         if fresh:
             rows = [row for samples_at_start in fresh.values() for row in samples_at_start]
             with ThreadPoolExecutor(max_workers=4) as pool:
