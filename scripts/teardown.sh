@@ -133,6 +133,9 @@ if [[ -n $state ]]; then
     scripts/terraform.sh destroy -input=false -auto-approve
 fi
 if [[ -n $cluster_info ]]; then
+    # Preserve the maintenance policy while Gateway and Terraform cleanup run.
+    # Deleting the owned cluster also removes its node pools and exclusions.
+    printf 'Delete K656 GKE, its node pools, maintenance window, and pilot and official exclusions.\n'
     gc container clusters delete "$cluster" --zone="$zone"
 fi
 

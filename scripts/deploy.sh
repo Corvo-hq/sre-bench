@@ -55,26 +55,31 @@ case "${1:-}" in
     lanes)
         archive=$(chart opentelemetry-demo 0.42.8 c2036741c35424e26bace06471c342f82e4ebcae7a1d2afebb72bd9b427c0aa6 \
             https://github.com/open-telemetry/opentelemetry-helm-charts/releases/download)
+        bash scripts/provision.sh lane-pools
         kube wait --for=condition=Established crd/gateways.gateway.networking.k8s.io \
             crd/httproutes.gateway.networking.k8s.io crd/healthcheckpolicies.networking.gke.io --timeout=15m
         python3 infra/render.py edge | kube apply -f -
+        rendered=$(mktemp -d "$cache/lane.XXXXXX")
+        trap 'rm -rf -- "$rendered"' EXIT
+        for lane in lane-01 lane-02; do
+            python3 infra/render.py lane --chart "$archive" --lane "$lane" >"$rendered/$lane.yaml"
+            python3 infra/render.py partition --group namespace <"$rendered/$lane.yaml" | kube apply -f -
+        done
+        bash scripts/lane-placement.sh --apply
         for lane in lane-01 lane-02; do
             namespace="sre-bench-$lane"
-            rendered=$(mktemp "$cache/lane.XXXXXX")
-            trap 'rm -f "$rendered"' EXIT
-            python3 infra/render.py lane --chart "$archive" --lane "$lane" >"$rendered"
-            python3 infra/render.py partition --group namespace <"$rendered" | kube apply -f -
             bash scripts/lane-credentials.sh "$namespace" ensure
-            python3 infra/render.py partition --group infrastructure <"$rendered" | kube apply -f -
+            python3 infra/render.py partition --group infrastructure <"$rendered/$lane.yaml" | kube apply -f -
             bash scripts/lane-credentials.sh "$namespace" install
-            python3 infra/render.py partition --group db-clients <"$rendered" | kube apply -f -
+            python3 infra/render.py partition --group db-clients <"$rendered/$lane.yaml" | kube apply -f -
             bash scripts/lifecycle-rbac.sh "$namespace"
-            for application in accounting product-catalog; do
-                kube -n "$namespace" rollout status "deployment/$application" --timeout=5m
-            done
-            rm -f "$rendered"
-            trap - EXIT
+            workloads=$(kube -n "$namespace" get deployment,statefulset -l "$labels" -o name)
+            while IFS= read -r workload; do
+                kube -n "$namespace" rollout status "$workload" --timeout=8m
+            done <<<"$workloads"
         done
+        bash scripts/lane-placement.sh --retire-default
+        bash scripts/lane-placement.sh --verify
         kube -n sre-bench-edge wait --for=condition=Programmed gateway/sre-bench --timeout=20m
         ;;
     observability)
