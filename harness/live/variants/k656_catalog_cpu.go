@@ -43,14 +43,21 @@ func k656ObserveCatalogCPU(ctx context.Context) {
 			if err != nil || before > after || before/15000 != after/15000 {
 				continue
 			}
+			counts := make(map[string]uint64, 2)
 			for _, line := range strings.Split(string(stat), "\n") {
 				key, value, _ := strings.Cut(line, " ")
-				if key == "nr_throttled" {
+				if key == "nr_throttled" || key == "nr_periods" {
 					if count, err := strconv.ParseUint(value, 10, 64); err == nil {
-						fmt.Printf("K656_OBS_11 %s %d %d %d\n", series, after, limit, count)
+						counts[key] = count
 					}
-					break
 				}
+			}
+			throttled, ok := counts["nr_throttled"]
+			periods, paired := counts["nr_periods"]
+			if ok && paired {
+				fmt.Printf("K656_OBS_11 %s %d %d %d %d\n", series, after, limit, throttled, periods)
+			} else if ok {
+				fmt.Printf("K656_OBS_11 %s %d %d %d\n", series, after, limit, throttled)
 			}
 		}
 	}

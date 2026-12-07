@@ -292,18 +292,53 @@ def throttled_windows(previous, current):
     return windows
 
 
-def catalog_cpu_samples(lines):
+def catalog_cpu_frames(lines):
     for line in lines:
         marker, payload = observation_line(line)
         if marker != "CATALOG_CGROUP_CPU":
             continue
         try:
-            series, stamp, limit, counter = payload.split()
+            series, stamp, limit, counter, *extra = payload.split()
             stamp, limit, counter = int(stamp), int(limit), int(counter)
+            periods = int(extra[0]) if len(extra) == 1 else None
         except ValueError:
             continue
-        if stamp > 0 and limit >= 0 and counter >= 0:
-            yield series, stamp, limit, counter
+        if stamp > 0 and limit >= 0 and counter >= 0 and len(extra) <= 1 and (periods is None or periods >= 0):
+            yield series, stamp, limit, counter, periods
+
+
+def catalog_cpu_samples(lines):
+    for series, stamp, limit, counter, _ in catalog_cpu_frames(lines):
+        yield series, stamp, limit, counter
+
+
+def catalog_cfs_windows(frames, start, end):
+    """Seal paired counter deltas for each complete 15-second SLO window."""
+    if start % 15 or end % 15 or start >= end:
+        raise ValueError("Expected complete 15-second CFS windows")
+    buckets = defaultdict(set)
+    for frame in frames:
+        series, stamp, limit, throttled, periods = frame
+        if start * 1000 <= stamp < end * 1000 and limit > 0 and periods is not None:
+            buckets[stamp // 15_000 * 15].add(frame)
+    windows = []
+    for bucket in range(start, end, 15):
+        rows = sorted(buckets[bucket], key=lambda row: row[1])
+        if (len(rows) < 2 or rows[-1][1] - rows[0][1] < 10_000
+                or len({(row[0], row[2]) for row in rows}) != 1):
+            raise ValueError(f"Missing or mixed Catalog CFS samples in window {bucket}")
+        for left, right in zip(rows, rows[1:]):
+            if right[1] <= left[1] or not 0 <= right[3] - left[3] <= right[4] - left[4]:
+                raise ValueError(f"Invalid Catalog counter sequence in window {bucket}")
+        series, first, quota, initial_throttled, initial_periods = rows[0]
+        _, last, _, final_throttled, final_periods = rows[-1]
+        if final_periods <= initial_periods:
+            raise ValueError(f"No Catalog CFS periods in window {bucket}")
+        windows.append(dict(start=bucket, series=series, quota_us=quota, first_ms=first, last_ms=last,
+                            throttled=final_throttled - initial_throttled, periods=final_periods - initial_periods))
+    if len({(row["series"], row["quota_us"]) for row in windows}) != 1:
+        raise ValueError("Catalog cgroup or quota changed during the sealed observation")
+    return windows
 
 
 def catalog_throttled_windows(lines):

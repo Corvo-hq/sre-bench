@@ -65,7 +65,7 @@ P02 正式輪次暫停，直到單輪 `grafana.sock` adapter 能以受限的 `PO
 
 | 用戶端 | 實測的 Anthropic 請求 |
 | --- | --- |
-| P01 OpenSRE `custom-anthropic` | `POST /v1/messages`，bearer、`anthropic-version: 2026-10-21`，無 beta。使用 stream、文字 system blocks、cache control 和本機工具。固定版寫死 `max_tokens=25000`，gateway 將該固定值收至共用的 12,000 上限。已知內建工具經逐項驗證，當輪未授權者移除，授權工具去除 `defer_loading: true` 以本機 custom tool 直接宣告。未知工具整筆拒絕。 |
+| P01 OpenSRE `custom-anthropic` | `POST /v1/messages`，bearer、`anthropic-version: 2026-10-21`，無 beta。使用 stream、文字 system blocks、cache control 和本機工具。固定版寫死 `max_tokens=25000`，gateway 將單次請求限制為 4,096，以便在全輪 12,000 輸出 token 額度內完成多次工具呼叫。已知內建工具經逐項驗證，當輪未授權者移除，授權工具去除 `defer_loading: true` 以本機 custom tool 直接宣告。未知工具整筆拒絕。 |
 | P02 Nuphos runtime `0.1.90-claude-code` | ACP stdout／stdin 啟動，`POST /v1/messages?beta=true`、2023-06-01、`x-api-key`。停用 experimental beta、tool search 與 Claude.ai MCP 後，beta 剩 `claude-code-20250219`、`interleaved-thinking-2025-05-14`、`effort-2025-11-24`。送 adaptive thinking、`output_config.effort`、`metadata.user_id` 和本機工具。已授權的 `Bash`、`Skill` 移除 SDK 宣告的固定 JSON Schema 方言 URI，仍拒絕 schema 的外部參照。 |
 | P03 Claude Code `2.1.337` ＋ SigNoz MCP | 提示從 stdin 送入，`POST /v1/messages?beta=true`、2023-06-01、`x-api-key`。除 P02 的三個 beta，另送 `context-management-2025-06-27` 與 `thinking-token-count-2026-05-13`。送 adaptive thinking、effort、`metadata.user_id` 及固定 `clear_thinking_20251015`／`keep: all` context edit。 |
 | P04 HolmesGPT／LiteLLM | `POST /v1/messages`、2023-06-01、`x-api-key`，無 beta。使用 `tool_choice: auto`、近零 temperature 及單輪工具。單輪 `MODEL_LIST_FILE_LOCATION` 的模型項使用 gateway `api_base` 和 `max_tokens: 4096`，停用 `internet`、`connectivity_check` 和 `bash` toolsets。 |
@@ -90,7 +90,7 @@ R06 的基準包括 `deploy/k8s/product-catalog.yaml`，其中 `spec.template.sp
 
 ### PR 與套用
 
-私有 `Corvo-hq/sre-bench-sandbox` 由專用 GitHub App 寫入。產品只取得唯讀 checkout 和可提交 diff 的單輪能力，App installation token 留在代理。代理使用最小的 `contents:write` 和 `pull_requests:write`，只允許基於本輪固定 base 建候選 branch 和 PR，保護預設分支並禁止合併。產品看不到其他輪的 branch、PR 或 Git history。核對 repo、base、head 與當輪能力。拒絕 CI 工作流、部署腳本、秘密、任意基礎設施、刪除 workload 或遮蔽告警。可修改的 Kubernetes manifest／Helm values 路徑及欄位依前述各機制固定的 allowlist。 [GitHub App installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
+`Corvo-hq/sre-bench-sandbox` 為公開 repo。`main` 必須走 PR，禁止強推與刪除。專用 GitHub App 只安裝在這一個 repo，授予 `Contents: read` 和 `Pull requests: write`。產品只取得唯讀 checkout 和提交 diff 的單輪能力，App installation token 留在提案代理。受信維運者以獨立身分審查並推送已去敏的固定 base 與候選 head，App 核對 repo、完整 SHA、base、head 與單輪能力後建立 PR。候選保留供審查，禁止合併。由於 GitHub 公開各分支及 PR 的內容，公開前檢查整段歷史與候選內容，只輸出獲准公開的 app 原始碼、最小部署設定與允許的修正 diff。敏感欄位、holdout、控制元件、完整產品回應及 journal 留在私有環境。產品隔離網路禁止連 GitHub，checkout 也不附其他輪的分支、PR 或 Git 物件。拒絕 CI 工作流、部署腳本、秘密、任意基礎設施、刪除 workload 或遮蔽告警。可修改的 Kubernetes manifest／Helm values 路徑及欄位依前述各機制固定的 allowlist。 [GitHub App installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app) · [GitHub refs 寫入權限](https://docs.github.com/en/rest/git/refs#create-a-reference)
 
 由 coordinator 在同一 Lease 下驗證固定的 PR head。先 render 並正規化 base 和 head，計算實際變更，只把經過欄位級審查的差異套到仍處於注入狀態的 live 物件。以 UID、resourceVersion 和當前欄位值做 compare-and-swap；衝突時停下查明狀態。空差異不造成資源寫入。即使提交原始健康 manifest，也只會套用合規 delta，整份宣告只供比對，不用於驗證階段的 reload。記錄候選 head、render 雜湊、套用前 runtime 狀態、允許的差異及實際生效值。程式候選用事先雜湊驗證的相依項在無網路、無憑證、無宿主掛載的隔離 builder 建置；獨立且受信的發布步驟將映像送到核准的 registry，以 digest 只套到本輪 lane，並記錄建置 provenance。
 
@@ -109,14 +109,36 @@ R06 的基準包括 `deploy/k8s/product-catalog.yaml`，其中 `spec.template.sp
 
 | 核准項目 | 首輪成本與範圍 |
 | --- | --- |
-| 模型與 UX | 建議每產品每輪上限 USD 2，四輪合計 8，接線 smoke 共 1，CLI／UI computer use 各產品 0.50、共 2，模型與 UX 上限 USD 11。以 `claude-sonnet-4-6` 的每百萬 input USD 3、output USD 15 及實際 cache 費率計算。每次呼叫以最壞情況原子預留成本再扣實際 receipt，避免並行請求超支。 [Anthropic 定價](https://platform.claude.com/docs/en/about-claude/pricing) |
+| 模型與 UX | H322 核准 P01–P04 每產品每輪 USD 2，四輪合計 USD 8。接線 smoke 共 USD 1，CLI／UI computer use 各產品 USD 0.50、共 USD 2，模型與 UX 上限 USD 11。 [Anthropic 定價](https://platform.claude.com/docs/en/about-claude/pricing) |
 | 單 lane SigNoz 容量 | A 的產品組合已確認。以既有核准容量可獨立運作且不影響基線為優先。若需追加獨立 node 與磁碟，按既有台灣區 `n2-standard-4` 加 30 GiB 磁碟約 USD 5.45／日估算，6 小時約 USD 1.36，含附加儲存／日誌預留建議上限 USD 2、最多 6 小時。隔離實例完成後拆除，P02 的官方 SigNoz MCP traces 替代需在預演證明原生缺項後另行核准，使用同一隔離實例容量與時限。未核准追加費用且無可用容量便暫停依賴該實例的輪次。連同模型與 UX 首輪最多 USD 13，約占共用 USD 350 的 3.7%；開跑仍檢查共用預算餘額，既有基礎設施分攤另列。 [既有費用估算](../scripts/cost-report.sh) · [Compute Engine 價格](https://cloud.google.com/products/compute/pricing) |
-| GitHub | 需組織管理員核准新建單一私有 `sre-bench-sandbox`、安裝僅限此 repo 的 GitHub App，以及設定受保護分支與審查身分。 |
+| GitHub | H324 核准公開 `sre-bench-sandbox` 及 `main` 保護。組織管理員安裝僅限此 repo 的專用 GitHub App。候選 branch 由受信維運者審查後代推。 |
 | 產品帳號與 Slack | OpenSRE 官方互動式 CLI 需要有效的託管帳號，且首次執行會啟用託管模型。首輪只驗本機 BYO 的 headless CLI，互動式 CLI 標「待核准」。Nuphos 本機測試團隊和測試帳號、SigNoz 單 lane viewer、可選 Robusta 託管 UI 皆需各自核准；若 Nuphos runtime 需要第三方 OAuth 或付費方案則暫停。Slack workspace、外部 SaaS 和額外付費各自核准，首輪以私有測試 webhook 為預設。P03 走 API 計量，使用既有 Secret 參照，無 Claude Code 訂閱需求。 [OpenSRE 帳號與首啟要求](https://github.com/Tracer-Cloud/opensre/blob/214e4a4c6d4756092687378dd41b7841398bf0ad/README.md) |
 
-模型 gateway 若無法在剩餘額度內原子預留下一次呼叫，回 `budget_exhausted` 並停止該輪新模型請求。Journal 記錄截止 UTC、階段、已扣用量及餘額，兩站標「額度截止」並保留已收到的輸出。截止前已提交的 RCA 照常獨立評分，缺輸出列為額度截止，與提交後未命中分開呈現。照常回復及清理。
+P01–P04 的原生產品共用同一套金額守衛。以 H322 核准的 USD 2 單輪上限及 `claude-sonnet-4-6` 標準單價計算，每百萬 token 的未快取輸入 USD 3、5 分鐘快取寫入 USD 3.75、1 小時快取寫入 USD 6、快取讀取 USD 0.30、輸出 USD 15。快取權重分別為 1.25、2、0.10。若回執只給快取寫入總量，按 1 小時單價保守計。每筆回執費用向上取整至微美元。 [Anthropic 定價](https://platform.claude.com/docs/en/about-claude/pricing)
 
-預演以相同模型、工具設定與額度量測各產品首次請求的 input tokens（含系統提示詞與工具定義）、工具往返成本及 10 分鐘內預估可用的調查步數，兩站列出首次 input tokens 和實際工具步數。若預演顯示有產品在 10 分鐘診斷窗內預期必達上限，正式開跑前提出適用四者的新共同額度，於 USD 350 共用預算內重算並取得核准。正式輪次途中沿用固定額度。
+Gateway 以供應商估計的輸入 token 數 `n` 預留 `2 × (ceil(1.10 × n) + 32)` 個基本輸入 token 的費用，另加請求 `max_tokens` 的全額輸出費用。原子檢查本輪已扣款、未結算預留與新預留的合計，並同時檢查首輪 USD 13 及共用 USD 350 餘額。收到回執後改扣實際金額，缺回執時以全額預留計入守衛。共用軌 demo 沿用原本的 token 守衛。
+
+H322 首輪上限為 USD 13。原生產品模型合計 USD 8（每輪 USD 2）、接線 smoke USD 1、UX USD 2，合計 USD 11。為首輪另建的單 lane SigNoz 隔離容量另有 USD 2 上限。既有叢集運轉費與預留由共用 USD 350 守衛檢查。共用守衛計算叢集累計費、24 小時預留及共用模型帳。雲端沒有 billing export 時，資源清單估算會依目前費率重算叢集累計值。節點數改變可能重估過往支出，影響共用守衛的餘額。
+
+私有 journal 以首筆 `product_campaign_started` 固定 H322 起點，重啟沿用。第一次可用 `--campaign-start UTC` 指定核准時間，且不得晚於 journal 內最早的原生輪次。未指定時，沿用最早原生輪次取得 Lease 的時間。新 journal 從首次額度檢查或追加支出預留開始。起點之後原生模型請求以受理時間入帳，回執結算前或無回執皆計全額預留。既有輪次由私有 journal 的版本驗證事件辨識，新請求直接標記產品。
+
+Runner 在取得 lane Lease 前，同時檢查 H322 及 USD 350 共用守衛是否各有完整的 USD 2 餘額。通過即在 journal 為該 run 保留 USD 2。後續請求逐筆結算，模型帳和本輪尚未動用的預留合計維持 USD 2，其他輪次的開跑檢查與模型請求會扣除這筆預留。任一守衛餘額不足或暫停，寫入私有 `product_round_budget` 的 `admitted=false`、原因、所需額度及當時餘額，退出且不佔 lane。輪次離開時釋放未動用的預留，已受理的請求仍以回執或原預留計費。如果程序被強制終止，確認該 runner 已停止後，可用下方指令釋放它的預留。共用守衛也會持續檢查後續費用樣本。
+
+使用同一本 owner-only journal，在開始付費的 smoke、UX、或追加 SigNoz 容量前登記預留。沿用費用 ID 可安全重試。以實際費用結算，取消或未發生費用時結算為 0。金額單位為微美元。已由原生 gateway 自動入帳的請求只計一次。
+
+```sh
+python -m harness.product_budget JOURNAL reserve EXPENSE_ID signoz_capacity 2000000
+python -m harness.product_budget JOURNAL settle EXPENSE_ID 1360000
+python -m harness.product_budget JOURNAL release-stopped-round RUN_ID
+```
+
+上述 `reserve` 也接受 `smoke` 或 `ux`，首筆可帶 `--campaign-start UTC`。以原先規劃回報的約 USD 5.60 對帳，既有叢集三小時估算 USD 4.246162 由共用守衛計算，USD 1.10 是當時的規劃預留。兩輪的 H322 模型費為 USD 0.250995，含中斷呼叫的完整預留 USD 0.134904；當時 SigNoz VM 因配額未建立，追加容量費為 USD 0。
+
+額度用完時，模型 gateway 回 HTTP 400，Anthropic 格式的 `error.type` 為 `budget_exhausted`，並停止該輪接受新模型請求。私有 journal 的 `model_budget_rejected` 記錄首次截止 UTC、授予產品能力前的預檢或調查階段、回執確認的各類 token、守衛已扣金額、未結算預留、已完成工具步數及單輪／首輪／共用餘額。逐輪摘要和 v2 草稿用第一筆截止事件寫入 `outcome=budget_exhausted` 與 `budget_exhausted_at`。用量與費用涵蓋截止前已受理的請求，包含截止後才結算的回執。截止前已提交的 RCA 照常獨立評分。雲端取樣過期或帳目待對帳時，gateway 暫停新請求並回 HTTP 503。守衛恢復後可在原輪繼續。調查若在守衛最後一次暫停後結束，且沒有暫停之後受理並成功結算的請求，私有 journal 保守標為 harness 失敗，待確認後重跑。故障照常還原及清理。
+
+健康清理並交還 Lease 後，可用 `python -m harness.product_results JOURNAL RUN --round N --pricing-at UTC` 從唯讀 journal 產生 `pending_review` 的 v2 草稿。費率時間取該輪的記錄。草稿的 RCA 文字留空，若有保留診斷，審閱時須填入已去敏的實際 RCA 才能送審發布至兩站。 [v2 格式與發布](report-site.md)
+
+預演以相同模型、工具設定與額度量測各產品首次請求的 input tokens（含系統提示詞與工具定義）、工具往返成本及 10 分鐘內預估可用的調查步數。預演記錄實際已用金額、截止時餘額及完成的工具步數。單次請求按最壞情況預留，若剩餘額度不足以涵蓋下一筆預留，便可能在累計扣款達 USD 2 前截止。兩站列出首次 input tokens 和實際工具步數。若預演顯示有產品在 10 分鐘診斷窗內預期必達上限，任何適用四者的額度調整都須在正式輪前提出，在首輪及共用預算內重算並另行取得核准。正式輪次途中沿用固定額度。
 
 ## 評分與量測
 
@@ -148,6 +170,30 @@ Computer use 在正式輸出封存後操作同一已完成事件和角色，依�
 
 ## 呈現及交付閘門
 
-`bench-cases.corvoai.io` 逐題、逐產品呈現診斷原文、PR、通知、判準、工具與資料限制、觸發類型、速度、token、費用、額度截止與版本。按訊號列實際使用的 connector、資料來源、原生覆蓋缺項與替代方案。控制台唯讀顯示同一份已核准的正式逐輪結果與資料時間。兩站的 P03 固定標 **Claude Code ＋ SigNoz MCP** 並列兩者及 SigNoz 版本，`demo-v1` 獨立顯示。沿用同一份有版本的結果與 run ID。審查去敏後以純文字呈現原文，私有 sandbox PR 和完整逐輪結果沿用 Access，匿名頁只提供核准公開的內容。保留失敗、缺項與逾時。 [既有報告站](report-site.md)
+`bench-cases.corvoai.io` 逐題、逐產品呈現診斷原文、PR、通知、判準、工具與資料限制、觸發類型、速度、token、費用、額度截止與版本。按訊號列實際使用的 connector、資料來源、原生覆蓋缺項與替代方案。控制台唯讀顯示同一份已核准的正式逐輪結果與資料時間。兩站的 P03 固定標 **Claude Code ＋ SigNoz MCP** 並列兩者及 SigNoz 版本，`demo-v1` 獨立顯示。沿用同一份有版本的結果與 run ID。審查去敏後以純文字呈現原文，完整逐輪結果沿用 Access，匿名頁只提供核准公開的內容。公開 sandbox PR 只含經審查的部署差異。保留失敗、缺項與逾時。 [既有報告站](report-site.md)
 
 設計合併和相關帳號／費用核准後才安裝。開跑前逐產品通過版本、隔離、真實告警、工具覆蓋、模型 receipts、PR 權限、負對照及回復 smoke。先完成 R06 四輪及兩站顯示驗收，再擴大題庫。
+
+### Runner 告警介面
+
+`ProductInvestigation` 由持有 lane Lease 的 `harness.live.pilot.pilot` 呼叫。注入前確認本 lane 的 CheckoutLatency 沒有 pending 或 firing，資格確認後等待 Prometheus 的第一個 firing 樣本和該產品選用的原生 webhook。Coordinator 使用 `RunService` 的 `/webhooks/products/alertmanager` 與 `/webhooks/products/signoz`，兩條路各有 Bearer capability。Webhook 來源時間一律轉 UTC，原生收件與參考 firing 各自寫 journal。每輪最多派送一次，P01/P03 給 stdin、P02 給原生 trigger JSON、P04 給唯讀 Alertmanager 回應。產品啟動介面同時收到相對 firing 的 RCA／PR 截止和 Lease 檢查函式。 [Prometheus firing 時間序列](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/) · [SigNoz webhook](https://signoz.io/docs/alerts-management/notification-channel/webhook/)
+
+`local_prometheus(port)` 讀取受信任的 loopback 轉送，只送 `GET /api/v1/query`。正式啟動時，coordinator 與產品的轉送分開。告警來源只轉送各自的 webhook 路徑，依原生 receiver 設定個別憑證。先確認每條路都送出帶 `srebench_lane`、`slo=checkout_latency` 的 `CheckoutLatency` firing，再進入正式輪次。本機預演以 HTTP 假 Prometheus 和原生 webhook 走同一個 runner hook，確認原生 CLI 啟動後只將該輪候選交給驗證介面。
+
+Lane publisher 將獨立 SLO 的同一批 checkout 樣本以 OTLP counter、histogram 送到本 lane 的 collector，保留 `outcome` 和 `run_id`。正式注入前以該 run 在 Prometheus 核對 5 分鐘成功樣本數達 30、p95 不高於 750 ms，並查 lane 無 pending 或 firing。Coordinator 讀既有 Alertmanager receiver 的收件時間，按 lane、開始時間與指紋選取本輪 firing。
+
+### R06 候選驗證介面
+
+`harness.live.product_candidate.CandidateVerifier` 接收 coordinator 取得的固定 PR base/head、完整變更路徑及正規化的 Deployment render。GitHub App 與 render 憑證留在進程外的提案代理。驗證器只接受 Catalog CPU limit 的差異，要求同 run 的原生告警和預先封存的 600 秒基線。Runner 先透過 `ProductInvestigation.seal_baseline` 接收獨立取樣，再用 `verify_candidate` 接收當輪的候選。正式取樣要提供每個 15 秒窗的 offered load、SLO 樣本數、健康／breach、同 Pod 世代的 CFS 分子／分母，以及 rollout 後所有就緒 Pod 的實際限制。既有只回報正向 throttling 的 pilot 資料不足以計算比例。缺分母、窗不連續、降載、重啟對照回穩或訂單對帳未完成時無法判定修正有效。
+
+首輪四個產品用同一個有限的 Catalog 健康 CPU cap。預演選定整數 millicores 並固定在 cohort 設定，以 `ProductInvestigation.healthy_cpu_millicores` 傳給 runner。它必須高於注入值且不得低於原 CPU request。正式 runner 在共用 Lease 下記下原值並套用 cap，等 rollout 後先暖機，再依原 SLO 門檻跑足 600 秒。成對 CFS 取樣也須封存成功才可注入。換 cap 值需要重新驗收同一份 cohort 設定。
+
+CPU limit 寫入前以同一 Lease 核對 UID、resourceVersion、CPU request 和現有 cap，將 undo intent 寫進 journal。既有 R06 restore 先撤回候選，再撤回故障並在健康 cap 下確認恢復。最後回復輪前的 CPU 設定，核對讀回值並記入 `catalog_healthy_cpu_restored`。原設定沒有 CPU limit 時，journal 的 `observed` 為 `null`。清理需通過原設定的 300 秒健康窗後才釋放 Lease。中斷時用同一 run 執行 `harness.live.pilot_recovery recover`，從 journal 的 intent 辨認回復順序。正式結果等清理與 Lease 釋放完成才可發布。
+
+`harness.live.pilot --preflight-cpu-cap MILLICORES` 走同一套共用 Lease、暖機、原 600 秒驗收與還原，封存 40 個窗的成對 CFS 計數後結束。Catalog 變體每兩秒從同一次 `cpu.stat` 讀兩個計數。每窗以同一容器與 cap 的兩筆以上樣本計算增量，至少涵蓋 10 秒。可搭配 `--refresh-checkout-publisher` 只更新該 lane 的 publisher。正式輪次取得合格診斷後，App 若尚待安裝，coordinator 可用 `retain_pending_patch` 在私有目錄保留原產品候選 diff 及 base SHA，journal 記下雜湊與檔名，結果填「PR 待 App」。
+
+`harness.live.product_launch` 將上述輸入接到原生傳輸。P01/P03/P04 由既有隔離程序啟動器代跑固定 CLI 命令，P04 只將單輪的唯讀 Alertmanager origin 轉送到產品容器。P02 由 coordinator 對單輪 `alerts.sock` 發送一次原生 webhook，取得 2xx 後等待該 thread 的結果。失敗或逾時保留在該輪，禁止以同一輪重送觸發。假上游測試涵蓋 stdin、Unix socket、限單輪的 Alertmanager GET 與撤銷後拒絕。
+
+本機 CLI relay 以固定映像、無外部網路的 Docker namespace 啟動。Coordinator 透過獨立 Unix socket 發放模型及 sandbox MCP 的不同短效憑證，產品只從該 network namespace 的 loopback 連線。產品輸入目錄唯讀，socket 目錄只掛在 relay。每個遙測 socket 上游必須在交給 relay 前證明單 lane、時間窗與遮蔽規則。產品容器的原生 smoke 使用假上游驗證此傳輸。共用 Prometheus、Loki、Tempo 的原始端點只能供受信任的 coordinator 查核。
+
+App 尚未安裝時，sandbox MCP 可在單輪有效憑證下列出和讀取該輪 checkout 內的追蹤檔案，並保留一份可套用至固定 base 的候選 diff。此操作在私有目錄記錄雜湊及 base，結果為「PR 待 App」。正式 PR 建立、審查與套用仍使用本文件的權限及欄位驗證。

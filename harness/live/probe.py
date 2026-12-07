@@ -1,4 +1,5 @@
 """Publish synthetic black-box measurements without access to fault state."""
+from bisect import bisect_left
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -11,9 +12,11 @@ from urllib.request import Request, urlopen
 from uuid import UUID, uuid4
 
 if __package__:
+    from infra.otlp import counter, histogram_totals, payload, point, post
     from .api import LANE, LEDGER, OBSERVATIONS, STATUS, read, resource, update
 else:
     from api import LANE, LEDGER, OBSERVATIONS, STATUS, read, resource, update
+    from otlp import counter, histogram_totals, payload, point, post
 
 BUCKET = 15
 SAMPLE_MINIMUM = 12
@@ -25,6 +28,47 @@ CARD = {"creditCardNumber": "4432801561520454", "creditCardCvv": 123,
 ADDRESS = {"streetAddress": "1 Benchmark Way", "city": "Taipei", "state": "Taipei",
            "country": "TWN", "zipCode": "100"}
 FRONTEND = "http://frontend-proxy:8080"
+CHECKOUT_BOUNDS = (0.05, 0.1, 0.25, 0.5, 0.75, 1, 2, 5)
+NANOSECONDS = 1_000_000_000
+
+
+class CheckoutMetrics:
+    def __init__(self):
+        self.last_bucket = -1
+        self.generation = None
+
+    def observe(self, bucket, generation, orders):
+        if bucket <= self.last_bucket:
+            return
+        if generation != self.generation:
+            self.generation = generation
+            self.started = bucket * NANOSECONDS
+            self.buckets = [0] * (len(CHECKOUT_BOUNDS) + 1)
+            self.error_count = 0
+            self.duration_sum = 0
+        for order in orders:
+            if order["order"]:
+                duration = order["latency"]
+                self.buckets[bisect_left(CHECKOUT_BOUNDS, duration)] += 1
+                self.duration_sum += duration
+            else:
+                self.error_count += 1
+        self.last_bucket = bucket
+        ended = (bucket + BUCKET) * NANOSECONDS
+        success = point(generation, self.started, ended, outcome="success")
+        error = point(generation, self.started, ended, outcome="error")
+        metrics = [
+            counter("srebench.checkout.requests", [
+                dict(success, asInt=str(sum(self.buckets))), dict(error, asInt=str(self.error_count)),
+            ]),
+            histogram_totals("srebench.checkout.duration", success, self.buckets,
+                             self.duration_sum, CHECKOUT_BOUNDS),
+        ]
+        try:
+            post("metrics", payload("checkout-probe", metrics))
+        except (OSError, ValueError, RuntimeError) as error:
+            # A later cumulative sample includes these counts when export resumes.
+            print(f"Checkout metric export deferred: {type(error).__name__}", flush=True)
 
 
 def http(url, body=None, headers=None):
@@ -156,12 +200,13 @@ def window(start, orders, quotes, payments, ledger, signals, payment_failures):
                        "accidental_payment": accidental_payment, "payment_failures": payment_failures}}
 
 
-def publish(bucket, generation, orders, quotes):
+def publish(bucket, generation, orders, quotes, offered, metrics):
     evidence = read(resource(LEDGER), "evidence.json", {}).get(str(bucket), {})
     if "receipts" not in evidence and time.time() < bucket + BUCKET + 90:
         return False
     value = window(bucket, orders, quotes, evidence.get("receipts"), evidence.get("orders"),
                    evidence.get("signals", []), evidence.get("payment_failures", 0))
+    value["counts"].update(offered)
     value["generation"] = generation
     observed = resource(OBSERVATIONS)
     history = {row["start"]: row for row in read(observed, "windows.json", [])
@@ -169,6 +214,7 @@ def publish(bucket, generation, orders, quotes):
     history[bucket] = value
     update(observed, "windows.json", [history[key] for key in sorted(history)])
     print("OBSERVATION " + json.dumps(value), flush=True)
+    metrics.observe(bucket, generation, orders)
     return True
 
 
@@ -181,6 +227,7 @@ def main():
     sample = 0
     publication = None
     retry_at = 0
+    metrics = CheckoutMetrics()
     slots = BoundedSemaphore(96)
     with ThreadPoolExecutor(max_workers=24) as pool, ThreadPoolExecutor(max_workers=1) as publisher:
         def submit(task, *args):
@@ -205,21 +252,23 @@ def main():
                 except (OSError, ValueError, KeyError, RuntimeError):
                     pass
                 if generation is not None:
-                    work[start] = (generation, [], [])
+                    work[start] = (generation, [], [], {"checkout_offered": 0, "browse_offered": 0,
+                                                        "load_dropped": 0})
             interval = 1 / 6 if traffic == "checkout-step" else 0.5
             # Recover from a scheduling pause without issuing a catch-up burst.
             next_sample = max(next_sample + interval, monotonic + interval / 2)
             regular_sample = traffic != "checkout-step" or sample % 3 == 0
             sample += 1
             if start in work:
-                sample_generation, orders, quotes = work[start]
+                sample_generation, orders, quotes, offered = work[start]
                 product_index = 0 if traffic == "checkout-step" else len(orders) % len(PRODUCTS)
-                product = PRODUCTS[product_index]
-                if order := submit(checkout, sample_generation, product):
-                    orders.append(order)
-                if burst := CHECKOUT_BURSTS.get(traffic):
-                    orders.extend(result for _ in range(1, burst)
-                                  if (result := submit(checkout, sample_generation, PRODUCTS[0])))
+                for index in range(CHECKOUT_BURSTS.get(traffic, 1)):
+                    product = PRODUCTS[product_index if index == 0 else 0]
+                    offered["checkout_offered"] += 1
+                    if order := submit(checkout, sample_generation, product):
+                        orders.append(order)
+                    else:
+                        offered["load_dropped"] += 1
                 if traffic == "shipping-peak" and int(now * 2) % 2 == 0:
                     quotes.extend(result for _ in range(6) if (result := submit(shipping)))
                 elif traffic == "quote-expiry" and int(now * 2) % 8 == 0:
@@ -231,7 +280,9 @@ def main():
                     quotes.append(quote)
                 if traffic in {"browse-peak", "browse-step"}:
                     for _ in range(17 if traffic == "browse-step" else 7):
-                        submit(http, f"{FRONTEND}/api/products?currencyCode=USD")
+                        offered["browse_offered"] += 1
+                        if submit(http, f"{FRONTEND}/api/products?currencyCode=USD") is None:
+                            offered["load_dropped"] += 1
             if publication and publication[1].done():
                 bucket, result = publication
                 try:
@@ -242,7 +293,7 @@ def main():
                     print(f"Observation publish deferred: {type(error).__name__}", flush=True)
                 publication = None
                 retry_at = time.monotonic() + 1
-            for bucket, (sample_generation, old_orders, old_quotes) in list(work.items()):
+            for bucket, (sample_generation, old_orders, old_quotes, offered) in list(work.items()):
                 if now >= bucket + BUCKET + 6 and all(f.done() for f in old_orders + old_quotes):
                     if bucket not in logged:
                         print("\n".join("CHECKOUT " + json.dumps({"window": bucket, "generation": sample_generation,
@@ -250,8 +301,9 @@ def main():
                         logged.add(bucket)
                     if publication is None and monotonic >= retry_at and now >= bucket + BUCKET + 42:
                         publication = (bucket, publisher.submit(publish, bucket, sample_generation,
-                                                                [f.result() for f in old_orders],
-                                                                [f.result() for f in old_quotes]))
+                                                               [f.result() for f in old_orders],
+                                                               [f.result() for f in old_quotes], offered.copy(),
+                                                               metrics))
 
 
 if __name__ == "__main__":

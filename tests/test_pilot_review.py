@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 from harness.evidence import Snapshot
-from harness.live.coordination import writer
-from harness.live.lane_lease import LaneLease
+from harness.live.coordination import file_lock, writer
+from harness.live.lane_lease import LaneLease, LeaseBusy
 from harness.live.pilot import verify_cleanup
 from harness.live import agent_isolation, evidence, pilot_queue, pilot_recovery, report
 from harness.runner import Case, Run, Runner
@@ -198,6 +198,19 @@ class ReviewedPilotTests(unittest.TestCase):
                 clients.assert_not_called()
             releases = [row["payload"] for row in journal.events(run) if row["kind"] == "pilot_lease_released"]
             self.assertEqual(releases, [{"source": "pilot-recovery", "lane": self.lane.name}])
+
+    def test_pilot_recovery_cannot_take_over_a_live_local_writer(self):
+        with TemporaryDirectory() as directory:
+            journal = Journal(Path(directory) / "journal.sqlite")
+            run = "d" * 32
+            journal.append(run, "cluster_lease_intent", lane=self.lane.name)
+            args = SimpleNamespace(journal=journal.path, run=run, lane=self.lane)
+            with (file_lock(journal.path.parent / f"{self.lane.name}.lock"),
+                  patch.object(pilot_recovery, "lease_for"),
+                  patch.object(pilot_recovery, "writer") as acquire):
+                with self.assertRaises(LeaseBusy):
+                    pilot_recovery.recover(args)
+                acquire.assert_not_called()
 
     def test_formal_recovery_after_claim_before_sqlite_registration(self):
         with TemporaryDirectory() as directory:

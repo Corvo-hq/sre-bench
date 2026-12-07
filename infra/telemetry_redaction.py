@@ -35,13 +35,17 @@ TEXT_RULES = (
 COMPILED = tuple((re.compile(pattern, re.ASCII), replacement) for pattern, replacement in TEXT_RULES)
 
 
-def scrub(text):
+def redact_text(text):
     if not isinstance(text, str):
         return ""
-    # Run redaction on the whole value so a sensitive value cannot straddle the output limit.
     for pattern, replacement in COMPILED:
         text = pattern.sub(replacement, text)
-    return text[:2048]
+    return text
+
+
+def scrub(text):
+    # Run redaction on the whole value so a sensitive value cannot straddle the output limit.
+    return redact_text(text)[:2048]
 
 
 def collector_scrub(path, function="replace_pattern", extra=""):

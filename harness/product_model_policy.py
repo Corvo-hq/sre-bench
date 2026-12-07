@@ -8,6 +8,7 @@ MESSAGE_FIELDS = {
     "top_p", "top_k", "stop_sequences", "stream", "output_config", "cache_control",
 }
 MAX_OUTPUT_TOKENS = 12_000
+OPENSRE_REQUEST_OUTPUT = 4_096
 CLAUDE_CLIENTS = {"nuphos-claude", "signoz-agent"}
 CLAUDE_BETAS = {
     "claude-code-20250219",
@@ -29,6 +30,8 @@ OPENSRE_BUILTINS = frozenset("""
     session_goal_complete session_goal_set shell_run skill_view start_hosted_gateway
     stop_hosted_gateway stop_scheduled_loop tool_search update_plan work_task_add
     work_task_complete work_task_list work_task_prioritize work_task_schedule_checkin work_task_update
+    alertmanager_silences kubernetes_list_configmaps kubernetes_list_ingresses kubernetes_list_nodes
+    query_grafana_alert_rules query_grafana_annotations
 """.split())
 MODEL_ROUTES = {
     "/v1/messages": "/v1/messages",
@@ -132,41 +135,88 @@ class ProductModelPolicy:
         clean = {key: value for key, value in payload.items() if key in MESSAGE_FIELDS}
         if (self.product_id == "opensre" and type(clean.get("max_tokens")) is int
                 and clean["max_tokens"] == 25_000):
-            # This pinned SDK builder hardcodes its default. Keep the shared ceiling.
-            clean["max_tokens"] = MAX_OUTPUT_TOKENS
+            # The pinned SDK hardcodes this value. Budget for multiple tool turns
+            # within the shared cumulative output allowance.
+            clean["max_tokens"] = OPENSRE_REQUEST_OUTPUT
         tools = clean.get("tools", [])
         if not isinstance(tools, list):
             raise ProviderToolDisallowed("tool_declaration")
         declarations = {}
+        deferred = set()
         for tool in tools:
+            loads_on_search = (
+                self.product_id == "opensre" and isinstance(tool, dict) and tool.get("defer_loading") is True
+            )
             tool = self._declaration(tool)
             name = tool["name"]
             if name in declarations:
                 raise ProviderToolDisallowed("tool_declaration")
             declarations[name] = tool
-        names = self.tool_names & declarations.keys()
-        if "tools" in clean:
-            clean["tools"] = [tool for name, tool in declarations.items() if name in names]
-        if "tool_choice" in clean:
-            self._choice(clean["tool_choice"], names)
+            if loads_on_search and name in self.tool_names:
+                deferred.add(name)
         system = payload.get("system", "")
         if not isinstance(system, str) and not (isinstance(system, list) and all(map(text_block, system))):
             raise ProviderToolDisallowed("system_content")
         self._options(clean)
-        messages = payload.get("messages")
+        clean["messages"], revealed = self._messages(payload.get("messages"), deferred)
+        names = (self.tool_names & declarations.keys()) - (deferred - revealed)
+        if "tools" in clean:
+            clean["tools"] = [tool for name, tool in declarations.items() if name in names]
+        if "tool_choice" in clean:
+            self._choice(clean["tool_choice"], names)
+        return clean
+
+    def _messages(self, messages, deferred):
         if not isinstance(messages, list) or not messages:
             raise ProviderToolDisallowed("message_shape")
+        search_calls = set()
+        revealed = set()
+        cleaned = []
         for message in messages:
             if not fields(message, {"role", "content"}) or message.get("role") not in ("user", "assistant"):
                 raise ProviderToolDisallowed("message_shape")
+            role = message["role"]
             content = message.get("content")
             if isinstance(content, str):
+                cleaned.append(message)
                 continue
             if not isinstance(content, list):
                 raise ProviderToolDisallowed("message_content")
+            blocks = []
             for block in content:
-                self._block(block, message["role"])
-        return clean
+                if role == "user" and search_calls and isinstance(block, dict) and block.get("type") == "tool_result":
+                    block = self._reveal(block, search_calls, deferred, revealed)
+                self._block(block, role)
+                if (deferred and block["type"] == "tool_use" and block["name"] == "tool_search"):
+                    search_calls.add(block["id"])
+                blocks.append(block)
+            cleaned.append({"role": role, "content": blocks})
+        return cleaned, revealed
+
+    @staticmethod
+    def _reveal(block, search_calls, deferred, revealed):
+        """Load searched local schemas without forwarding provider feature flags."""
+        call = block.get("tool_use_id")
+        content = block.get("content")
+        if (not isinstance(call, str) or call not in search_calls or block.get("is_error", False)
+                or not isinstance(content, list)):
+            return block
+        search_calls.remove(call)
+        text = []
+        for item in content:
+            if text_block(item):
+                text.append(item)
+                continue
+            if (not fields(item, {"type", "tool_name"}) or item.get("type") != "tool_reference"
+                    or not isinstance(item.get("tool_name"), str) or item["tool_name"] not in deferred
+                    or item["tool_name"] in revealed):
+                raise ProviderToolDisallowed("tool_history")
+            revealed.add(item["tool_name"])
+        if len(text) != len(content):
+            if not text:
+                raise ProviderToolDisallowed("tool_history")
+            return block | {"content": text}
+        return block
 
     def _declaration(self, tool):
         if self.product_id == "opensre" and isinstance(tool, dict) and "defer_loading" in tool:

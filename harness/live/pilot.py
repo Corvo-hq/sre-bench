@@ -16,19 +16,22 @@ from injector.verifier import Verifier
 
 from harness.gateway import Budget
 from harness.lanes import KubeLifecycle
+from harness.product_results import budget_cutoff, unresolved_budget_failure
 from harness.storage import Journal
 
 from . import cart_cache, shipping_legacy
 from .api import OBSERVER_EVIDENCE
 from .coordination import lease_for, local_locks, release_after_cleanup, writer
 from .lane_lease import LeaseBusy
-from .deploy import command, wait_ready
+from .deploy import command, refresh_publisher, wait_ready
 from .proxy import ROUTES, image as proxy_image, install as install_proxy, service
-from .evidence import CheckoutLog, catalog_cpu_samples, ledger, merge_samples, samples
+from .evidence import (CheckoutLog, catalog_cfs_windows, catalog_cpu_frames, catalog_cpu_samples,
+                       ledger, merge_samples, samples)
 from .kafka_quota import KafkaQuotaFault
 from .observer import query as observe, require_pg_hba_ready
 from . import postgres_lock
 from .probe import BUCKET
+from .product_candidate import candidate_windows
 from .reset import prepare, require_generation, restore as restore_topic, retire_topic, topic_env
 from .variant_rollout import BASE_IMAGES, READER, matches, profile_cleared, rollout, state
 
@@ -74,15 +77,26 @@ def fault_orders(reported, observed, run, started, recovered):
     return orders
 
 
-def pilot(args):
+def pilot(args, *, investigation=None, cap_preflight=None, run_id=None):
     mechanism, planned = planned_run(args)
+    if cap_preflight is not None and (type(cap_preflight) is not int or investigation is not None or args.fault != "R06"
+                                      or not args.catalog_cpu_observer or cap_preflight <= args.intensity):
+        raise ValueError("Cap preflight requires observed R06 and a healthy cap above the injected cap")
+    if investigation is not None:
+        if args.fault != "R06" or not args.catalog_cpu_observer or not args.step_traffic:
+            raise ValueError("Formal product investigation requires observed R06 step traffic")
+        cap = investigation.healthy_cpu_millicores
+        if type(cap) is not int or cap <= args.intensity or not callable(investigation.seal_baseline):
+            raise ValueError("Formal R06 requires a fixed healthy cap above the injected cap and a baseline sampler")
     journal = Journal(args.journal.resolve())
-    run = uuid4().hex
+    run = run_id if run_id is not None else uuid4().hex
     Budget(journal).preflight()
-    with writer(lease_for(args), journal, run, "pilot") as fence:
+    role = "pilot" if investigation is None and cap_preflight is None else "formal"
+    with writer(lease_for(args), journal, run, role) as fence:
         with local_locks(fence, journal.path.parent / f"k656-queue-{args.lane.name}.lock",
                          journal.path.parent / f"{args.lane.name}.lock"):
-            return run_pilot(args, journal, run, fence, mechanism, planned)
+            return run_pilot(args, journal, run, fence, mechanism, planned, investigation=investigation,
+                             cap_preflight=cap_preflight)
 
 
 def clients(args, journal):
@@ -92,7 +106,7 @@ def clients(args, journal):
     injector = Injector(controls, load_catalog(), {"catalog-cpu-cap": driver,
                                                    "kafka-producer-cap": KafkaQuotaFault(controls),
                                                    "ledger-row-hold": postgres_lock.PostgresLockFault(controls)})
-    return controls, lifecycle, injector
+    return controls, lifecycle, injector, driver
 
 
 def planned_run(args):
@@ -114,10 +128,10 @@ def planned_run(args):
     return mechanism, planned
 
 
-def run_pilot(args, journal, run, fence, mechanism, planned):
+def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=None, cap_preflight=None):
     lane = args.lane
     budget = Budget(journal)
-    controls, lifecycle, injector = clients(args, journal)
+    controls, lifecycle, injector, catalog_cpu = clients(args, journal)
     if controls.read(lane)[1] is not None or lifecycle.active_generation(lane):
         raise RuntimeError("Existing profile or lifecycle generation requires recovery")
     if args.fault == "T22":
@@ -152,8 +166,12 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
             raise RuntimeError("A workload is not on its pinned baseline image")
     verifier = Verifier(KubeConfigMaps(args.kubeconfig, args.context), generation=run)
     stages = {}
+    cfs_frames = set()
+    healthy_cpu_cap = investigation.healthy_cpu_millicores if investigation is not None else cap_preflight
 
     def record(event, **data):
+        if cap_preflight is not None:
+            event = f"product_preflight_{event}"
         journal.append(run, event, lane=lane.name, mechanism=args.fault, **data)
         print(json.dumps({"run": run, "lane": lane.name, "mechanism": args.fault,
                           "stage": event, **data}), flush=True)
@@ -168,11 +186,12 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
 
     with journal.transaction() as db:
         db.execute("INSERT INTO leases VALUES(?,?,?)", (lane.name, run, time.time() + 3600))
-        journal.record(db, run, "pilot_lease_acquired", lane=lane.name, mechanism=args.fault,
+        attempt = "pilot_lease_acquired" if cap_preflight is None else "product_preflight_intent"
+        journal.record(db, run, attempt, lane=lane.name, mechanism=args.fault,
                        variant_images=images, condition=args.condition, intensity=args.intensity,
                        repeat=args.repeat, campaign=args.campaign, workflow="observed-v3",
                        traffic=traffic, workloads=list(workloads))
-    stage = "reset"
+    stage = "product_scope" if investigation is not None else "reset"
     cleanup_ok = False
     topic = None
     previous = None
@@ -222,6 +241,10 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
             if time.monotonic() >= next_state_check:
                 check_workload_generation()
                 next_state_check = time.monotonic() + 30
+                if healthy_cpu_cap is not None and stage == "baseline":
+                    logs = command(controls, lane, ["logs", "deploy/product-catalog", "-c", "product-catalog",
+                                                    "--since=90s"])
+                    cfs_frames.update(catalog_cpu_frames(logs.splitlines()))
             if checkout_log is not None:
                 checkout_log.follow()
             return verifier.healthy_since(lane, since, time.time(), seconds, mechanism)
@@ -232,6 +255,12 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
 
     try:
         check_active()
+        if investigation is not None:
+            investigation.prepare(run, check_active)
+            stage = "reset"
+        if getattr(args, "refresh_checkout_publisher", False):
+            record("publisher_refresh_intent")
+            record("publisher_refreshed", runtime_sha256=refresh_publisher(controls, lane))
         if args.fault == "T21":
             postgres_started = True
             record("postgres_fixture_intent")
@@ -270,6 +299,14 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
             if facts.get("dns_tls") is not True or facts.get("events") is not True or facts.get("namespace") != lane.namespace:
                 raise RuntimeError("Lane observer did not verify its private Gateway and event access")
             fresh_checks = [*fresh_checks, "dns_tls"]
+        if healthy_cpu_cap is not None:
+            stage = "product_healthy_cpu"
+            check_active()
+            catalog_cpu.prepare_healthy(lane, run, healthy_cpu_cap)
+            wait_ready(controls, lane, "product-catalog")
+            check_active()
+            catalog_cpu.confirm_healthy_cap(lane, run)
+            stage = "reset"
         if args.catalog_cpu_observer:
             def cpu_smoke():
                 logs = command(controls, lane, ["logs", "deploy/product-catalog", "-c", "product-catalog",
@@ -294,6 +331,24 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
         checkout_log = CheckoutLog(controls, lane, args.journal.parent)
         healthy = check_health(started, 600, BASELINE_OBSERVATION_TIMEOUT)
         record("baseline", start=started, confirmed_at=healthy, variant_images=images)
+        if healthy_cpu_cap is not None:
+            stage = "product_baseline"
+            logs = command(controls, lane, ["logs", "deploy/product-catalog", "-c", "product-catalog",
+                                            "--since=90s"])
+            cfs_frames.update(catalog_cpu_frames(logs.splitlines()))
+            baseline_start, baseline_end = int(healthy) - 600, int(healthy)
+            paired = catalog_cfs_windows(cfs_frames, baseline_start, baseline_end)
+            catalog_cpu.confirm_healthy_cap(lane, run)
+            check_active()
+            spec = mechanism["verifier"]
+            rows = candidate_windows(lane, run, controls.observations(lane), paired,
+                                     slo=spec["slo"], fault_signals=spec["signals"])
+            if not all(row.healthy for row in rows):
+                raise ValueError("The CFS windows do not match the qualified healthy baseline")
+            record("cfs_sealed", cap_millicores=healthy_cpu_cap, windows=paired)
+            if cap_preflight is not None:
+                return 0
+            investigation.baseline(run, baseline_start, baseline_end, rows, check_active)
         stage = "inject"
         budget.preflight()
         check_workload_generation()
@@ -303,19 +358,41 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
         baseline = next(event["payload"] for event in journal.events(run) if event["kind"] == "baseline")
         attestation = attest_baseline(images, baseline) if images else None
         traffic_variant = "step" if traffic.endswith(("-step", "-burst")) else "steady"
+        if investigation is not None:
+            investigation.arm(run, lane, baseline_start, started)
         injector.inject(lane, run, args.fault, args.condition, args.intensity, attestation, traffic=traffic_variant)
         record("inject", started=started)
         qualification_error = None
+        activated = None
         try:
-            stage = "qualify"
-            require_pg_hba_ready(controls, lane)
-            record("qualify_pg_hba")
-            activated = until(qualify, 270)
-            record("qualified", breach_start=activated)
-        except (TimeoutError, RuntimeError) as error:
-            qualification_error = error
-            event = "qualification_timeout" if isinstance(error, TimeoutError) else "qualification_error"
-            record(event, reason=str(error))
+            try:
+                stage = "qualify"
+                require_pg_hba_ready(controls, lane)
+                record("qualify_pg_hba")
+                activated = until(qualify, 270)
+                record("qualified", breach_start=activated)
+            except (TimeoutError, RuntimeError) as error:
+                qualification_error = error
+                event = "qualification_timeout" if isinstance(error, TimeoutError) else "qualification_error"
+                record(event, reason=str(error))
+            if qualification_error is None and investigation is not None:
+                stage = "product_investigation"
+                try:
+                    investigation.investigate(run, check_active)
+                except (OSError, RuntimeError, ValueError) as error:
+                    events = journal.events(run)
+                    cutoff = budget_cutoff(events)
+                    guard_failure = unresolved_budget_failure(events)
+                    if cutoff:
+                        qualification_error = RuntimeError("Product investigation reached the model budget cutoff")
+                        record("product_investigation_budget_exhausted",
+                               budget_exhausted_at=cutoff["payload"]["budget_exhausted_at"])
+                    elif guard_failure:
+                        qualification_error = RuntimeError("Product investigation was interrupted by the budget guard")
+                        record("product_investigation_harness_failed", reason=guard_failure)
+                    else:
+                        qualification_error = RuntimeError("Product investigation did not complete")
+                        record("product_investigation_failed", reason=type(error).__name__)
         finally:
             stage = "restore"
             fence.begin_restore()
@@ -356,14 +433,21 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
             raise RuntimeError("Fault-period Checkout orders did not all reach Accounting")
         record("recovery", confirmed_at=confirmed)
         if qualification_error:
-            stage = "qualify"
+            stage = "product_investigation" if investigation and activated is not None else "qualify"
             raise qualification_error
     except (OSError, RuntimeError, ValueError, KeyError, KeyboardInterrupt, subprocess.SubprocessError) as error:
         record("failed", failed_stage=stage, reason=str(error))
         return 1
     finally:
         try:
+            scope_error = None
             fence.begin_restore()
+            if investigation is not None:
+                try:
+                    investigation.close(run)
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                    scope_error = error
+                    record("product_scope_cleanup_error", reason=str(error))
             with journal.transaction() as db:
                 current_lease = db.execute("SELECT run_id FROM leases WHERE lane=?", (lane.name,)).fetchone()
             if current_lease is None or current_lease["run_id"] != run:
@@ -375,6 +459,7 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
                 raise RuntimeError("A different profile now owns the lane")
             if "inject" in stages:
                 wait_for_restored_workload()
+            catalog_cpu.restore_healthy(lane, run)
             archive_observations(journal, controls, lane, run, "pilot-runner")
 
             def confirm_cleanup():
@@ -386,6 +471,8 @@ def run_pilot(args, journal, run, fence, mechanism, planned):
                            cart_generation_prepared, legacy_started, postgres=postgres_started,
                            finish_health=confirm_cleanup)
             record("cleanup", source="pilot-runner")
+            if scope_error is not None:
+                raise scope_error
             cleanup_ok = True
         except (OSError, RuntimeError, ValueError, KeyError, KeyboardInterrupt, subprocess.SubprocessError) as error:
             record("cleanup_error", reason=str(error), lane_restored=cleanup_ok)
@@ -485,19 +572,25 @@ def main():
     parser.add_argument("intensity", type=int)
     parser.add_argument("--step-traffic", action="store_true", help="Run R06 browse peak at 40 requests per second")
     parser.add_argument("--catalog-cpu-observer", action="store_true", help="Use the staged R06 Catalog CPU observer image")
+    parser.add_argument("--preflight-cpu-cap", type=int, metavar="MILLICORES",
+                        help="Validate the formal healthy cap and release the lane without injecting")
+    parser.add_argument("--refresh-checkout-publisher", action="store_true",
+                        help="Update the lane-owned checkout publisher as part of cap preflight")
     parser.add_argument("--repeat", type=int, choices=(1, 2, 3), help="Round number of the pilot")
     parser.add_argument("--campaign", type=campaign_arg, help="Predeclared cohort name for the pilot report")
     parser.add_argument("--observer", action="store_true", help="Verify private HTTPS and reconcile through the lane observer")
     args = parser.parse_args()
     if args.campaign and args.repeat is None:
         parser.error("--campaign requires --repeat")
+    if args.refresh_checkout_publisher and args.preflight_cpu_cap is None:
+        parser.error("--refresh-checkout-publisher requires --preflight-cpu-cap")
 
     def interrupt(_signum, _frame):
         raise KeyboardInterrupt("Pilot interrupted")
 
     signal.signal(signal.SIGTERM, interrupt)
     try:
-        raise SystemExit(pilot(args))
+        raise SystemExit(pilot(args, cap_preflight=args.preflight_cpu_cap))
     except LeaseBusy:
         parser.exit(75, "Lane is busy or awaiting recovery\n")
 

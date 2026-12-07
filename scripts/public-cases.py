@@ -435,7 +435,7 @@ def formal_results(path, mechanisms, injection_names):
                 outcome = f'<p class="result-outcome">輪次狀態 <strong>{FORMAL_OUTCOMES[row["outcome"]]}</strong>'
                 if row["outcome"] == "budget_exhausted":
                     cutoff = utc_timestamp(row["budget_exhausted_at"]).isoformat().replace("+00:00", "Z")
-                    outcome += f' <time datetime="{cutoff}">{cutoff}</time>。用量與費用計至額度截止。'
+                    outcome += f' <time datetime="{cutoff}">{cutoff}</time>。用量與費用涵蓋截止前已受理的請求。'
                 outcome += "</p>"
             rca = "<p>無 RCA</p>"
             if row.get("rca") is not None:

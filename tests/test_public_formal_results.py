@@ -1,4 +1,5 @@
 import copy
+from datetime import datetime, timezone
 from hashlib import sha256
 import importlib.util
 import json
@@ -7,6 +8,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+from harness.gateway import Budget, ProductBudgetLimit, SONNET, Usage
+from harness.product_results import load_events, product_outcome, project
+from harness.storage import Journal
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "public-cases.py"
@@ -130,6 +135,86 @@ class PublicFormalResultsTests(unittest.TestCase):
                            self.export if data is not None else None,
                            demo_export if demo is not None else None)
         return (self.output / "formal-results.html").read_text(encoding="utf-8")
+
+    def project_fixture(self, *, guard_cutoff=True, in_flight=False, retained=False, harness_failure=False):
+        pricing = "2026-12-01T00:00:00Z"
+        base = datetime(2026, 12, 7, 9, tzinfo=timezone.utc).timestamp()
+        stamps = iter(base + i for i in range(100))
+        journal = Journal(self.export.with_name("journal.sqlite"), clock=lambda: next(stamps))
+        budget = Budget(journal)
+        budget.update_cloud(0, 0, inventory={"hourly_usd": "0"})
+        budget.start_product_round("run")
+        journal.append("run", "product_version_verified", product="P04")
+        journal.append("run", "inject", mechanism="R06", started=base)
+        journal.append("run", "qualified", breach_start=base + 1)
+        journal.append("run", "product_alert_trigger", reference_at="2026-12-07T09:00:02Z")
+        if retained:
+            journal.append("run", "product_diagnosis_retained", artifact="private-answer.txt")
+        if in_flight:
+            settled = budget.reserve("run", SONNET, 10, 1, product_id="holmesgpt")
+            budget.finish(settled, "upstream-early", Usage(10, 1), "ok", product_id="holmesgpt")
+        request = budget.reserve("run", SONNET, 666_600, 1, product_id="holmesgpt")
+        if not in_flight:
+            budget.finish(request, "upstream", Usage(666_600, 1), "ok", product_id="holmesgpt")
+        if guard_cutoff:
+            with self.assertRaises(ProductBudgetLimit):
+                budget.reserve("run", SONNET, 62, 1, product_id="holmesgpt")
+            journal.append("run", "product_investigation_budget_exhausted")
+        elif harness_failure:
+            journal.append("run", "product_investigation_harness_failed", reason="cloud_sample_unavailable")
+        else:
+            journal.append("run", "product_investigation_failed", reason="RuntimeError")
+        if in_flight:
+            budget.finish(request, "upstream", Usage(4, 1), "ok", product_id="holmesgpt")
+        journal.append("run", "product_cli_diagnostics", stderr_tail="private stderr marker")
+        journal.append("run", "post_cleanup_health")
+        journal.append("run", "pilot_lease_released")
+        events = load_events(journal.path, "run")
+        return (None if harness_failure else project(events, 1, pricing_at=pricing)), events
+
+    def test_model_guard_cutoff_projects_into_site_without_private_fields(self):
+        row, events = self.project_fixture()
+        cutoff = next(event["payload"] for event in events if event["kind"] == "model_budget_rejected")
+        self.assertEqual(product_outcome(events), {"outcome": "budget_exhausted",
+                                                  "budget_exhausted_at": cutoff["budget_exhausted_at"]})
+        self.assertEqual(row["budget_exhausted_at"], cutoff["budget_exhausted_at"])
+        self.assertEqual(row["usage"]["usd_micros"], 1_999_815)
+        self.assertEqual(row["missing_reasons"], {"timing.rca_ms": "budget_exhausted"})
+        self.assertEqual(row["diagnosis"], "not_scored")
+        self.assertIsNone(row["rca"])
+        page = self.build({"schema_version": 2, "status": "approved",
+                           "published_at": "2026-12-07T10:00:00Z", "results": [row]})
+        self.assertIn("額度截止", page)
+        self.assertNotIn("private stderr marker", page)
+        self.assertNotIn("private stderr marker", json.dumps(row))
+
+    def test_draft_keeps_rca_timing_and_counts_admitted_calls_settled_after_cutoff(self):
+        row, events = self.project_fixture(in_flight=True, retained=True)
+        self.assertEqual(row["outcome"], "budget_exhausted")
+        self.assertIsNone(row["rca"])
+        self.assertGreater(row["timing"]["rca_ms"], 0)
+        self.assertEqual(row["usage"], {"input_tokens": 14, "output_tokens": 2, "cache_write_tokens": 0,
+                                        "cache_read_tokens": 0, "usd_micros": 72})
+        self.assertEqual(row["missing_reasons"], {})
+        reviewed = {"diagnosis": "correct", "repair": "not_attempted", "rca": "Catalog CPU throttling raised latency.",
+                    "pr_url": None}
+        with self.assertRaisesRegex(ValueError, "reviewed RCA text"):
+            project(events, 1, pricing_at=row["pricing_at"], reviewed=reviewed | {"rca": None})
+        approved = project(events, 1, pricing_at=row["pricing_at"], reviewed=reviewed)
+        self.build({"schema_version": 2, "status": "approved",
+                    "published_at": "2026-12-07T10:00:00Z", "results": [approved]})
+
+    def test_harness_budget_unavailability_is_private_and_cannot_be_projected_as_a_result(self):
+        _, events = self.project_fixture(guard_cutoff=False, harness_failure=True)
+        self.assertEqual(product_outcome(events), {"outcome": "harness_error"})
+        with self.assertRaisesRegex(ValueError, "requires a rerun"):
+            project(events, 1, pricing_at="2026-12-01T00:00:00Z")
+
+    def test_cli_failure_without_guard_cutoff_remains_no_rca(self):
+        row, events = self.project_fixture(guard_cutoff=False)
+        self.assertEqual(row["outcome"], "no_rca")
+        self.assertEqual(product_outcome(events), {"outcome": "no_rca"})
+        self.assertNotIn("budget_exhausted_at", row)
 
     def test_default_build_has_result_route_file_and_no_scores(self):
         page = self.build()
@@ -280,7 +365,7 @@ class PublicFormalResultsTests(unittest.TestCase):
         self.assertNotIn("額度截止", submitted)
         self.assertIn("<strong>額度截止</strong>", cutoff)
         self.assertIn('<time datetime="2026-12-07T09:05:58Z">2026-12-07T09:05:58Z</time>', cutoff)
-        self.assertIn("用量與費用計至額度截止", cutoff)
+        self.assertIn("用量與費用涵蓋截止前已受理的請求", cutoff)
         self.assertIn("0.123456 USD", cutoff)
         self.assertIn("診斷 錯誤", cutoff)
         self.assertIn("<details>", cutoff)

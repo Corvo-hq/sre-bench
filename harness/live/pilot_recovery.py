@@ -25,21 +25,24 @@ def recover(args):
     if not GENERATION.fullmatch(run):
         raise ValueError("Pilot run identity must be a UUID")
     facts = events(journal, run)
-    attempt = facts.get("pilot_lease_acquired", {})
+    attempt = facts.get("pilot_lease_acquired") or facts.get("product_preflight_intent", {})
     claim = facts.get("cluster_lease_intent", {})
     if claim.get("lane") != lane.name or (attempt and attempt.get("lane") != lane.name):
         raise ValueError("Journal run does not match the requested lane")
     lease = lease_for(args)
-    if "pilot_lease_released" in facts:
+    release_events = {"pilot_lease_released", "product_preflight_pilot_lease_released"}
+    if release_events.intersection(facts):
         return
-    if released_after_cleanup(lease, journal, run):
-        journal.append(run, "pilot_lease_released", source="pilot-recovery", lane=lane.name)
-        return
-    controls, lifecycle, injector = clients(args, journal)
-
-    with writer(lease, journal, run, "pilot", recovery=True) as fence:
-        with local_locks(fence, journal.path.parent / f"k656-queue-{lane.name}.lock",
-                         journal.path.parent / f"{lane.name}.lock"):
+    # Prove the previous local writer stopped before replacing its cluster Lease.
+    with local_locks(None, journal.path.parent / f"k656-queue-{lane.name}.lock",
+                     journal.path.parent / f"{lane.name}.lock"):
+        if release_events.intersection(events(journal, run)):
+            return
+        if released_after_cleanup(lease, journal, run):
+            journal.append(run, "pilot_lease_released", source="pilot-recovery", lane=lane.name)
+            return
+        controls, lifecycle, injector, catalog_cpu = clients(args, journal)
+        with writer(lease, journal, run, "pilot", recovery=True) as fence:
             with journal.transaction() as db:
                 current = db.execute("SELECT run_id FROM leases WHERE lane=?", (lane.name,)).fetchone()
             if current and current["run_id"] != run:
@@ -50,7 +53,8 @@ def recover(args):
                 raise RuntimeError("Lane contains a different run's active work")
             if profile:
                 injector.restore(lane, run)
-            plan = facts.get("reset_generation", {})
+            catalog_cpu.restore_healthy(lane, run)
+            plan = facts.get("reset_generation") or facts.get("product_preflight_reset_generation", {})
             archive_observations(journal, controls, lane, run, "pilot-recovery")
             mechanism = injector.catalog.get(attempt.get("mechanism"))
 
