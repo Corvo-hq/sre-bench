@@ -8,6 +8,8 @@
 | Loki | 以相同 lane 標籤及核准服務查詢，逐 stream 核對 lane。保留 workload、時間、級別與去敏訊息。結構化訊息只取 `message` 或 `msg`，不轉送 metadata。文字篩選對遮蔽後的訊息做區分大小寫的字面比對。 |
 | Tempo | TraceQL 搜尋強制 `resource.srebench.lane = "lane-01"`，可再加單一服務條件。完整 trace 的每個 resource batch 與 span 都要通過核對。回傳服務、去敏操作名稱、狀態與症狀、HTTP／RPC 狀態與方法、例外類型與訊息、時間與父子關係。trace／span ID 以當輪別名表示。 |
 
+Tempo 的 trace resource 白名單接受帶 `srebench.lane="lane-01"` 的 `flagd`，讓包含旗標評估的 Checkout trace 保留完整的時間與父子關係。`flagd` span 一律使用固定名稱 `flagd`，只輸出 lane、服務、時間、別名 ID、父子關係及狀態碼。入口捨棄原名、狀態訊息、span attributes 與 events，防止產品從這些欄位讀到旗標名稱、注入值或 gold label。Tempo 的服務篩選和探索、Prometheus 與 Loki 沿用原有服務清單。
+
 標籤與 datasource 探索使用固定清單。入口拒絕任意上游、寫入、管理端點，以及無法限制 scope 的語法。兩條 Prometheus 表單 POST 路徑供 HolmesGPT 查詢，送往上游的一律是 GET。代理會限制併發、速率、回應大小及查詢時間窗。時間窗由可信的 coordinator 給定，最長一小時。R06 的窗口應從本輪開始算，預留 Prometheus 的 30 秒 lookback 或查詢本身要求的歷史長度。以既有 lane Lease 串行執行產品輪次，結束時即收回轉送和清除資源。
 
 lane Collector 與產品入口用同一套文字遮蔽規則，包含憑證、授權 header、URL 帳密、電子郵件、信用卡號、電話及具名的個資欄位。兩條入口都保留症狀，例如 `product-catalog timeout` 或 `DeadlineExceeded`。P03 只接當輪經同一 Collector 遮蔽的資料，與 P01／P04 用同一診斷樣本預演。

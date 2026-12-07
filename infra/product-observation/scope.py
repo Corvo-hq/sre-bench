@@ -22,6 +22,7 @@ SERVICES = frozenset({
     "frontend-proxy", "fraud-detection", "image-provider", "payment", "product-catalog",
     "quote", "recommendation", "shipping",
 })
+TRACE_RESOURCE_SERVICES = SERVICES | {"flagd"}
 METRICS = frozenset({
     "srebench_checkout_requests_total", "srebench_checkout_duration_seconds_bucket",
     "srebench_checkout_duration_seconds_count", "srebench_checkout_duration_seconds_sum",
@@ -286,7 +287,7 @@ def trace_attributes(resource):
             if key in result:
                 raise Rejected(404)
             result[key] = attribute.get("value", {}).get("stringValue")
-    if result.get("srebench.lane") != LANE or result.get("service.name") not in SERVICES:
+    if result.get("srebench.lane") != LANE or result.get("service.name") not in TRACE_RESOURCE_SERVICES:
         raise Rejected(404)
     return result
 
@@ -317,6 +318,7 @@ def trace_result(raw, trace_id, window, alias_key):
     seen = []
     for batch in batches:
         attributes = trace_attributes(batch["resource"])
+        service = attributes["service.name"]
         resource = {"attributes": [{"key": key, "value": {"stringValue": value}}
                                     for key, value in attributes.items()]}
         spans = []
@@ -336,26 +338,28 @@ def trace_result(raw, trace_id, window, alias_key):
                 status = status if status in (0, 1, 2, "STATUS_CODE_UNSET", "STATUS_CODE_OK", "STATUS_CODE_ERROR") else 0
                 projected_span = {
                     "traceId": public_id, "spanId": trace_alias(alias_key, trace_id, span_id, 16),
-                    "name": scrub(span.get("name")) or attributes["service.name"],
+                    "name": service,
                     "startTimeUnixNano": str(first), "endTimeUnixNano": str(last), "status": {"code": status},
                 }
-                if message := scrub(original_status.get("message")):
-                    projected_span["status"]["message"] = message
-                if fields := span_fields(span.get("attributes", [])):
-                    projected_span["attributes"] = fields
-                events = []
-                for event in span.get("events", [])[:16]:
-                    if event.get("name") != "exception":
-                        continue
-                    when = unsigned(event["timeUnixNano"])
-                    if first <= when <= last:
-                        events.append({"name": "exception", "timeUnixNano": str(when),
-                                       "attributes": span_fields(event.get("attributes", []))})
-                if events:
-                    projected_span["events"] = events
+                # A flag evaluation can put its key or value in any free-text field.
+                if service != "flagd":
+                    projected_span["name"] = scrub(span.get("name")) or service
+                    if message := scrub(original_status.get("message")):
+                        projected_span["status"]["message"] = message
+                    if fields := span_fields(span.get("attributes", [])):
+                        projected_span["attributes"] = fields
+                    events = []
+                    for event in span.get("events", [])[:16]:
+                        if event.get("name") != "exception":
+                            continue
+                        when = unsigned(event["timeUnixNano"])
+                        if first <= when <= last:
+                            events.append({"name": "exception", "timeUnixNano": str(when),
+                                           "attributes": span_fields(event.get("attributes", []))})
+                    if events:
+                        projected_span["events"] = events
                 spans.append(projected_span)
-                seen.append((first, last, projected_span, span.get("parentSpanId", ""),
-                             attributes["service.name"]))
+                seen.append((first, last, projected_span, span.get("parentSpanId", ""), service))
         if spans:
             projected.append({"resource": resource, "scopeSpans": [{"spans": spans}]})
     if not seen:
