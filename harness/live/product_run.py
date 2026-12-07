@@ -13,6 +13,7 @@ import tarfile
 from tempfile import TemporaryDirectory
 import time
 from types import SimpleNamespace
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -126,7 +127,18 @@ def configure(product, inputs, model_grant, candidate_grant):
 
 
 def relay_query(port, path, **params):
-    with urlopen(f"http://127.0.0.1:{port}{path}?{urlencode(params)}", timeout=12) as reply:
+    url = f"http://127.0.0.1:{port}{path}?{urlencode(params)}"
+    try:
+        with urlopen(url, timeout=12) as reply:
+            return json.load(reply)
+    except HTTPError as error:
+        if error.code != 429:
+            raise
+        error.close()
+    # An observation check spans all three backends and can fill the observer's
+    # six-request rolling window. Wait one full window and retry the same read.
+    time.sleep(1)
+    with urlopen(url, timeout=12) as reply:
         return json.load(reply)
 
 

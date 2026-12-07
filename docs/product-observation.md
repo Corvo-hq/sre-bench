@@ -60,6 +60,8 @@ Kubernetes 保留核准 workload 名稱、CPU／記憶體 request 與 limit、re
 
 Coordinator 持有正式 Lease 期間，為已部署的 observer 設定單輪 UTC 時窗並驗證其程式雜湊。輪後先停 Unix socket relay 和 port-forward，再還原 observer 原時窗並清掉當輪新增的唯讀 RoleBinding、Role 和 ServiceAccount。Harness 確認原工作負載通過健康窗後交還 Lease。
 
+正式驗收依序查 Prometheus、Loki 和 Tempo。若 observer 回 429，驗收等一個限速窗口，再用相同條件重試一次。第二次被拒或其他 HTTP 錯誤即停止該階段。
+
 固定版 HolmesGPT 在註冊 Loki 與 Tempo 時各送一個固定的示範查詢。Relay 只把這兩個精確探針改寫為核准的 checkout 讀取，保留 Loki 的起訖時間。Scoped observer 回成功時，relay 回空的標準查詢結果。正式取證仍走產品原生的查詢與相同的 scope 檢查。
 
 固定版 OpenSRE 使用本機 `tool_search` 發現按需載入的工具。模型 gateway 先保留這些工具定義，收到同一對話中對應的搜尋結果才把已核准的定義加入下一次模型請求。Gateway 保留搜尋結果文字，移除供應商專用的延遲載入欄位及參照，並持續拒絕伺服器端工具。新工具定義會改變當輪模型請求的快取前綴，實際 token 與費用依收據記錄。

@@ -1,6 +1,7 @@
 """Synthetic two-lane upstreams exercised through the native product relays."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -10,13 +11,14 @@ from threading import Thread
 import time
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from harness.live.product_kube import KubernetesScope, KubeError, kubernetes_origin
 from harness.live.product_launch import UnixHTTP
 from harness.live.product_native import holmes_native_toolsets, native_cli
 from harness.live.product_observation import PrivateHandler, PrivateOrigins, holmes_health_request
-from harness.live.product_run import verify_native_observer
+from harness.live.product_run import relay_query, verify_native_observer
 from injector.control import Lane
 
 
@@ -53,6 +55,26 @@ class HolmesHealthRequests(unittest.TestCase):
 
 
 class FormalObservationCheck(unittest.TestCase):
+    def test_retries_identical_observation_read_after_one_rate_window(self):
+        busy = HTTPError(None, 429, "Too Many Requests", {}, None)
+        with patch("harness.live.product_run.urlopen", side_effect=[busy, BytesIO(b'{"data":[]}')]) as fetch:
+            with patch("harness.live.product_run.time.sleep") as wait:
+                self.assertEqual(relay_query(8085, "/api/search", start="545", end="600"), {"data": []})
+        wait.assert_called_once_with(1)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(fetch.call_args_list[0], fetch.call_args_list[1])
+
+    def test_fails_closed_after_retry_or_non_rate_error(self):
+        for code, calls in ((429, 2), (403, 1)):
+            with self.subTest(code=code):
+                error = HTTPError(None, code, "Rejected", {}, None)
+                with patch("harness.live.product_run.urlopen", side_effect=error) as fetch:
+                    with patch("harness.live.product_run.time.sleep"):
+                        with self.assertRaises(HTTPError) as rejected:
+                            relay_query(8085, "/api/search", start="545", end="600")
+                self.assertEqual(rejected.exception.code, code)
+                self.assertEqual(fetch.call_count, calls)
+
     def test_requires_diagnostics_from_each_scoped_signal(self):
         logs = {"data": {"result": [{"values": [["2", "Checkout timeout"]]}]}}
         success = {"traces": [{"traceID": "opaque-trace"}]}
