@@ -187,6 +187,13 @@ class ProductInvestigation:
     product: str
     launch: object
     alert_timeout: int = 600
+    seal_baseline: object = None
+    verify_candidate: object = None
+
+    def baseline(self, run, lane, start, end, check_active):
+        if self.seal_baseline is not None:
+            check_active()
+            self.seal_baseline(run, lane, start, end, check_active)
 
     def arm(self, run, lane, baseline_start, injected_after):
         self.alerts.arm(run, lane.name, self.product, baseline_start, injected_after,
@@ -206,8 +213,12 @@ class ProductInvestigation:
                     native_input = trigger.native()
                 else:
                     native_input = trigger.alertmanager()
-                return self.launch(native_input, trigger.reference_at + 600,
-                                   trigger.reference_at + 1200, check_active)
+                candidate = self.launch(native_input, trigger.reference_at + 600,
+                                        trigger.reference_at + 1200, check_active)
+                if candidate is not None and self.verify_candidate is not None:
+                    check_active()
+                    return self.verify_candidate(run, trigger.lane, candidate, check_active)
+                return candidate
             time.sleep(2)
 
     def close(self, run):

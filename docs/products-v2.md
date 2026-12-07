@@ -155,3 +155,9 @@ Computer use 在正式輸出封存後操作同一已完成事件和角色，依�
 ### Runner 告警介面
 
 `ProductInvestigation` 由持有 lane Lease 的 `harness.live.pilot.pilot` 呼叫。注入前確認本 lane 的 CheckoutLatency 沒有 pending 或 firing，資格確認後等待 Prometheus 的第一個 firing 樣本和該產品選用的原生 webhook。Coordinator 使用 `RunService` 的 `/webhooks/products/alertmanager` 與 `/webhooks/products/signoz`，兩條路各有 Bearer capability。Webhook 來源時間一律轉 UTC，原生收件與參考 firing 各自寫 journal。每輪最多派送一次，P01/P03 給 stdin、P02 給原生 trigger JSON、P04 給唯讀 Alertmanager 回應。產品啟動介面同時收到相對 firing 的 RCA／PR 截止和 Lease 檢查函式。 [Prometheus firing 時間序列](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/) · [SigNoz webhook](https://signoz.io/docs/alerts-management/notification-channel/webhook/)
+
+### R06 候選驗證介面
+
+`harness.live.product_candidate.CandidateVerifier` 接收 coordinator 取得的固定 PR base/head、完整變更路徑及正規化的 Deployment render。GitHub App 與 render 憑證留在進程外的提案代理。驗證器只接受 Catalog CPU limit 的差異，要求同 run 的原生告警和預先封存的 600 秒基線。Runner 先透過 `ProductInvestigation.seal_baseline` 接收獨立取樣，再用 `verify_candidate` 接收當輪的候選。正式取樣要提供每個 15 秒窗的 offered load、SLO 樣本數、健康／breach、同 Pod 世代的 CFS 分子／分母，以及 rollout 後所有就緒 Pod 的實際限制。既有只回報正向 throttling 的 pilot 資料不足以計算比例。缺分母、窗不連續、降載、重啟對照回穩或訂單對帳未完成時無法判定修正有效。
+
+CPU limit 寫入前以同一 Lease 核對 UID、resourceVersion、CPU request 和現有 cap，將 undo intent 寫進 journal。既有 R06 restore 先撤回候選，再撤回故障。報告可預覽 `verified`，正式結果須等該輪清理與 Lease 釋放完成才可發布。
