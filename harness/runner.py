@@ -18,6 +18,7 @@ from .evidence import EvidenceTools, Snapshot, encode
 from .storage import Journal
 from .lanes import LaneServices
 from .live.coordination import local_locks, release_after_cleanup, released_after_cleanup, writer
+from .live.probe import OBSERVATION_PUBLICATION_GRACE
 
 RESET_CHECKS = frozenset({"manifest", "database", "pg_hba", "kafka", "valkey", "mocks", "dns_tls", "workspace"})
 PHASE_SECONDS = {
@@ -130,7 +131,8 @@ class Runner:
                 raise RuntimeError("Lane is quarantined until its owner completes cleanup")
             db.execute("INSERT INTO runs VALUES(?,?,?)", (run.id, "active", run.lane.name))
             db.execute("INSERT INTO leases VALUES(?,?,?)",
-                       (run.lane.name, run.id, self.clock() + sum(PHASE_SECONDS.values()) + 10))
+                       (run.lane.name, run.id, self.clock() + sum(PHASE_SECONDS.values())
+                        + OBSERVATION_PUBLICATION_GRACE + 10))
             self.journal.record(db, run.id, "lease_acquired", lane=run.lane.name, track=run.track,
                                 case_id=run.case.id, identity=identity, execution=execution, live=live)
             return True
@@ -344,12 +346,17 @@ class Runner:
                         raise RuntimeError("A workload image changed before injection")
                     self.injector.inject(run.lane, run.id, run.case.fault_id, run.case.condition,
                                          run.case.intensity, attestation, traffic=run.case.traffic, phase=run.case.phase)
-            with self._phase(run, "qualify") as deadline:
+            publication_grace = OBSERVATION_PUBLICATION_GRACE if mechanism else 0
+            with self._phase(run, "qualify", PHASE_SECONDS["qualify"] + publication_grace) as deadline:
                 self.ports.check_database(run.lane)
                 self.journal.append(run.id, "qualify_pg_hba")
                 if mechanism:
+                    window_end = deadline - publication_grace
+                    self.journal.append(run.id, "qualification_window", start=injected_at,
+                                        window_end=window_end, publication_deadline=deadline)
                     breach = self._until(
-                        lambda: verifier.qualify(run.lane, mechanism, injected_at, self.clock(), consecutive=2),
+                        lambda: verifier.qualify(run.lane, mechanism, injected_at,
+                                                 min(self.clock(), window_end), consecutive=2),
                         deadline, lambda: self.check(run, deadline),
                     )
                     if breach is None:

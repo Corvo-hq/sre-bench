@@ -475,6 +475,44 @@ class HarnessTests(unittest.TestCase):
         runner.recover(run)
         self.assertEqual(self.journal.events(run.id)[-1]["payload"]["state"], "aborted")
 
+    def test_qualification_waits_for_publication_without_accepting_newer_samples(self):
+        catalog = load_catalog()
+        case = Case("toy-case", 1, "Toy symptom", "K31", "region-a", 35, image=self.image)
+        for offset in (270, 285):
+            with self.subTest(first_window_offset=offset):
+                store = MemoryControl()
+                clock = Clock()
+                journal = Journal(self.root / f"runs-{offset}.sqlite", clock)
+                fixture = Fixtures(store, self.lane, clock, catalog["K31"])
+                sessions = StubSessions()
+                run = Run(f"toy-run-{offset}", self.lane, "common", case)
+
+                def observed(lane):
+                    if store.read(lane)[1] is None:
+                        return fixture.history
+                    injected_at = next(event["stamp"] for event in journal.events(run.id)
+                                       if event["kind"] == "qualify_pg_hba")
+                    return [row for row in fixture.history if row["end"] + 42 <= clock()
+                            and (not row["breached"] or row["start"] >= injected_at + offset)]
+
+                runner = Runner(journal, self.kill, Injector(store, catalog), Verifier(fixture), fixture,
+                                sessions, clock=clock, sleep=fixture.sleep)
+                with patch.object(fixture, "observations", side_effect=observed):
+                    if offset == 270:
+                        runner.execute(run, ToyAgent(sessions))
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "consecutive mechanism and SLO breach"):
+                            runner.execute(run, ToyAgent(sessions))
+
+                events = {event["kind"]: event for event in journal.events(run.id)}
+                window = events["qualification_window"]["payload"]
+                if offset == 270:
+                    self.assertEqual(events["breach"]["payload"]["stamp"], window["window_end"] - 30)
+                    self.assertGreater(events["breach"]["stamp"], window["window_end"])
+                else:
+                    self.assertNotIn("breach", events)
+                self.assertIsNone(store.read(self.lane)[1])
+
     def test_tool_server_restricts_purpose_scope_and_revokes_grants(self):
         budget = Budget(self.journal)
         budget.update_cloud(1, 10)
