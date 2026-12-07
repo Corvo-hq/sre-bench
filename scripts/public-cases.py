@@ -5,18 +5,39 @@ import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
 import re
 from shutil import copyfile
 from string import Template
+import sys
+import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from infra.demo.public_results import DEMO_RESULTS_LIMIT, PRODUCTS, utc_timestamp, validate_demo_results
+from infra.telemetry_redaction import COMPILED
+
 SITE = ROOT / "report"
 TAIPEI = timezone(timedelta(hours=8))
 STAGES = ("baseline", "inject", "qualified", "restore", "recovery", "cleanup")
-PRODUCTS = ("OpenSRE", "Nuphos", "SigNoz", "HolmesGPT")
+DIAGNOSES = {"correct": "正確", "incorrect": "錯誤", "not_scored": "未評分"}
+REPAIRS = {"verified": "驗證通過", "failed": "驗證失敗", "not_attempted": "未嘗試", "not_scored": "未評分"}
+PUBLIC_REPAIR_PR = re.compile(r"https://github[.]com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*")
+FORMAL_RESULTS_LIMIT = 384 * 1024
+HOLDOUT_ID = r"case_[a-f0-9]{32}"
+PUBLIC_TEXT_RULES = (
+    ("lane identifier", r"\b(?:sre-bench-lane-[0-9]{2}|sre[_-]?bench[_.-]lane|lane-0[12])\b"),
+    ("cluster DNS", r"\bcluster\.local\b"),
+    ("private IPv4 address", r"(?<![0-9])10(?:\.[0-9]{1,3}){3}(?![0-9])"),
+    ("case identifier or label", rf"(?<![A-Za-z0-9])(?:{HOLDOUT_ID}|(?:case|fault)[_.-](?:id|label)|gold[_.-]label)\b"),
+    ("injection label or name", r"(?<![A-Za-z0-9])(?:(?:fault|inject(?:ion)?)[_.-](?:name|profile|control(?:ler)?)|"
+     r"lifecycle-control|flagd-config|feature_flag[.]key)\b"),
+)
+PUBLIC_TEXT_CHECKS = tuple((label, re.compile(pattern, re.IGNORECASE | re.ASCII))
+                           for label, pattern in PUBLIC_TEXT_RULES)
 RUN_ID = re.compile(r"[a-f0-9]{32}")
 COST = re.compile(r"([\dT:+-]+) 樣本已發生金額約 USD ([\d.]+)，預留金額約 USD ([\d.]+)")
 
@@ -211,7 +232,97 @@ def timeline(by_mechanism):
     return "".join(marks)
 
 
-def build(output, catalog, snapshot, holdout_path):
+def approved_results(path, size_limit, export_name):
+    with path.open("rb") as source:
+        raw = source.read(size_limit + 1)
+    if len(raw) > size_limit:
+        raise ValueError(f"The {export_name} export exceeds {size_limit // 1024} KiB")
+    try:
+        snapshot = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ValueError(f"Invalid {export_name} JSON") from None
+    if (not isinstance(snapshot, dict)
+            or snapshot.keys() != {"schema_version", "status", "published_at", "results"}
+            or type(snapshot["schema_version"]) is not int or snapshot["schema_version"] != 1
+            or snapshot["status"] != "approved"):
+        raise ValueError(f"{export_name} requires an approved v1 public export")
+    published = utc_timestamp(snapshot["published_at"])
+    if not isinstance(snapshot["results"], list) or not snapshot["results"]:
+        raise ValueError(f"The approved {export_name} export must contain results")
+    return published, snapshot["results"]
+
+
+def check_public_text(value, location, injection_names):
+    value = unicodedata.normalize("NFKC", value)
+    for label, pattern in PUBLIC_TEXT_CHECKS:
+        if pattern.search(value):
+            raise ValueError(f"Unsafe {location}: {label}")
+    if injection_names.search(value):
+        raise ValueError(f"Unsafe {location}: injection name")
+    if any(pattern.search(value) for pattern, _ in COMPILED):
+        raise ValueError(f"Unsafe {location}: telemetry redaction rule")
+
+
+def formal_results(path, mechanisms, injection_names):
+    template = Template((SITE / "formal-results.html").read_text(encoding="utf-8"))
+    if path is None:
+        return template.substitute(results='<p class="intro">正式結果尚未發布。盲評與去敏完成後更新。</p>')
+
+    published, records = approved_results(path, FORMAL_RESULTS_LIMIT, "formal results")
+    published_local = local_date(published.isoformat())
+    rows = defaultdict(dict)
+    for index, row in enumerate(records, 1):
+        if (not isinstance(row, dict)
+                or row.keys() != {"product_id", "case_id", "diagnosis", "repair", "rca", "pr_url"}
+                or any(not isinstance(row[key], str) for key in ("product_id", "case_id", "diagnosis", "repair", "rca"))):
+            raise ValueError("Invalid public formal-result fields")
+        product, case = row["product_id"], row["case_id"]
+        if (product not in PRODUCTS or (case not in mechanisms and not re.fullmatch(HOLDOUT_ID, case))
+                or case in rows[product] or row["diagnosis"] not in DIAGNOSES or row["repair"] not in REPAIRS
+                or not row["rca"].strip() or len(row["rca"]) > 8_000):
+            raise ValueError("Invalid or duplicate public formal-result record")
+        pr = row["pr_url"]
+        if pr is not None and (not isinstance(pr, str) or not PUBLIC_REPAIR_PR.fullmatch(pr)):
+            raise ValueError("A repair link must be a canonical GitHub pull request URL")
+        check_public_text(row["rca"], f"formal result row {index} rca", injection_names)
+        if pr is not None:
+            check_public_text(pr, f"formal result row {index} pr_url", injection_names)
+        rows[product][case] = row
+
+    sections = []
+    for product, name in PRODUCTS.items():
+        if product not in rows:
+            continue
+        cards = []
+        for case, row in sorted(rows[product].items()):
+            pr_link = f'<a href="{escape(row["pr_url"])}" rel="noreferrer">修復 PR</a>' if row["pr_url"] else "無公開 PR"
+            cards.append(f'''<article class="panel result-card">
+  <h3>{escape(case)}</h3>
+  <p>診斷 {DIAGNOSES[row["diagnosis"]]} · 修復 {REPAIRS[row["repair"]]}</p>
+  <details><summary>查看根因分析（RCA）</summary><p class="result-rca">{escape(row["rca"])}</p></details>
+  <p>{pr_link}</p>
+</article>''')
+        sections.append(f'<section class="section"><h2>{name}</h2><div class="card-grid">{"".join(cards)}</div></section>')
+    results = f'<p class="intro">發布於 <time datetime="{published.isoformat()}">{published_local}（台北）</time></p>{"".join(sections)}'
+    page = template.substitute(results=results)
+    if len(page.encode("utf-8")) > FORMAL_RESULTS_LIMIT:
+        raise ValueError("The rendered formal results exceed 384 KiB")
+    return page
+
+
+def demo_results(path, injection_names):
+    if path is None:
+        return "[]\n"
+    _, records = approved_results(path, DEMO_RESULTS_LIMIT, "demo results")
+    for index, row in enumerate(validate_demo_results(records), 1):
+        check_public_text(row["summary"], f"demo result row {index} summary", injection_names)
+    document = json.dumps(records, ensure_ascii=False, separators=(",", ":")) + "\n"
+    if len(document.encode("utf-8")) > DEMO_RESULTS_LIMIT:
+        raise ValueError("The rendered demo results exceed 128 KiB")
+    return document
+
+
+def build(output, catalog, snapshot, holdout_path, results_path=None, demo_results_path=None):
     zh = read_json(SITE / "data" / "zh-Hant.json")
     categories = zh["categories"]
     mechanisms = {}
@@ -221,6 +332,11 @@ def build(output, catalog, snapshot, holdout_path):
         ))
         mechanisms[raw["id"]] = {**raw, "title_zh": title, "injection": injection, "signals": signals}
     cases = formal_cases(holdout_path, mechanisms)
+    profiles = [re.escape(m["inject"]["profile"]) for m in mechanisms.values()]
+    injection_names = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(profiles) + r")(?![A-Za-z0-9])",
+                                 re.IGNORECASE) if profiles else re.compile(r"(?!)")
+    results_page = formal_results(results_path, mechanisms, injection_names)
+    product_results = demo_results(demo_results_path, injection_names)
     runs = snapshot["runs"]
     by_mechanism = defaultdict(list)
     for run in runs:
@@ -268,15 +384,14 @@ def build(output, catalog, snapshot, holdout_path):
         review_summary = (f"Opus 受審版 8d03138 完整通過 {review['passed']}/{review['attempted']} 次（{rate:.1f}%），"
                           f"實際注入 {review['injected']} 次，資格通過 {review['qualified']} 次。")
     values = dict(total=total, covered=covered, passed=passed, pct=pct, lanes=lanes, count=len(mechanisms), attempts=len(runs),
-                  products=len(PRODUCTS), names=" · ".join(PRODUCTS), as_of=coverage,
+                  products=len(PRODUCTS), names=" · ".join(PRODUCTS.values()), as_of=coverage,
                   date_iso=escape(runs[-1]["last"]) if runs else "",
                   distribution=bars(distribution, max(category_counts.values(), default=1)),
                   stage_bars=bars(stage_rows, max(len(runs), 1)), cost_chart=cost_chart,
                   cohort_summary=escape(cohort_summary), review_summary=escape(review_summary),
                   timeline=timeline(by_mechanism), category_options=options,
                   cards="".join(card(m, by_mechanism[m["id"]], categories) for m in mechanisms.values()),
-                  formal_link=link, formal_count=len(cases), formal_summary=formal_summary,
-                  products_table="".join(f'<tr><th scope="row">{name}</th><td colspan="3">待評測</td></tr>' for name in PRODUCTS))
+                  formal_link=link, formal_count=len(cases), formal_summary=formal_summary)
     output.mkdir(parents=True, exist_ok=True)
     qualifications = defaultdict(list)
     for item in snapshot.get("qualification", []):
@@ -294,6 +409,14 @@ def build(output, catalog, snapshot, holdout_path):
                              **{key: m[key] for key in ("title_zh", "category", "injection", "signals")}}
                        for code, m in mechanisms.items()} if cases else {}})
 
+    result_assets = {"formal-results.html": results_page, "product-results.json": product_results}
+    checksums = {}
+    for name, content in result_assets.items():
+        data = content.encode("utf-8")
+        (output / name).write_bytes(data)
+        checksums[name] = sha256(data).hexdigest()
+    write_json(output / "result-checksums.json", checksums)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -302,7 +425,9 @@ def main():
     parser.add_argument("--pilot-snapshot", type=Path, help="Normalized output of harness.live.report --site-snapshot")
     parser.add_argument("--pilot-json", type=Path)
     parser.add_argument("--pilot-markdown", type=Path)
-    parser.add_argument("--holdout", type=Path, help="Optional local suite.json for the Access-protected site")
+    parser.add_argument("--holdout", type=Path, help="Optional local suite.json for the candidate display")
+    parser.add_argument("--formal-results", type=Path, help="Optional approved, redacted public results export")
+    parser.add_argument("--demo-results", type=Path, help="Optional approved, redacted public demo result export")
     parser.add_argument("--write-pilot-snapshot", type=Path, help="Save the normalized pilot-only JSON for review")
     args = parser.parse_args()
     try:
@@ -317,7 +442,7 @@ def main():
             snapshot = pilot_snapshot(events, markdown)
         else:
             snapshot = read_json(SITE / "data" / "pilot.json")
-        build(args.output, catalog, snapshot, args.holdout)
+        build(args.output, catalog, snapshot, args.holdout, args.formal_results, args.demo_results)
         if args.write_pilot_snapshot:
             write_json(args.write_pilot_snapshot, snapshot, indent=2)
     except (OSError, ValueError, KeyError, TypeError) as error:

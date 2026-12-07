@@ -155,9 +155,12 @@ table { width: 100%; border-collapse: collapse; text-align: left; font-size: .9r
 th, td { padding: .7rem .7rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
 thead th, td { color: var(--muted); }
 tbody tr:last-child > * { border-bottom: 0; }
-.comparison-table { min-width: 24rem; }
 .report-detail { padding-block: 2.5rem; }
 .report-detail .intro { margin-block: .8rem 2.5rem; }
+.formal-results .card-grid { margin-top: .85rem; }
+.result-card h3, .result-rca { overflow-wrap: anywhere; }
+.result-card summary { cursor: pointer; }
+.result-rca { white-space: pre-wrap; }
 .run-section { margin-block: 1.6rem; }
 .run-section h2 { margin-bottom: .5rem; font-size: 1.25rem; }
 .run-section .table-scroll { background: var(--surface); border: 1px solid var(--border); border-radius: .8rem; }
@@ -188,5 +191,4 @@ tbody tr:last-child > * { border-bottom: 0; }
 }
 @media (max-width: 24rem) {
   .category-bars { grid-template-columns: 1fr; }
-  .comparison-table { min-width: 22rem; }
 }

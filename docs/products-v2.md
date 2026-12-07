@@ -128,7 +128,7 @@ R06 的基準包括 `deploy/k8s/product-catalog.yaml`，其中 `spec.template.sp
 | 通知 | 記錄產品是否送出、入口、收件延遲與原文。有影響範圍、具體下一步和證據為 2 分，具備部分資訊為 1 分，已接通但缺通知或無可行動內容為 0 分；無可用支援入口為「不適用」。 |
 | 速度與成本 | 分列參考警報至 RCA／PR／通知的時間、原生送達延遲與產品啟動時間。按 gateway receipt 分列 input、output、cache write／read tokens、模型費用、單價日期。既有叢集費用有帳單用帳單，否則標「資源數量 × 單價估算」。未取得用量標「未知」並保留影響的合計與原因。 |
 
-金標在跑前固定版本與雜湊，欄位為元件與接受的別名、機制的因果步驟、獨立證據來源／時間窗／判準及常見近似答案。兩位人工審查者分別看去除產品識別與評分暗示的原文，依同份金標與封存證據獨立打分；分歧由第三位審查者裁決並留存理由。R06 金標元件為 `product-catalog`，機制為尖峰需求高於容器 CPU limit，導致 CFS throttling 並與 checkout SLO breach 同窗。可核對的證據包括部署及 Pod 的 CPU limit、同時間窗 CPU demand／throttled periods、checkout SLO 序列；「Catalog CPU 不足，建議加副本」只有元件命中，1 分；只歸因 node CPU 飽和、未命中 Catalog 與容器 CPU limit，0 分。公開案可在評分封存後公開金標，holdout 金標留在私有 verifier。
+金標在跑前固定版本與雜湊，欄位為元件與接受的別名、機制的因果步驟、獨立證據來源／時間窗／判準及常見近似答案。兩位人工審查者分別看去除產品識別與評分暗示的原文，依同份金標與封存證據獨立打分；分歧由第三位審查者裁決並留存理由。R06 金標元件為 `product-catalog`，機制為尖峰需求高於容器 CPU limit，導致 CFS throttling 並與 checkout SLO breach 同窗。可核對的證據包括部署及 Pod 的 CPU limit、同時間窗 CPU demand／throttled periods、checkout SLO 序列；「Catalog CPU 不足，建議加副本」只有元件命中，1 分；只歸因 node CPU 飽和、未命中 Catalog 與容器 CPU limit，0 分。H313=B 核准題庫投影公開，包含 holdout 題號和故障機制的對應。正式輪產品容器預設拒絕出網，排程前須逐產品確認無法連到公開題庫。Verifier 的評分依據和逐次證據留在私有資料中，評分封存後才可發布經審核與去敏的結果。
 
 | UI 評分欄 | 0 分 | 1 分 | 2 分 |
 | --- | --- | --- | --- |

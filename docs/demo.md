@@ -1,6 +1,12 @@
 # K656 Demo
 
-入口為 [bench-demo.corvoai.io](https://bench-demo.corvoai.io/)。各站使用既有的 Cloudflare Access，僅允許 `@corvoai.io` 的 One-time PIN。每站有自己的 Access audience。Tunnel 與 Demo origin 都驗證 RS256 簽章、簽發者、audience 與到期時間。Demo origin 從既有 Access team 的 JWKS 端點取得輪替的公開金鑰。ClusterIP 的 NetworkPolicy 只允許 Tunnel connector 連入。
+[案例目錄](https://bench-demo.corvoai.io/)和[報告](https://bench-cases.corvoai.io/)開放瀏覽。[員工操作](https://bench-demo-control.corvoai.io/)仍使用 Cloudflare Access，只允許 `@corvoai.io` 的 One-time PIN。員工操作與各服務的受保護入口各有自己的 Access audience。Tunnel 與 Demo origin 都驗證 RS256 簽章、簽發者、audience 與到期時間。Demo origin 從既有 Access team 的 JWKS 端點取得輪替的公開金鑰。ClusterIP 的 NetworkPolicy 只允許 Tunnel connector 連入。
+
+部署時設 `public_browsing=true`。在變更前以 Cloudflare API 確認新操作域名無其他 DNS 或重疊 Access app，且區域憑證涵蓋它。檢查 Terraform plan 中的 Access、Tunnel、DNS 與叢集變更都對應本次兩個站點，再確認 worker journal 無活動 demo run。公開控制台僅服務靜態檔案、設定、題目投影與核准的產品摘要，所有 POST 回 403。操作域名保留每站 audience 驗證、同站 `Origin` 檢查、共用 Lease 與預算門檻。個別服務操作域名仍依原設定管理。
+
+兩站共用[正式結果](report-site.md#正式結果)，由 harness 完成盲評與去敏後提供核准快照。
+
+核准公開的 demo 接線摘要用報告建置器的 `--demo-results` 參數發布。建置會先檢查格式和去敏規則，再產生 Terraform 使用的 `product-results.json`。原始產品回應、私有 journal 和遙測留在執行端。未提供快照時，公開頁會顯示尚無公開結果。[發布格式與檢查](report-site.md#正式結果)
 
 ## 服務盤點
 
@@ -51,9 +57,9 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
    ```
 
    更新既有 Secret 時，以 `create secret … --dry-run=client -o json | kubectl replace -f -` 經管道傳輸，勿把輸出存入日誌。Secret 和本機暫存均不進 Git 或 Terraform state。
-3. 沿用 [公開入口](public-access.md) 的 `k656/public` backend、Access IdP、現有五站開關與管理員驗證。先執行 `scripts/public-cloudflare.py check-dns --demo-only --inputs "$config"`。套用 `expose_demo=true` 和 `publish_demo=false`，等待 `deployment/demo-console` Ready，檢查 Access 設定及隧道 JWT audience。API 頁的 lane 網路規則隨 `expose_demo_api` 和 `publish_demo` 一起開啟才建立。觀測池上控制台 request 為 50m／64Mi，啟用 worker 再加 50m／96Mi。套用前先核對觀測節點餘裕。
+3. 沿用 [公開入口](public-access.md) 的 `k656/public` backend、Access IdP、現有五站開關與管理員驗證。先執行 `scripts/public-cloudflare.py check-dns --demo-only --inputs "$config"`。套用 `expose_demo=true` 和 `publish_demo=false`，等待 `deployment/demo-console` Ready，檢查 Access 設定及隧道 JWT audience。API 頁的 lane 網路規則隨 `expose_demo_api` 和 `publish_demo` 一起開啟才建立。觀測池上控制台 request 為 50m／64Mi，啟用 worker 再加 30m／96Mi。套用前先核對觀測節點餘裕。Kubelet 直接向 Pod origin 查 `/ready`，公開網域的 `/ready` 固定回 404。
 4. 與 harness 確認 Demo 窗口後，套用 `publish_demo=true`、`expose_demo_api=true` 與 `full_signoz=true`。操作頁與完整 SigNoz 驗收後關閉對應開關。核對計畫只更動 K656。以 Access 帳號登入，再用 owner 指定的 SigNoz 管理員帳號登入完整 UI。管理員密碼從 [公開入口](public-access.md) 的 Secret 指令直接送往剪貼簿。代理阻擋註冊頁和註冊 API，既有原生帳號及角色仍由 SigNoz 驗證。開啟 Dashboards 與 Traces Explorer 核對 session 及查詢，確認網路面板未出現 429。
-5. 逐站確認匿名 `/` 與 API 路徑回 302 到核准的 Access team。確認公司信箱 PIN 登入、外部信箱被拒、完整 SigNoz UI 可登入而註冊回 404、案例數為 36 公開機制加 432 Holdout 和 144 替補。從 API 頁操作兩個 lane，核對選定 lane 與真實回應。
+5. 依[公開入口驗收](public-access.md#正式結果驗收窗口)確認案例目錄與報告可匿名瀏覽、公開網域拒絕 POST，操作網域的匿名請求回 302 到核准的 Access team。確認公司信箱 PIN 登入、外部信箱被拒、完整 SigNoz UI 可登入而註冊回 404、案例數為 36 公開機制加 432 Holdout 和 144 替補。從 API 頁操作兩個 lane，核對選定 lane 與真實回應。
 6. 依下節與 harness 同步切換 Lease，再由控制台選 `R06` 驗證注入與還原。截圖與錄影存到 `$SRE_BENCH_CACHE/demo-evidence`，避免收錄 PIN、Cookie 或管理員密碼。
 
 ## 切換到共用 Lane Lease
@@ -98,7 +104,7 @@ API 表單只發送預先定義的 HTTP 或 gRPC 方法。瀏覽器選擇固定 
    ```
 
 5. 把 worker digest、已審查的 `harness_commit`、兩個 `lane_lease_uids` 與 R06 digest 一起填在 `demo_worker_release`。維持 `publish_demo=true`，套用 `demo_catalogue_only=false`。確認同一 Pod 兩個容器 Ready。API Server 的出站 NetworkPolicy 套用到整個 Pod，只有 worker 掛載 API 憑證。各 lane 只給 worker 指定 Lease 的 `get/update`、指定 Deployment 與兩個控制 ConfigMap 的更新權、既有 R06 所需的 lane 內 Pod 日誌和 exec。確認 worker 無法建立、刪除或 patch Lease，無法更新 evidence 或 budget、讀 Secrets 或對其他 namespace 執行 Pod exec。記錄兩端 Git SHA、映像 digest、UID 及測試結果。
-6. 驗證兩條 lane 的狀態、雙觀測管線和各 600 秒健康基線。讓正式 runner 實際持有其中一條 lane 的 Lease，確認該 lane 的 demo 狀態與注入都回 `409`，另一條 lane 可獨立取得。再從控制台執行一次 R06，確認 demo 持鎖期間正式端會延後執行。還原、對帳與清理完成才驗證正式端能再取得同一把鎖，最後恢復排程。匿名控制台和操作路徑應繼續由 Access 回 302。
+6. 驗證兩條 lane 的狀態、雙觀測管線和各 600 秒健康基線。讓正式 runner 實際持有其中一條 lane 的 Lease，確認該 lane 的 demo 狀態與注入都回 `409`，另一條 lane 可獨立取得。再從控制台執行一次 R06，確認 demo 持鎖期間正式端會延後執行。還原、對帳與清理完成才驗證正式端能再取得同一把鎖，最後恢復排程。匿名瀏覽網域的 POST 應回 403，員工操作網域的匿名請求應由 Access 回 302。
 
 持有者每 15 秒續約，每次 lane 寫入前檢查持有者、UID 與 transition。續約暫時失敗時，worker 停止新的注入操作、要求還原並每 2 秒重試。期限內重新確認同一持有者後，原 run 繼續還原。自最後一次確認起滿 30 秒仍無法續約，或確認持有者、UID 或 transition 已變更時，worker 停止所有寫入、取消本機的 kubectl，並保留 journal 等待維護。Lease 的 120 秒過期提示會保留 holder。狀態輪詢只讀 Lease 與 demo journal，排程占用及待還原回 409，無法驗證回 503。已通過 Access 的公司同事可以要求正在執行的 demo run 原持有者還原。
 
@@ -118,7 +124,7 @@ Pod 收到 SIGTERM 時會停止接單，通知各 lane 的原 run 還原並等�
 
 ## 操作 Demo
 
-1. 開啟控制台，用公司信箱的 PIN 登入。
+1. 從公開控制台點「員工操作（PIN）」，用公司信箱的 PIN 登入。
 2. 選擇 `R06` 和控制台顯示可用的 lane，點「注入」。先暖機 75 秒，再取得 600 秒連續健康基線。基線或訊號需要重等時，從點選到「注入已生效」最多約 30 分鐘。
 3. 畫面顯示「注入已生效」後，沿 Prometheus 或 SigNoz 連結查看同一個 lane 的變化。控制台顯示 harness 最新完整觀測窗的結帳成功率、結帳 p95 和 30 秒內入帳率。Verifier 要求連續兩個 15 秒窗同時出現故障訊號與 SLO breach。確認後最多保留 180 秒。
 4. 點「還原」。還原生效後先等 30 秒穩定，再等 300 秒連續健康。訂單核對、原映像與 Kafka topic 復原後，再確認 300 秒連續健康並關閉觀測世代。畫面顯示「健康，已清理」時才交還 lane。

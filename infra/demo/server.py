@@ -1,4 +1,4 @@
-"""Private origins for the Access-protected demo, with fixed API destinations."""
+"""Read-only public catalogue and Access-protected demo operations."""
 
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 from threading import BoundedSemaphore, Thread
 from urllib.parse import parse_qs, urlsplit
@@ -14,23 +15,30 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import jwt
 
 from bridge import Bridge, worker_listener
+from public_results import DEMO_RESULTS_LIMIT, PRODUCTS, validate_demo_results
 
 
 ROOT = Path(__file__).parent
 SERVICES = json.loads((ROOT / "services.json").read_text())
 LANES = {"lane-01", "lane-02"}
-PRODUCTS = ["opensre", "nuphos-claude", "signoz-agent", "holmesgpt"]
 HOSTS = json.loads(os.environ["DEMO_HOSTS"])
+PUBLIC_HOST = os.environ.get("DEMO_PUBLIC_HOST")
 ORIGINS = json.loads(os.environ["DEMO_LINKS"])
 ISSUER = os.environ["ACCESS_ISSUER"]
 AUDIENCES = json.loads(os.environ["ACCESS_AUDIENCES"])
 CATALOGUE = Path(os.environ.get("DEMO_CATALOGUE", "/catalogue/cases.json"))
+PUBLIC_RESULTS = Path("/public-results/product-results.json")
 CATALOGUE_ONLY = os.environ.get("DEMO_CATALOGUE_ONLY") == "true"
 CALLS = BoundedSemaphore(2)
 BRIDGE = Bridge()
 COMMANDS = BoundedSemaphore(4)
 MAX_OUTPUT = 128 * 1024
 ACCESS_KEYS = jwt.PyJWKClient(f"{ISSUER}/cdn-cgi/access/certs", timeout=2)
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/style.css": ("style.css", "text/css; charset=utf-8"),
+}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -47,6 +55,14 @@ def audit(actor, operation, lane, service, result, *, case_id=None, run_id=None)
         "actor": actor, "operation": operation, "lane": lane,
         "service": service, "case_id": case_id, "run_id": run_id, "result": result,
     }), flush=True)
+
+
+def public_results():
+    with PUBLIC_RESULTS.open("rb") as source:
+        document = source.read(DEMO_RESULTS_LIMIT + 1)
+    if len(document) > DEMO_RESULTS_LIMIT:
+        raise ValueError("Public product results exceed the publication limit")
+    return {"results": validate_demo_results(json.loads(document))}
 
 
 def api_operation(service, lane, user_input):
@@ -104,7 +120,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def identity(self):
         # The tunnel and origin each verify the per-host Access token.
@@ -119,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise PermissionError
             claims = jwt.decode(
                 token, ACCESS_KEYS.get_signing_key_from_jwt(token).key, algorithms=["RS256"],
-                issuer=ISSUER, audience=AUDIENCES[service], options={"require": ["exp", "email"]},
+                issuer=ISSUER, audience=AUDIENCES[host], options={"require": ["exp", "email"]},
             )
             email = claims["email"]
             if not re.fullmatch(r"[^@\s]+@corvoai\.io", email, re.IGNORECASE):
@@ -138,7 +155,42 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             COMMANDS.release()
 
+    def read_page(self, service, *, public=False):
+        if self.path == "/api/config":
+            self.reply(200, {
+                "service": service, "operation": SERVICES.get(service), "links": ORIGINS,
+                "products": list(PRODUCTS), "catalogueOnly": public or CATALOGUE_ONLY, "publicBrowse": public,
+            })
+        elif self.path == "/api/catalogue" and service == "demo":
+            try:
+                cases = json.loads(CATALOGUE.read_text())
+            except (OSError, ValueError):
+                self.reply(503, {"error": "案例目錄尚未掛載"})
+            else:
+                self.reply(200, cases)
+        elif self.path == "/api/product-results" and service == "demo" and PUBLIC_HOST:
+            try:
+                results = public_results()
+            except (OSError, ValueError, TypeError):
+                self.reply(503, {"error": "公開產品結果暫時無法載入"})
+            else:
+                self.reply(200, results)
+        elif self.path in STATIC:
+            name, media = STATIC[self.path]
+            self.reply(200, (ROOT / name).read_bytes(), media)
+        else:
+            self.reply(404, {"error": "找不到此頁面"})
+
+    def do_HEAD(self):
+        if PUBLIC_HOST and self.headers.get("Host") == PUBLIC_HOST:
+            self.read_page("demo", public=True)
+        else:
+            self.reply(405, {"error": "此方法未開放"})
+
     def do_GET(self):
+        if PUBLIC_HOST and self.headers.get("Host") == PUBLIC_HOST:
+            self.read_page("demo", public=True)
+            return
         if self.path == "/ready":
             self.reply(200, {"ready": True})
             return
@@ -146,12 +198,6 @@ class Handler(BaseHTTPRequestHandler):
             service, actor = self.identity()
         except PermissionError:
             self.reply(403, {"error": "需要 Cloudflare Access"})
-            return
-        if self.path == "/api/config":
-            self.reply(200, {
-                "service": service, "operation": SERVICES.get(service), "links": ORIGINS,
-                "products": PRODUCTS, "catalogueOnly": CATALOGUE_ONLY,
-            })
             return
         parsed = urlsplit(self.path)
         telemetry_action = {"/api/run/state": "state", "/api/slo": "slo"}.get(parsed.path)
@@ -162,26 +208,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.reply(*self.worker_request(telemetry_action, actor, lanes[0]))
             return
-        if self.path == "/api/catalogue" and service == "demo":
-            try:
-                cases = json.loads(CATALOGUE.read_text())
-            except (OSError, ValueError):
-                self.reply(503, {"error": "案例目錄尚未掛載"})
-            else:
-                self.reply(200, cases)
-            return
-        static = {
-            "/": ("index.html", "text/html; charset=utf-8"),
-            "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-            "/style.css": ("style.css", "text/css; charset=utf-8"),
-        }
-        if self.path in static:
-            name, media = static[self.path]
-            self.reply(200, (ROOT / name).read_bytes(), media)
-        else:
-            self.reply(404, {"error": "找不到此頁面"})
+        self.read_page(service)
 
     def do_POST(self):
+        if PUBLIC_HOST and self.headers.get("Host") == PUBLIC_HOST:
+            self.reply(403, {"error": "請從員工操作入口登入"})
+            return
         service = HOSTS.get(self.headers.get("Host"))
         action = {
             "/api/run/inject": "inject",
@@ -267,7 +299,13 @@ class Handler(BaseHTTPRequestHandler):
             CALLS.release()
 
 
+def stop_server(*_):
+    raise SystemExit(0)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop_server)
     if not CATALOGUE_ONLY:
         Thread(target=worker_listener, args=(BRIDGE,), daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", 8090), Handler).serve_forever()
+    with ThreadingHTTPServer(("0.0.0.0", 8090), Handler) as server:
+        server.serve_forever()

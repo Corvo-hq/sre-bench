@@ -15,7 +15,8 @@ resource "kubernetes_namespace_v1" "public" {
 locals {
   node_selector = { "cloud.google.com/gke-nodepool" = "sre-bench-obs" }
   proxy_ports   = { cases = 8080, prometheus = 8081, shop-1 = 8082, shop-2 = 8083, signoz = 8084 }
-  site_files    = ["index.html", "mechanisms.json", "pilot-report.html", "report.css", "report.js", "formal-cases.json"]
+  result_files  = ["formal-results.html", "product-results.json"]
+  site_files    = ["index.html", "mechanisms.json", "pilot-report.html", "report.css", "report.js", "formal-cases.json", "formal-results.html"]
 }
 
 resource "kubernetes_config_map_v1" "proxy" {
@@ -27,8 +28,21 @@ resource "kubernetes_config_map_v1" "proxy" {
     labels    = local.labels
   }
 
+  lifecycle {
+    precondition {
+      condition = try(alltrue([
+        for name in local.result_files :
+        filesha256("${var.cases_dir}/${name}") == jsondecode(file("${var.cases_dir}/result-checksums.json"))[name]
+      ]), false)
+      error_message = "Build cases_dir with scripts/public-cases.py and use its result files as generated."
+    }
+  }
+
   data = merge(
     { for f in local.site_files : f => file("${var.cases_dir}/${f}") },
+    var.public_browsing ? {
+      "product-results.json" = try(file("${var.cases_dir}/product-results.json"), null)
+    } : {},
     {
       "prometheus.html" = file("${path.module}/prometheus.html")
       "signoz.html"     = templatefile("${path.module}/signoz.html.tftpl", { org_id = var.signoz_org_id == null ? "" : var.signoz_org_id })
@@ -135,6 +149,13 @@ resource "kubernetes_deployment_v1" "proxy" {
 
   spec {
     replicas = 2
+    strategy {
+      type = "RollingUpdate"
+      rolling_update {
+        max_surge       = "0"
+        max_unavailable = "1"
+      }
+    }
     selector {
       match_labels = local.proxy
     }
