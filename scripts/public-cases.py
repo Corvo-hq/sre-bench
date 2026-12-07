@@ -28,13 +28,15 @@ REPAIRS = {"verified": "驗證通過", "failed": "驗證失敗", "not_attempted"
 PUBLIC_REPAIR_PR = re.compile(r"https://github[.]com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*")
 FORMAL_RESULTS_LIMIT = 384 * 1024
 HOLDOUT_ID = r"case_[a-f0-9]{32}"
+DASH_TRANSLATION = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"))
 PUBLIC_TEXT_RULES = (
     ("lane identifier", r"\b(?:sre-bench-lane-[0-9]{2}|sre[_-]?bench[_.-]lane|lane-0[12])\b"),
-    ("cluster DNS", r"\bcluster\.local\b"),
+    ("cluster DNS", r"\bcluster\.local\b|\.(?:svc|internal)(?![a-z0-9_-]|\.[a-z0-9_])"),
     ("private IPv4 address", r"(?<![0-9])10(?:\.[0-9]{1,3}){3}(?![0-9])"),
     ("case identifier or label", rf"(?<![A-Za-z0-9])(?:{HOLDOUT_ID}|(?:case|fault)[_.-](?:id|label)|gold[_.-]label)\b"),
     ("injection label or name", r"(?<![A-Za-z0-9])(?:(?:fault|inject(?:ion)?)[_.-](?:name|profile|control(?:ler)?)|"
      r"lifecycle-control|flagd-config|feature_flag[.]key)\b"),
+    ("internal resource name", r"(?<![a-z0-9])sre[-_.]?bench[-_.][a-z0-9]"),
 )
 PUBLIC_TEXT_CHECKS = tuple((label, re.compile(pattern, re.IGNORECASE | re.ASCII))
                            for label, pattern in PUBLIC_TEXT_RULES)
@@ -253,7 +255,7 @@ def approved_results(path, size_limit, export_name):
 
 
 def check_public_text(value, location, injection_names):
-    value = unicodedata.normalize("NFKC", value)
+    value = unicodedata.normalize("NFKC", value).translate(DASH_TRANSLATION)
     for label, pattern in PUBLIC_TEXT_CHECKS:
         if pattern.search(value):
             raise ValueError(f"Unsafe {location}: {label}")
@@ -332,7 +334,10 @@ def build(output, catalog, snapshot, holdout_path, results_path=None, demo_resul
         ))
         mechanisms[raw["id"]] = {**raw, "title_zh": title, "injection": injection, "signals": signals}
     cases = formal_cases(holdout_path, mechanisms)
-    profiles = [re.escape(m["inject"]["profile"]) for m in mechanisms.values()]
+    profiles = [
+        r"[-_]".join(map(re.escape, re.split("[-_]", m["inject"]["profile"])))
+        for m in mechanisms.values()
+    ]
     injection_names = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(profiles) + r")(?![A-Za-z0-9])",
                                  re.IGNORECASE) if profiles else re.compile(r"(?!)")
     results_page = formal_results(results_path, mechanisms, injection_names)

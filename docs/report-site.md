@@ -59,7 +59,7 @@ demo 接線摘要同樣使用 `schema_version`、`status`、`published_at`、`re
 - `product_id` 使用上列產品 ID，`status` 使用 `completed` 或 `failed`。
 - `observed_at` 和兩種快照的 `published_at` 都使用 UTC RFC 3339，例如 `2026-12-07T10:00:00Z`。摘要 `summary` 最多 1,200 字。demo 輸入與產出的 JSON 各限 128 KiB。
 
-建置時沿用 [遙測去敏規則](../infra/telemetry_redaction.py) 檢查 RCA、PR 網址和 demo 摘要全文，另檢查 lane 名稱與標籤、叢集 DNS、10.x 內部 IP、題號及注入標籤與目錄中的 profile 名稱。命中會中止建置，錯誤只列出列號、欄位和規則類別。把稿件退回修訂與審閱後重建。已核准案號可放在正式結果的 `case_id` 欄位。
+建置時沿用 [遙測去敏規則](../infra/telemetry_redaction.py) 檢查 RCA、PR 網址和 demo 摘要全文，另檢查 lane 標籤、sre-bench 內部資源名稱、叢集 DNS（含 .svc 和 .internal 短名）、10.x 內部 IP、題號及注入標籤與目錄中的 profile 名稱。Profile 名稱的連字號和底線視為同一種分隔符。命中會中止建置，錯誤只列出列號、欄位和規則類別。把稿件退回修訂與審閱後重建。已核准案號可放在正式結果的 `case_id` 欄位。
 
 在新的輸出目錄建置，保留現行已核准的試跑、題庫與 demo 摘要。確認兩站將使用同一份快照。
 

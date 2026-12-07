@@ -46,7 +46,16 @@ DEMO_EXPORT = {**APPROVED_EXPORT, "results": [
 UNSAFE_TEXT = (
     ("sre-bench-lane-01", "lane identifier"),
     ('srebench_lane="lane-02"', "lane identifier"),
-    ("catalog.sre-bench.svc.cluster.local.", "cluster DNS"),
+    ("sre-bench-cpu", "internal resource name"),
+    ("sre-bench-lifecycle", "internal resource name"),
+    ("sre-bench-runtime-state", "internal resource name"),
+    ("SRE_BENCH_RUNTIME_STATE", "internal resource name"),
+    ("gke-sre-bench-k656-abcd", "internal resource name"),
+    ("sre‐bench‐quote‐proxy", "internal resource name"),
+    ("catalog.default.svc.cluster.local.", "cluster DNS"),
+    ("product-catalog.default.svc:3550", "cluster DNS"),
+    ("https://checkout.default.svc./health", "cluster DNS"),
+    ("metadata.google.internal", "cluster DNS"),
     ("http://10.16.4.23:8080", "private IPv4 address"),
     ("token: synthetic credential", "telemetry redaction rule"),
     ("Authorization: Bearer sample-fixture-value", "telemetry redaction rule"),
@@ -57,6 +66,8 @@ UNSAFE_TEXT = (
     ("case_" + "b" * 32, "case identifier or label"),
     ("flagd-config", "injection label or name"),
     ("catalog-cpu-cap", "injection name"),
+    ("catalog_cpu_cap", "injection name"),
+    ("CATALOG_cpu-cap", "injection name"),
 )
 
 
@@ -108,6 +119,16 @@ class PublicFormalResultsTests(unittest.TestCase):
             name: sha256((self.output / name).read_bytes()).hexdigest()
             for name in ("formal-results.html", "product-results.json")
         })
+
+    def test_public_names_and_diagnostic_prose_survive_the_scan(self):
+        snapshot = copy.deepcopy(APPROVED_EXPORT)
+        summary = "The catalog CPU cap raised checkout latency at api.svc.example.org."
+        snapshot["results"][0]["rca"] = summary
+        snapshot["results"][0]["pr_url"] = "https://github.com/Corvo-hq/sre-bench/pull/21"
+        demo = copy.deepcopy(DEMO_EXPORT)
+        demo["results"][0]["summary"] = summary
+        self.assertIn(summary, self.build(snapshot, demo))
+        self.assertEqual(json.loads((self.output / "product-results.json").read_bytes()), demo["results"])
 
     def test_bad_export_is_rejected_before_writing_the_site(self):
         invalid_exports = []
