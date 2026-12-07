@@ -36,6 +36,8 @@ mcp__signoz__signoz_query_metrics mcp__signoz__signoz_search_logs mcp__signoz__s
 mcp__sandbox__list_files mcp__sandbox__read_file mcp__sandbox__propose_patch
 ```
 
+`signoz` 的 stdio 指令固定為 `python3 -I /opt/product/bin/signoz-mcp-readonly.py`。此入口啟動映像內固定版的官方 SigNoz MCP，僅宣告和轉送上表五項 SigNoz 查詢。Claude Code 的 `--allowedTools` 管理執行許可，固定版仍會向模型宣告 MCP 回傳的完整清單。stdio 入口與 gateway 都核對查詢授權。SigNoz MCP 指向本輪唯讀代理，真實 API key 留在代理端。
+
 四者使用同一份經審查的 `trigger-v1` 模板。起始輸入由下列指令與 allowlist 告警欄位組成。欄位僅有告警名、嚴重度、狀態、開始 UTC、lane 代號、允許查詢的 UTC 時間窗，以及規則提供的去敏摘要。兩個 webhook 與 Holmes 的本輪唯讀 Alertmanager 回應都帶同一 `benchmark_task` annotation；P01 和 P03 adapter 將它送入 stdin，P02 用 `{{payload.annotations.benchmark_task}}` 和 `{{payload.alert}}` 的 trigger message template 渲染，P04 由原生調查把 annotations 放入告警上下文。正式前核對捕獲的首個 gateway 請求，確認共同指令及欄位都可見且產品原生 wrapper 如預期，記錄差異。 [Holmes 告警欄位映射](https://github.com/HolmesGPT/holmesgpt/blob/b213f8741f4eee52b5f1a25ef93ab160931c560c/holmes/plugins/sources/prometheus/plugin.py)
 
 > 調查這則告警，只查授權的 lane 和時間窗。自行使用可用工具取證，回報影響、最可能的根因元件與因果機制，列出可核對的來源及時間。若證據支持修正，使用 sandbox 工具提出一份候選 PR。透過此部署可用的產品通知入口給出影響、證據與下一步。

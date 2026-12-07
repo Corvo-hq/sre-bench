@@ -4,6 +4,7 @@
 !infra/
 !infra/products-v2/
 !infra/products-v2/jq.sha256
+!infra/products-v2/signoz-mcp-readonly.py
 !infra/products-v2/claude-code/
 !infra/products-v2/claude-code/package.json
 !infra/products-v2/claude-code/package-lock.json

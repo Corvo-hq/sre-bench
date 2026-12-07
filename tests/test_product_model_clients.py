@@ -17,6 +17,12 @@ URL = "http://127.0.0.1:18765"
 PROMPT = "Say ok.\n"
 MANIFEST = os.environ.get("SREBENCH_PRODUCTS_V2_SMOKE_MANIFEST")
 CONTAINER_OPTIONS = ["--pull", "never", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+SIGNOZ_TOOLS = {
+    "signoz_query_metrics", "signoz_search_logs", "signoz_search_traces",
+    "signoz_get_trace_details", "signoz_list_alerts",
+}
+SIGNOZ_ENV = {"SIGNOZ_URL": URL, "SIGNOZ_API_KEY": "synthetic-probe-only"}
+SIGNOZ_ENTRY = "/opt/product/bin/signoz-mcp-readonly.py"
 
 
 def docker(*args, **kwargs):
@@ -37,11 +43,14 @@ def invocation(product, root):
                    OPENSRE_PROMPT_LOG_DISABLED="1", LLM_MAX_TOKENS="4096")
         return env, "/opt/product/venv/bin/opensre", ["--json", "ask", "--ephemeral", "-"]
     if product == "signoz-agent":
-        config = {"mcpServers": {"signoz": {"command": "node", "args": ["/probe/mock-mcp.cjs"]}}}
+        config = {"mcpServers": {"signoz": {
+            "command": "python3", "args": ["-I", SIGNOZ_ENTRY], "env": SIGNOZ_ENV,
+        }}}
+        allowed_tools = " ".join("mcp__signoz__" + name for name in sorted(SIGNOZ_TOOLS))
         return env, "claude", [
             "-p", "--output-format", "json", "--permission-mode", "default", "--strict-mcp-config",
             "--mcp-config", json.dumps(config), "--disallowedTools", "WebSearch WebFetch Bash Edit Write NotebookEdit",
-            "--allowedTools", "mcp__signoz__signoz_query_metrics", "--tools", "",
+            "--allowedTools", allowed_tools, "--tools", "",
         ]
     if product == "holmesgpt":
         model = "anthropic/" + SONNET
@@ -58,6 +67,29 @@ def invocation(product, root):
         ]
     env.update(CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS="1", ENABLE_TOOL_SEARCH="false")
     return env, "/opt/nuphos-claude-agent-acp/node_modules/.bin/claude-agent-acp", []
+
+
+def verify_signoz_calls(image_id, mock):
+    requests = [
+        {"method": "initialize", "id": 1, "params": {
+            "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "probe", "version": "1"},
+        }},
+        {"method": "notifications/initialized"},
+        {"method": "tools/call", "id": 2, "params": {"name": "signoz_create_alert"}},
+        {"method": "tools/call", "id": 3, "params": {"name": "signoz_list_alerts", "arguments": {"active": True}}},
+    ]
+    args = ["run", "-i", "--rm", *CONTAINER_OPTIONS, "--network", f"container:{mock}"]
+    for name, value in SIGNOZ_ENV.items():
+        args.extend(["-e", f"{name}={value}"])
+    frames = "".join(json.dumps({"jsonrpc": "2.0"} | request) + "\n" for request in requests)
+    replies = docker(*args, "--entrypoint", "python3", image_id, "-I", SIGNOZ_ENTRY,
+                     input=frames, capture_output=True)
+    by_id = {reply["id"]: reply for reply in map(json.loads, replies.stdout.splitlines())}
+    if by_id[2].get("error", {}).get("code") != -32602:
+        raise AssertionError("SigNoz MCP accepted a tool outside the read grant")
+    result = by_id[3].get("result", {})
+    if result.get("isError") or "SyntheticSigNozAlert" not in json.dumps(result):
+        raise AssertionError("SigNoz MCP did not return the alert from the synthetic origin")
 
 
 def native_requests(product, image_id, mock_image_id):
@@ -78,6 +110,8 @@ def native_requests(product, image_id, mock_image_id):
                 time.sleep(0.1)
             else:
                 raise RuntimeError("Synthetic loopback server did not start")
+            if product == "signoz-agent":
+                verify_signoz_calls(image_id, mock)
             command = ["run", "-i", *CONTAINER_OPTIONS, "--name", client, "--network", f"container:{mock}",
                        "--workdir", "/tmp", "-v", f"{root}:/probe:ro"]
             for name, value in env.items():
@@ -124,6 +158,10 @@ class ProductModelClientTests(unittest.TestCase):
                 requests = native_requests(product, image["image_id"], images["opensre"]["image_id"])
                 self.assertTrue(any(not request["path"].startswith("/v1/messages/count_tokens")
                                     for request in requests))
+                if product == "signoz-agent":
+                    names = {"mcp__signoz__" + name for name in SIGNOZ_TOOLS}
+                    for request in requests:
+                        self.assertEqual(names, {tool["name"] for tool in request["body"].get("tools", [])})
                 gateway = policy_tests.ProductModelPolicyTests()
                 self.addCleanup(gateway.doCleanups)
                 gateway.setUp()

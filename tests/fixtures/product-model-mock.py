@@ -1,4 +1,4 @@
-"""Synthetic loopback Anthropic and Alertmanager origin for the Docker client smoke."""
+"""Synthetic loopback Anthropic, Alertmanager, and SigNoz origin for the Docker client smoke."""
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -13,7 +13,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body.encode())
 
     def do_GET(self):
-        if self.path.split("?")[0] != "/api/v2/alerts":
+        path = self.path.split("?")[0]
+        if path == "/api/v1/alerts":
+            self.reply("application/json", json.dumps({"data": [{
+                "labels": {"alertname": "SyntheticSigNozAlert", "ruleId": "probe"},
+                "status": {"state": "active"},
+            }]}))
+            return
+        if path != "/api/v2/alerts":
             self.send_error(404)
             return
         now = datetime.now(timezone.utc)
