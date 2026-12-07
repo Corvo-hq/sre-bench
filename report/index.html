@@ -8,6 +8,7 @@
   <title>SRE Bench｜故障試跑報告</title>
   <link rel="stylesheet" href="report.css">
   <script src="report.js" defer></script>
+  <script src="product-results.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">跳到主要內容</a>
@@ -73,11 +74,10 @@
   </section>
 
   <section id="comparison" class="section" aria-labelledby="comparison-title">
-    <div class="section-heading"><div><h2 id="comparison-title">產品比較</h2><p>四款產品排入下一階段，評測後在此填入實測結果。</p></div></div>
-    <div class="panel table-scroll" tabindex="0" role="region" aria-label="產品比較表"><table class="comparison-table">
-      <thead><tr><th scope="col">產品</th><th scope="col">診斷正確率</th><th scope="col">修復成功率</th><th scope="col">處置時間</th></tr></thead>
-      <tbody>$products_table</tbody>
-    </table></div>
+    <div class="section-heading"><div><h2 id="comparison-title">正式產品逐輪結果</h2></div></div>
+    <div class="product-results" data-product-results="/product-results.json" aria-live="polite">
+      <p>正在讀取正式結果。</p>
+    </div>
   </section>
 </main>
 <footer class="site-footer"><div class="container footer-inner"><span>SRE Bench · K656</span><div><a href="pilot-report.html">逐輪紀錄</a><a href="mechanisms.json">機制 JSON</a><a href="https://github.com/Corvo-hq/sre-bench/blob/main/docs/contracts.md">實驗環境契約</a></div></div></footer>

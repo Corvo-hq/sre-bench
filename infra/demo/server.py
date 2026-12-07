@@ -25,6 +25,7 @@ ORIGINS = json.loads(os.environ["DEMO_LINKS"])
 ISSUER = os.environ["ACCESS_ISSUER"]
 AUDIENCES = json.loads(os.environ["ACCESS_AUDIENCES"])
 CATALOGUE = Path(os.environ.get("DEMO_CATALOGUE", "/catalogue/cases.json"))
+PRODUCT_RESULTS = Path(os.environ.get("DEMO_PRODUCT_RESULTS_DIR", "/product-results"))
 CATALOGUE_ONLY = os.environ.get("DEMO_CATALOGUE_ONLY") == "true"
 CALLS = BoundedSemaphore(2)
 BRIDGE = Bridge()
@@ -169,6 +170,27 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(503, {"error": "案例目錄尚未掛載"})
             else:
                 self.reply(200, cases)
+            return
+        publication = {
+            "/api/product-results": ("product-results.json", "application/json", 160_000),
+            "/product-results.js": ("product-results.js", "text/javascript; charset=utf-8", 24_000),
+        }
+        if self.path in publication:
+            if service != "demo":
+                self.reply(404, {"error": "頁面不存在"})
+                return
+            name, media, limit = publication[self.path]
+            try:
+                with (PRODUCT_RESULTS / name).open("rb") as source:
+                    content = source.read(limit + 1)
+                if len(content) > limit:
+                    raise ValueError("Product publication is too large")
+                if media == "application/json":
+                    self.reply(200, json.loads(content))
+                else:
+                    self.reply(200, content, media)
+            except (OSError, ValueError):
+                self.reply(503, {"error": "正式產品結果尚未掛載"})
             return
         static = {
             "/": ("index.html", "text/html; charset=utf-8"),

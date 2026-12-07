@@ -182,6 +182,11 @@ resource "kubernetes_deployment_v1" "demo" {
             mount_path = "/catalogue"
             read_only  = true
           }
+          volume_mount {
+            name       = "product-results"
+            mount_path = "/product-results"
+            read_only  = true
+          }
           dynamic "volume_mount" {
             for_each = var.demo_catalogue_only ? [] : [1]
             content {
@@ -255,6 +260,20 @@ resource "kubernetes_deployment_v1" "demo" {
           secret {
             secret_name = "demo-catalogue"
             optional    = true
+          }
+        }
+        volume {
+          name = "product-results"
+          config_map {
+            name = kubernetes_config_map_v1.proxy[0].metadata[0].name
+            items {
+              key  = "product-results.json"
+              path = "product-results.json"
+            }
+            items {
+              key  = "product-results.js"
+              path = "product-results.js"
+            }
           }
         }
         dynamic "volume" {

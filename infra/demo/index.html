@@ -6,6 +6,7 @@
   <title>SRE Bench Demo</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
+  <script defer src="/product-results.js"></script>
 </head>
 <body>
   <header class="bar"><a href="/" id="heading">SRE Bench <span>Demo</span></a><nav id="links" aria-label="服務入口"></nav></header>
@@ -35,9 +36,15 @@
             <p class="obs-links"><a id="traces">SigNoz Traces ↗</a><a id="metrics">Prometheus ↗</a></p>
           </section>
           <section class="card" aria-labelledby="products-title">
-            <h2 id="products-title">AI SRE 回應</h2>
-            <p>以下回應僅供驗證接線。各產品的觀測資料與輸出上限不同，請勿用於產品比較。</p>
-            <ul id="products" class="products"></ul>
+            <h2 id="products-title">最新正式產品輪次</h2>
+            <div class="product-results" data-product-results="/api/product-results" data-latest="true" aria-live="polite">
+              <p>正在讀取正式結果。</p>
+            </div>
+            <details>
+              <summary>demo-v1 接線狀態</summary>
+              <p>此處僅供接線展示。demo-v1 各產品的觀測資料與輸出上限不同，不宜比較。</p>
+              <ul id="products" class="products"></ul>
+            </details>
           </section>
         </div>
       </div>

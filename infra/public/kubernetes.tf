@@ -15,7 +15,7 @@ resource "kubernetes_namespace_v1" "public" {
 locals {
   node_selector = { "cloud.google.com/gke-nodepool" = "sre-bench-obs" }
   proxy_ports   = { cases = 8080, prometheus = 8081, shop-1 = 8082, shop-2 = 8083, signoz = 8084 }
-  site_files    = ["index.html", "mechanisms.json", "pilot-report.html", "report.css", "report.js", "formal-cases.json"]
+  site_files    = ["index.html", "mechanisms.json", "pilot-report.html", "report.css", "report.js", "formal-cases.json", "product-results.json", "product-results.js"]
 }
 
 resource "kubernetes_config_map_v1" "proxy" {

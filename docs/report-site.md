@@ -23,3 +23,14 @@ scripts/public-cases.py "$cases_dir" --pilot-snapshot report/data/pilot.json \
 題庫檔參數 `--holdout` 可省略。指定題庫時，報告取正式候選和健康對照的案號、機制、難度、合成流量與觸發條件。正式候選的靜態產物放在版本庫之外，交由 Access 保護的入口供團隊瀏覽。
 
 部署沿用 [K656 公開入口](public-access.md)，`cases_dir` 指向建置輸出。既有環境更新時，保留上次生效的發佈參數，產生並審閱 Terraform 計畫，再套用 `public-proxy` 的 ConfigMap 與滾動更新。首頁、`/pilot-report.html`、`/mechanisms.json`、`/report.css`、`/report.js` 和 `/formal-cases.json` 一起部署。
+
+## 兩站共用正式產品結果
+
+協調器封存輪次與原始結果。確認 lane 已清理、Lease 已釋放、完成盲評與去敏審查後，將經核准的正式逐輪結果整理為 `version: 1` JSON。檔案頂層包含 `version`、`reviewed_at`（UTC）和 `runs`。將成功、失敗與逾時的輪次一併納入。未取得用量用 `null` 並填 `usage_note`。已知模型費用以整數美元百萬分之一記錄，填寫 `pricing_at`。P03 同時填 Claude Code、SigNoz MCP 與 SigNoz 版本。欄位格式與測試樣例可在結果載入器與測試找到。 [結果載入器](../scripts/product_results.py) · [合成測試樣例](../tests/test_product_publication.py)
+
+```sh
+scripts/public-cases.py "$cases_dir" --pilot-snapshot report/data/pilot.json \
+  --product-results "$SRE_BENCH_CACHE/reviewed-product-results-v1.json"
+```
+
+省略 `--product-results` 會產生空白正式結果。指定時只接已審查可發布的正式輪次，私有 sandbox PR 僅接受該 repo 的 PR URL。診斷與通知原文作純文字顯示。完整資料和共用顯示程式進入 Access 保護的 `public-proxy` ConfigMap。報告站呈現全部已發布輪次，控制台掛載同一份檔案，呈現每個產品最新一輪與相同資料時間。部署時確認報告站、控制台各自需要 Access，並在兩站比對至少一筆 run ID、根因、用量和 PR 結果。控制台的 demo-v1 接線區維持獨立。

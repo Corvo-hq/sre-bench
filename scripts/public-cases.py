@@ -12,11 +12,13 @@ import re
 from shutil import copyfile
 from string import Template
 
+from product_results import load as product_publication
+
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "report"
 TAIPEI = timezone(timedelta(hours=8))
 STAGES = ("baseline", "inject", "qualified", "restore", "recovery", "cleanup")
-PRODUCTS = ("OpenSRE", "Nuphos", "SigNoz", "HolmesGPT")
+PRODUCTS = ("OpenSRE", "Nuphos", "Claude Code ＋ SigNoz MCP", "HolmesGPT")
 RUN_ID = re.compile(r"[a-f0-9]{32}")
 COST = re.compile(r"([\dT:+-]+) 樣本已發生金額約 USD ([\d.]+)，預留金額約 USD ([\d.]+)")
 
@@ -211,7 +213,7 @@ def timeline(by_mechanism):
     return "".join(marks)
 
 
-def build(output, catalog, snapshot, holdout_path):
+def build(output, catalog, snapshot, holdout_path, product_results_path=None):
     zh = read_json(SITE / "data" / "zh-Hant.json")
     categories = zh["categories"]
     mechanisms = {}
@@ -221,6 +223,7 @@ def build(output, catalog, snapshot, holdout_path):
         ))
         mechanisms[raw["id"]] = {**raw, "title_zh": title, "injection": injection, "signals": signals}
     cases = formal_cases(holdout_path, mechanisms)
+    product_results = product_publication(product_results_path, mechanisms)
     runs = snapshot["runs"]
     by_mechanism = defaultdict(list)
     for run in runs:
@@ -275,8 +278,7 @@ def build(output, catalog, snapshot, holdout_path):
                   cohort_summary=escape(cohort_summary), review_summary=escape(review_summary),
                   timeline=timeline(by_mechanism), category_options=options,
                   cards="".join(card(m, by_mechanism[m["id"]], categories) for m in mechanisms.values()),
-                  formal_link=link, formal_count=len(cases), formal_summary=formal_summary,
-                  products_table="".join(f'<tr><th scope="row">{name}</th><td colspan="3">待評測</td></tr>' for name in PRODUCTS))
+                  formal_link=link, formal_count=len(cases), formal_summary=formal_summary)
     output.mkdir(parents=True, exist_ok=True)
     qualifications = defaultdict(list)
     for item in snapshot.get("qualification", []):
@@ -285,8 +287,11 @@ def build(output, catalog, snapshot, holdout_path):
     for filename, fields in (("index.html", values), ("pilot-report.html", detail)):
         rendered = Template((SITE / filename).read_text(encoding="utf-8")).substitute(fields)
         (output / filename).write_text(rendered, encoding="utf-8")
-    for filename in ("report.css", "report.js"):
+    for filename in ("report.css", "report.js", "product-results.js"):
         copyfile(SITE / filename, output / filename)
+    (output / "product-results.json").write_text(
+        json.dumps(product_results, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8"
+    )
     write_json(output / "mechanisms.json", catalog)
     write_json(output / "formal-cases.json", {"cases": cases, "categories": categories,
         "labels": zh["candidate_labels"],
@@ -303,6 +308,7 @@ def main():
     parser.add_argument("--pilot-json", type=Path)
     parser.add_argument("--pilot-markdown", type=Path)
     parser.add_argument("--holdout", type=Path, help="Optional local suite.json for the Access-protected site")
+    parser.add_argument("--product-results", type=Path, help="Reviewed product publication for both Access-protected sites")
     parser.add_argument("--write-pilot-snapshot", type=Path, help="Save the normalized pilot-only JSON for review")
     args = parser.parse_args()
     try:
@@ -317,7 +323,7 @@ def main():
             snapshot = pilot_snapshot(events, markdown)
         else:
             snapshot = read_json(SITE / "data" / "pilot.json")
-        build(args.output, catalog, snapshot, args.holdout)
+        build(args.output, catalog, snapshot, args.holdout, args.product_results)
         if args.write_pilot_snapshot:
             write_json(args.write_pilot_snapshot, snapshot, indent=2)
     except (OSError, ValueError, KeyError, TypeError) as error:

@@ -69,3 +69,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f5f4; paddi
 .directory { border: 1px solid var(--line); background: white; border-radius: .5rem; padding: .55rem .8rem; margin-bottom: 1rem; }
 .directory summary { cursor: pointer; font-weight: 650; }
 .directory nav { padding-top: .55rem; }
+
+.product-results article { border-top: 1px solid currentColor; margin: 1rem 0; padding: 0.75rem 0; }
+.product-results dt { font-weight: 600; }
+.product-results dd { margin: 0 0 0.65rem; overflow-wrap: anywhere; }
+.product-results pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
