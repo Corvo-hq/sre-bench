@@ -237,6 +237,7 @@ class ProductModelPolicyTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(self.fake.calls), 2)
         self.assertTrue(self.fake.calls[0][0].endswith("/count_tokens"))
+        deferred = {tool["name"] for tool in fixture["body"]["tools"] if tool.get("defer_loading") is True}
         for url, headers, body in self.fake.calls:
             self.assertIn(url, ("https://api.anthropic.com/v1/messages/count_tokens",
                                 "https://api.anthropic.com/v1/messages"))
@@ -244,7 +245,7 @@ class ProductModelPolicyTests(unittest.TestCase):
                                        "Content-type": "application/json"})
             self.assertNotIn("metadata", body)
             self.assertNotIn("context_management", body)
-            self.assertEqual({tool["name"] for tool in body["tools"]}, CAPTURED_GRANTS[product])
+            self.assertEqual({tool["name"] for tool in body["tools"]}, CAPTURED_GRANTS[product] - deferred)
             self.assertTrue(all("defer_loading" not in tool and "$schema" not in tool["input_schema"]
                                 for tool in body["tools"]))
         self.assertEqual(self.fake.calls[-1][2]["max_tokens"], max_tokens)
@@ -297,6 +298,58 @@ class ProductModelPolicyTests(unittest.TestCase):
                      TOOL | {"name": "tool_search", "defer_loading": "true"}):
             self.assert_rejected("tool_declaration", payload | {"tools": [tool]}, fixture["path"], fixture["headers"],
                                  grant, run_id="opensre", product="opensre")
+        self.assertEqual(self.fake.calls, [])
+
+    def test_opensre_loads_local_tool_after_search(self):
+        search = TOOL | {"name": "tool_search"}
+        grant = self.open_grant("discovery", "opensre", {search["name"], TOOL["name"]})
+        payload = deepcopy(PAYLOAD) | {"tools": [search, TOOL | {"defer_loading": True}]}
+        status, response = self.post(payload, grant=grant)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.fake.calls[-1][2]["tools"], [search])
+        call, = response["content"]
+        self.assertEqual(call["name"], "tool_search")
+
+        result = {"type": "tool_result", "tool_use_id": call["id"],
+                  "content": [{"type": "text", "text": "Found query_metrics"},
+                              {"type": "tool_reference", "tool_name": TOOL["name"]}]}
+        payload["messages"].extend(messages("assistant", call) + messages("user", result))
+        status, response = self.post(payload, grant=grant)
+        self.assertEqual((status, response["content"]), (200, [{"type": "text", "text": ANSWER}]))
+        for _, _, upstream in self.fake.calls[-2:]:
+            self.assertEqual(upstream["tools"], [search, TOOL])
+            self.assertEqual(upstream["messages"][-1]["content"], [result | {"content": result["content"][:1]}])
+        self.assertEqual(payload["messages"][-1]["content"], [result])
+        self.assertEqual(len(result["content"]), 2)
+
+    def test_opensre_search_cannot_load_hosted_or_ungranted_tools(self):
+        search = TOOL | {"name": "tool_search"}
+        hidden = TOOL | {"defer_loading": True}
+        base = PAYLOAD | {"tools": [search, hidden]}
+        call = {"type": "tool_use", "name": search["name"], "id": TOOL_ID, "input": {}}
+        reference = {"type": "tool_reference", "tool_name": TOOL["name"]}
+        content = [{"type": "text", "text": "Found a tool"}, reference]
+        result = {"type": "tool_result", "tool_use_id": TOOL_ID, "content": content}
+        history = messages("assistant", call) + messages("user", result)
+        grant = self.open_grant("discovery", "opensre", {search["name"], TOOL["name"]})
+        cases = [
+            ("tool_history", {"messages": messages("user", result)}),
+            ("tool_history", {"messages": history[::-1]}),
+            ("tool_history", {"messages": messages("assistant", call | {"name": TOOL["name"]}) + history[1:]}),
+            ("tool_history", {"messages": history[:1] + messages("user", result | {"is_error": True})}),
+            ("tool_history", {"messages": history[:1] + messages("user", result | {"content": [reference]})}),
+            ("message_content", {"messages": history[:1] + messages("user", reference)}),
+            ("tool_history", {"messages": history, "tools": [search, TOOL]}),
+            ("tool_declaration", {"messages": history,
+                                  "tools": [search, hidden | {"type": "tool_search_tool_regex_20251119"}]}),
+        ]
+        for invalid in (reference | {"tool_name": "shell_run"}, reference | {"tool_name": "web_search"},
+                        reference | {"url": "https://example.invalid/"}, reference):
+            cases.append(("tool_history", {"messages": history[:1] + messages(
+                "user", result | {"content": content + [invalid]})}))
+        for rule, fragment in cases:
+            with self.subTest(rule=rule, fragment=fragment):
+                self.assert_rejected(rule, base | fragment, grant=grant, run_id="discovery", product="opensre")
         self.assertEqual(self.fake.calls, [])
 
     def test_manual_thinking_fits_output_budget(self):
