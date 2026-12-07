@@ -59,7 +59,13 @@ PY
 
 1. 升級前記下 `clickhouseinstallation/signoz-clickhouse` 的 `.status.taskID`。升級或輪替後確認 `.status.status` 是 `Completed`，且 `.status.taskID` 與先前不同。檢查新 operator Pod 在該次調和期間的日誌，確認沒有 `Authentication failed` 或 `Code: 516`。
 2. 從 `chi-signoz-clickhouse-common-usersd` 的 `chop-generated-users.xml` 解析待切換帳號的 `password_sha256_hex`，只回報比對結果。首次切換時，`clickhouse_operator` 須離開原廠預設雜湊；後續輪替時，待輪替帳號的雜湊須與輪替前不同。以新 exporter Pod 的 ClickHouse 指標確認 operator 帳號可實際查詢。
-3. 執行 `scripts/verify-observability.sh`。兩個 lane 各送出帶唯一識別碼的新指標、日誌和 trace。確認兩條觀測管線都查回該筆資料、跨 lane 查詢回空，且總結果為 `passed: true`。再用以 `secretKeyRef` 載入 `sre-bench-clickhouse-auth` 的探針，以 `sre_bench_signoz` 查詢剛寫入的 trace，核對應用帳號可以讀取。只記錄查詢是否成功及探針識別碼。
+3. 執行 `scripts/verify-observability.sh`。兩個 lane 各送出帶唯一識別碼的新指標、日誌和 trace。SigNoz 依 trace ID、`baseline.parity` span 名稱和 lane 標籤查回探針。確認兩條觀測管線都查回該筆資料、跨 lane 查詢回空，且總結果為 `passed: true`。再用以 `secretKeyRef` 載入 `sre-bench-clickhouse-auth` 的探針，以 `sre_bench_signoz` 查詢剛寫入的 trace，核對應用帳號可以讀取。只記錄查詢是否成功及探針識別碼。
+
+本機可用鎖定版本的 Collector 重播同一支探針，核對 trace ID、span 名稱、lane 標籤和去敏結果。先在 Docker 快取備妥 `infra/images.json` 鎖定的 Collector 映像，再執行下列離線測試。
+
+```bash
+SRE_BENCH_TEST_COLLECTOR=1 python3 -m unittest discover -s infra/product-observation -p test_verify_observability.py -v
+```
 
 ### 觀測節點或 ClickHouse 資源變更
 

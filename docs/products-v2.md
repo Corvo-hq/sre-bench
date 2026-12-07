@@ -55,6 +55,10 @@ Coordinator 與本機容器的產品分離。產品可寫的範圍是單輪工�
 
 遙測代理只開固定 datasource、方法及原生查詢 API。Grafana 限本輪 datasource 探索、`/api/ds/query`、必要的 datasource proxy 和告警讀取。解析 PromQL、LogQL、TraceQL 並在查詢或資料層強制單 lane 與時間窗；探索、標籤、聚合、trace detail 與告警回傳同樣受限。拒絕無法安全限定的表達式和路徑。保留原生回傳格式，套用同一遮蔽及筆數、大小和速率上限。
 
+P01、P04 的 Prometheus、Loki、Tempo 原生接線使用 lane-01 的私有唯讀入口。部署、產品端口、支援的語法與 R06 驗收項目見 [lane-01 產品觀測入口](product-observation.md)。
+
+P02 正式輪次暫停，直到單輪 `grafana.sock` adapter 能以受限的 `POST /api/ds/query` 查當輪資料，並以 Nuphos 原生 viewer 通過跨 lane、時間窗與寫入拒絕測試。P03 要在正式輪次前，核對其單 lane SigNoz 收到與 Prometheus 同源的四個 Catalog CPU／CFS 指標，以及與 P01、P04 同一套去敏後的症狀。兩者的接線與驗收見 [lane-01 產品觀測入口](product-observation.md)。
+
 **供應商工具政策**。Gateway 預設拒絕，只接受固定的推論與 token 計數路徑。以結構驗證工具、內容區塊和選項；拒絕請求發送前已存在的 provider tool call／result 或未知區塊。按產品與當輪工具清單驗證本機工具宣告及 `tool_choice`。Anthropic 只接受帶 `input_schema` 的本機 custom tools；首輪只開 Anthropic Messages。若固定版需要 OpenAI 相容路徑，實作時只允許本機 `function`，並在轉換前與送往上游前都驗證。拒絕所有由供應商執行的工具，包括 `web_search_*`、`web_fetch_*`、`code_execution_*`、伺服器端工具搜尋與未知類型，也拒絕 `mcp_servers`、遠端連接器、外部檔案／URL 來源及未允許的路徑、欄位或 beta header。整筆回 `provider_tool_disallowed`，不送上游、不扣費。Journal 記錄產品、規則和時間，合法本機工具的往返完整保留。 [Anthropic web search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) · [Anthropic web fetch](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool)
 
 正式 coordinator 透過 `RunService.open(..., model_policy=ProductModelPolicy(product_id, tool_names))` 將固定工具名單綁到單輪憑證。四個固定版 native client 已在 Docker 隔離網路對合成告警和本機假上游擷取請求，再經實際 gateway 重放，驗證計數、生成及用量回執。

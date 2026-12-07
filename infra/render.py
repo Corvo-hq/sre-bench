@@ -326,7 +326,7 @@ def edge_documents():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("scope", choices=["edge", "lane", "observability", "partition"])
+    parser.add_argument("scope", choices=["edge", "lane", "observability", "cadvisor", "partition"])
     parser.add_argument("--chart", type=Path)
     parser.add_argument("--lane", choices=LANES)
     parser.add_argument("--group", choices=["namespace", "infrastructure", "db-clients"])
@@ -354,6 +354,9 @@ def main():
     elif args.scope == "observability":
         from observability import observability_documents
         docs = observability_documents()
+    elif args.scope == "cadvisor":
+        from observability import cadvisor_documents
+        docs = cadvisor_documents()
     else:
         parser.error("lane requires --chart and --lane")
     print(yaml.safe_dump_all(pin_documents(docs), sort_keys=False), end="")
