@@ -33,6 +33,9 @@ def nginx_config(names, *, kubernetes_tls=False):
         tls = name == "kubernetes" and kubernetes_tls
         ssl = """ssl_certificate /etc/nginx/kube.crt;
             ssl_certificate_key /etc/nginx/kube.key;""" if tls else ""
+        # The gateway accounts for a complete model response before forwarding it.
+        # The run service and launcher enforce the existing diagnostic deadline.
+        read_timeout = "proxy_read_timeout 600s;" if name == "model" else ""
         servers.append(f'''
         map "$request_method:$request_uri" ${name}_allowed {{
             default 0;
@@ -44,6 +47,7 @@ def nginx_config(names, *, kubernetes_tls=False):
             {ssl}
             location / {{
                 if (${name}_allowed = 0) {{ return 403; }}
+                {read_timeout}
                 proxy_pass http://{name};
             }}
         }}''')
