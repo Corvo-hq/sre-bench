@@ -13,10 +13,10 @@ RELAY = ("nginxinc/nginx-unprivileged:1.28.2-alpine@"
          "sha256:7377697a821c131a924a7105fafbe7414db4e9fcc77a6f08f776f33f141ec3f8")
 PORTS = {
     "model": (8081, r"POST:/v1/messages(/count_tokens)?(\?beta=true)?"),
-    "grafana": (8082, r"(GET:/api/(datasources(/[A-Za-z0-9_./-]+)?|alertmanager/grafana/api/v2/alerts)|POST:/api/ds/query)(\?[^\s]*)?"),
+    "grafana": (8082, r"(GET:/api/(datasources(/(uid/)?(prometheus|loki|tempo)|/proxy/(uid/)?(prometheus|loki|tempo|[123])/(api/[A-Za-z0-9_./-]+|loki/api/v1/[A-Za-z0-9_./-]+))?|alertmanager/grafana/api/v2/alerts)|POST:/api/ds/query)(\?[^\s]*)?"),
     "prometheus": (8083, r"(GET|POST):/api/v1/(query|query_range|series|labels|label/[A-Za-z0-9_]+/values)(\?[^\s]*)?"),
     "loki": (8084, r"GET:/loki/api/v1/(query|query_range|series|labels|label/[A-Za-z0-9_]+/values)(\?[^\s]*)?"),
-    "tempo": (8085, r"GET:/api/(search|traces/[a-fA-F0-9]{32}|v2/search/tags)(\?[^\s]*)?"),
+    "tempo": (8085, r"GET:/api/(echo|search|(v2/)?traces/[a-fA-F0-9]{32}|(v2/)?search/(tags|tag/(resource[.])?(service[.]name|srebench[.]lane)/values))(\?[^\s]*)?"),
     "kubernetes": (8086, r"GET:/(api|apis|version)(/[^\s?]*)?(\?[^\s]*)?"),
     "candidate": (8087, r"(GET|POST|DELETE):/mcp"),
     "alertmanager": (8088, r"GET:/api/v2/alerts(\?[^\s]*)?"),
@@ -25,11 +25,14 @@ RUN_FLAGS = ("--pull=never", "--read-only", "--cap-drop=ALL", "--security-opt=no
              "--tmpfs=/tmp:rw,nosuid,nodev,size=256m", "--pids-limit=128", "--log-driver=none")
 
 
-def nginx_config(names):
+def nginx_config(names, *, kubernetes_tls=False):
     # The coordinator behind each socket must still enforce application scope.
     servers = []
     for name in sorted(names):
         port, route = PORTS[name]
+        tls = name == "kubernetes" and kubernetes_tls
+        ssl = """ssl_certificate /etc/nginx/kube.crt;
+            ssl_certificate_key /etc/nginx/kube.key;""" if tls else ""
         servers.append(f'''
         map "$request_method:$request_uri" ${name}_allowed {{
             default 0;
@@ -37,7 +40,8 @@ def nginx_config(names):
         }}
         upstream {name} {{ server unix:/run/benchmark/{name}.sock; }}
         server {{
-            listen 127.0.0.1:{port};
+            listen 127.0.0.1:{port}{" ssl" if tls else ""};
+            {ssl}
             location / {{
                 if (${name}_allowed = 0) {{ return 403; }}
                 proxy_pass http://{name};
@@ -67,7 +71,7 @@ def docker(*args, **kwargs):
 
 
 @contextmanager
-def cli_container(image_id, sockets, config, environment):
+def cli_container(image_id, sockets, config, environment, *, kubernetes_tls=None):
     """Expose a read-only prepared input tree. The product never mounts the sockets."""
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
         raise ValueError("Expected a pinned local image ID")
@@ -81,6 +85,15 @@ def cli_container(image_id, sockets, config, environment):
         if entry.stem not in PORTS or entry.suffix != ".sock" or not stat.S_ISSOCK(entry.lstat().st_mode):
             raise ValueError("Unexpected file in the single-run socket directory")
         names.add(entry.stem)
+    inputs = []
+    if "kubernetes" in names:
+        if kubernetes_tls is None:
+            raise ValueError("The Kubernetes route requires a private relay certificate")
+        for file, target in zip(kubernetes_tls, ("kube.crt", "kube.key"), strict=True):
+            path = Path(file).resolve(strict=True)
+            if not path.is_file() or path == config or config in path.parents:
+                raise ValueError("Keep Kubernetes TLS files outside the product inputs")
+            inputs.extend(("--mount", f"type=bind,src={path},target=/etc/nginx/{target},readonly"))
     if "model" not in names:
         raise ValueError("The scoped model origin is required")
 
@@ -89,13 +102,13 @@ def cli_container(image_id, sockets, config, environment):
         relay = root.name + "-relay"
         product = root.name + "-product"
         relay_config = root / "nginx.conf"
-        relay_config.write_text(nginx_config(names))
+        relay_config.write_text(nginx_config(names, kubernetes_tls=kubernetes_tls is not None))
         try:
             docker("run", "-d", *RUN_FLAGS, "--name", relay, "--network=none",
                    "--user", f"{os.getuid()}:{os.getgid()}", "--entrypoint", "nginx",
                    "--mount", f"type=bind,src={relay_config},target=/etc/nginx/nginx.conf,readonly",
                    "--mount", f"type=bind,src={sockets},target=/run/benchmark,readonly",
-                   RELAY, "-g", "daemon off;", check=True, capture_output=True)
+                   *inputs, RELAY, "-g", "daemon off;", check=True, capture_output=True)
             # Validate the actual image's configuration before returning a launch capability.
             docker("exec", relay, "nginx", "-t", check=True, capture_output=True)
 
@@ -136,6 +149,7 @@ def cli_container(image_id, sockets, config, environment):
                             process.kill()
                         process.wait(timeout=3)
 
-            yield launch, {name: f"http://127.0.0.1:{PORTS[name][0]}" for name in names}
+            yield launch, {name: f"{'https' if name == 'kubernetes' else 'http'}://127.0.0.1:{PORTS[name][0]}"
+                           for name in names}
         finally:
             docker("rm", "-f", relay, capture_output=True)

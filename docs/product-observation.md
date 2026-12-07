@@ -46,9 +46,17 @@ Pod 只在 loopback 監聽。NetworkPolicy 只准它到三個觀測後端的查�
 
 | 產品 | 容器內接線 |
 | --- | --- |
-| P01 OpenSRE | Grafana base URL `http://127.0.0.1:8082`，read token 欄位留空。使用 UID `prometheus`、`loki`、`tempo`，Grafana connector 用 `GET /api/datasources` 及原生 datasource proxy 路徑。 |
+| P01 OpenSRE | Grafana base URL `http://127.0.0.1:8082`。固定版 CLI 需要非空 `GRAFANA_READ_TOKEN` 才會註冊 Grafana。harness 傳入非秘密佔位字串 `srebench-loopback`，代理轉送時捨棄產品的認證 header。使用 UID `prometheus`、`loki`、`tempo`，Grafana connector 用 `GET /api/datasources` 及原生 datasource proxy 路徑。 |
 | P02 Nuphos | **暫停正式產品輪次**。沿用本輪 team／viewer、單輪 thread 與 `grafana.sock`，待 adapter 實作、驗收後啟用。Adapter 必須解析 `POST /api/ds/query`，只接受三個固定 datasource UID 和本入口支援的查詢，經本入口強制 lane、時間窗和欄位，再轉成 Grafana data frame。Alert API 只讀本輪去敏事件。拒絕未核准 UID、表達式、上游 URL、請求 header 與任何寫入；驗收必須確認業務查詢成功且混入 lane-02、窗口外資料或寫入都被擋。 |
-| P04 HolmesGPT | `prometheus/metrics`、`grafana/loki`、`grafana/tempo` 依序指向 `http://127.0.0.1:8083`、`http://127.0.0.1:8084`、`http://127.0.0.1:8085`。harness 現有 8085 relay allowlist 要補 `GET /api/echo` 和 `GET /api/v2/traces/<32hex>`，使用 tag values 工具時也補 `GET /api/v2/search/tag/<允許欄位>/values`。先搜尋取得當輪 trace 別名，再讀明細。 |
+| P04 HolmesGPT | `prometheus/metrics`、`grafana/loki`、`grafana/tempo` 依序指向 `http://127.0.0.1:8083`、`http://127.0.0.1:8084`、`http://127.0.0.1:8085`。8085 relay 允許健康檢查、限 scope 的搜尋、固定標籤的探索，以及 `GET /api/v2/traces/<32hex>`。先搜尋取得當輪 trace 別名，再讀明細。 |
+
+## Harness 本機接線
+
+`harness.live.product_native.native_cli` 只接受 P01、P04 和 lane-01。Coordinator 傳入已固定的本機 port-forward 埠、單輪輸入與 socket 目錄，以及 `KubernetesScope`。Scope 和 #19 observer 使用相同 UTC 起訖時間。Scope 傳入實際 Lease handle 的 `assert_owned`。代理在查詢前與回應前檢查租約及時間，續約仍由正式 runner 負責。HolmesGPT 的單輪設定使用 `holmes_native_toolsets()` 的工具設定。
+
+Kubernetes 上游使用 `KubeAPI` 固定 API server、CA 與獨立的 lane ServiceAccount。Role 限該 lane 的 Pods、Services、Endpoints、Events、Deployments、ReplicaSets、StatefulSets、DaemonSets、HPA 和 EndpointSlices 的 `get/list/watch`，以及 `get pods/log`。Coordinator 持有上游憑證。產品使用 `/input/kubeconfig`，其中只有 `https://127.0.0.1:8086`、單輪 CA 和本機讀取 token。TLS 私鑰只掛載於 relay。
+
+Kubernetes 保留核准 workload 名稱、CPU／記憶體 request 與 limit、replica、狀態、單輪事件及日誌級別。Pod、ReplicaSet、事件與 UID 採同輪別名。分頁和有限 watch 使用受同輪資源與 selector 約束的游標。支援核准欄位的精確相等及不相等條件。拒絕跨 namespace、叢集資源、Secrets、任意轉送與寫入。Pod logs 限輪內、最多 400 行，回傳時間與級別。
 
 每輪結束時先停 Unix socket relay 和它使用的 port-forward。移除專用 namespace 和本次新增的三條上游 ingress policy，然後依 harness 程序交還 Lease。
 
@@ -62,8 +70,10 @@ kubectl --context "$SRE_BENCH_CONTEXT" delete namespace sre-bench-product-observ
 
 ```bash
 python3 -m unittest discover -s infra/product-observation -v
+SREBENCH_PRODUCTS_V2_SMOKE_MANIFEST=/path/to/pinned-images.json \
+  python3 -m unittest discover -s tests -p test_product_native.py -v
 ```
 
-本機測試以兩條 lane 的 fixture 覆蓋 cAdvisor 篩選、同服務日誌、症狀保留與去敏、跨 lane 或部分 trace、舊樣本、到期、寫入及管理路徑。部署後以產品 relay 驗證同樣的拒絕條件，另確認產品容器無法直連共用後端、Pod IP 或任意 URL，並核對短暫試跑對觀測節點的 CPU 影響。Harness 待完成 port-forward、Unix socket relay、P04 allowlist 與清理自動化。預演把被拒的查詢語法或工具記為覆蓋缺項，逐產品用相同方式回報。遇到 422 用 `sum by (container)` 或 `sum by (service_name)` 明確聚合。
+本機測試以兩條 lane 的 fixture 覆蓋 cAdvisor 篩選、同服務日誌、症狀保留與去敏、跨 lane 或部分 trace、舊樣本、到期、寫入及管理路徑。部署後以產品 relay 驗證同樣的拒絕條件，另確認產品容器無法直連共用後端、Pod IP 或任意 URL，並核對短暫試跑對觀測節點的 CPU 影響。Harness 已接好 Unix socket relay、P04 allowlist 與 Kubernetes 唯讀代理。正式 runner 的 port-forward 和清理仍待接線。預演把被拒的查詢語法或工具記為覆蓋缺項，逐產品用相同方式回報。遇到 422 用 `sum by (container)` 或 `sum by (service_name)` 明確聚合。
 
 2026-12-07 在現場 Prometheus 查到健康 Catalog 的 CPU usage。健康 Deployment 無 CPU limit，因此 kubelet 不產生該容器的 CFS counters。用 lane-01 內獨立且有 CPU limit 的短命驗收 Pod 實測，同名 `product-catalog` 容器有四條 CPU／CFS 序列，包括 `container_cpu_cfs_throttled_periods_total{srebench_lane="lane-01",container="product-catalog"}`。驗收 Pod 已移除。正式 R06 計分前再用實際產品身分核對同輪 checkout 計數、p95、故障期間的 Catalog CPU／CFS、日誌症狀與 trace，並與私有 verifier 對帳。若缺少證據，依 products-v2 暫停該項正式比較並記錄缺項。
