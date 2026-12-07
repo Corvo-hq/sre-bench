@@ -126,6 +126,15 @@ class ProductModelPolicyTests(unittest.TestCase):
                                          if line.startswith(b"data: ")]
             return response.status, json.loads(content)
 
+    def test_per_run_token_rejection_keeps_only_a_private_reason(self):
+        self.service.gateway.budget.reserve("run", SONNET, 119_900, 1)
+        status, _ = self.post()
+        self.assertEqual(status, 429)
+        self.assertEqual([call[0].rsplit("/", 1)[-1] for call in self.fake.calls], ["count_tokens"])
+        events = self.journal.events("run")
+        self.assertEqual([event["kind"] for event in events], ["model_reserved", "model_budget_rejected"])
+        self.assertEqual(events[-1]["payload"], {"product_id": "product-a", "reason": "run_token_limit"})
+
     def test_client_tool_round_trip_keeps_tools_and_receipts(self):
         payload = deepcopy(PAYLOAD)
         payload["system"] = [{"type": "text", "text": "Diagnose using observed data.",

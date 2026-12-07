@@ -1,4 +1,5 @@
 """Run native CLIs with only fixed, per-run Unix socket relays on loopback."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -7,6 +8,8 @@ import stat
 import subprocess
 from tempfile import TemporaryDirectory
 import time
+
+from infra.telemetry_redaction import redact_text
 
 
 RELAY = ("nginxinc/nginx-unprivileged:1.28.2-alpine@"
@@ -23,6 +26,10 @@ PORTS = {
 }
 RUN_FLAGS = ("--pull=never", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
              "--tmpfs=/tmp:rw,nosuid,nodev,size=256m", "--pids-limit=128", "--log-driver=none")
+STDERR_CAPTURE_LIMIT = 1024 * 1024
+STDERR_TAIL_LIMIT = 4096
+TERMINAL_ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])")
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
 def nginx_config(names, *, kubernetes_tls=False):
@@ -74,8 +81,24 @@ def docker(*args, **kwargs):
     return subprocess.run(["docker", *args], timeout=15, text=True, **kwargs)
 
 
+def redact_stderr(stream, credentials):
+    # Drain the pipe even on overflow so a noisy product cannot block the launcher.
+    raw = stream.read(STDERR_CAPTURE_LIMIT + 1)
+    if len(raw) > STDERR_CAPTURE_LIMIT:
+        while stream.read(8192):
+            pass
+        return "", "capture_limit"
+    text = TERMINAL_ESCAPES.sub("", raw.decode("utf-8", errors="replace"))
+    text = CONTROL_CHARACTERS.sub("", text)
+    for credential in sorted(set(credentials) - {""}, key=len, reverse=True):
+        text = text.replace(credential, "[redacted]")
+    # Redact before cutting the tail, including credentials or PEM spanning that boundary.
+    tail = redact_text(text).encode("utf-8")[-STDERR_TAIL_LIMIT:]
+    return tail.decode("utf-8", errors="ignore"), "captured"
+
+
 @contextmanager
-def cli_container(image_id, sockets, config, environment, *, kubernetes_tls=None):
+def cli_container(image_id, sockets, config, environment, *, kubernetes_tls=None, on_failure=None, credentials=()):
     """Expose a read-only prepared input tree. The product never mounts the sockets."""
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
         raise ValueError("Expected a pinned local image ID")
@@ -127,10 +150,14 @@ def cli_container(image_id, sockets, config, environment, *, kubernetes_tls=None
                     args.extend(["--env", name])
                 stdin = root / "stdin"
                 stdin.write_text(prompt or "")
-                with stdin.open("rb") as source, (root / "stdout").open("w+b") as answer:
+                with (stdin.open("rb") as source, (root / "stdout").open("w+b") as answer,
+                      ThreadPoolExecutor(max_workers=1) as reader):
                     process = subprocess.Popen(["docker", *args, image_id, *command[1:]], stdin=source,
-                                               stdout=answer, stderr=subprocess.DEVNULL,
+                                               stdout=answer,
+                                               stderr=subprocess.PIPE if on_failure else subprocess.DEVNULL,
                                                env=os.environ | environment)
+                    failure = True
+                    captured = reader.submit(redact_stderr, process.stderr, credentials) if on_failure else None
                     try:
                         while process.poll() is None:
                             check()
@@ -146,12 +173,25 @@ def cli_container(image_id, sockets, config, environment, *, kubernetes_tls=None
                         result = answer.read(2_000_001)
                         if not result or len(result) > 2_000_000:
                             raise ValueError("Native diagnostic produced invalid output length")
-                        return result.decode()
+                        decoded = result.decode()
+                        failure = False
+                        return decoded
                     finally:
-                        docker("rm", "-f", product, capture_output=True)
-                        if process.poll() is None:
-                            process.kill()
-                        process.wait(timeout=3)
+                        try:
+                            docker("rm", "-f", product, capture_output=True)
+                        finally:
+                            if process.poll() is None:
+                                process.kill()
+                            process.wait(timeout=3)
+                            if captured is not None:
+                                try:
+                                    tail, capture = captured.result()
+                                except (OSError, ValueError):
+                                    tail, capture = "", "capture_failed"
+                                finally:
+                                    process.stderr.close()
+                                if failure:
+                                    on_failure(exit_code=process.returncode, stderr_tail=tail, stderr_capture=capture)
 
             yield launch, {name: f"{'https' if name == 'kubernetes' else 'http'}://127.0.0.1:{PORTS[name][0]}"
                            for name in names}

@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from harness.live.product_kube import KubernetesScope, KubeError, kubernetes_origin
+from harness.live.product_container import STDERR_CAPTURE_LIMIT, redact_stderr
 from harness.live.product_launch import UnixHTTP
 from harness.live.product_native import holmes_native_toolsets, native_cli
 from harness.live.product_observation import PrivateHandler, PrivateOrigins, holmes_health_request
@@ -52,6 +53,29 @@ class HolmesHealthRequests(unittest.TestCase):
                          {"q": ['{ resource.service.name = "checkout" }'], "limit": ["1"]})
         self.assertEqual(reply, {"traces": []})
         self.assertEqual(holmes_health_request("grafana", path), (path, None))
+
+
+class NativeStderrRedaction(unittest.TestCase):
+    def test_masks_credentials_and_multiline_keys_before_limiting_utf8_tail(self):
+        grant = "single-run-capability-synthetic-value"
+        raw = ("-----BEGIN PRIVATE KEY-----\n" + "a" * 5000 + "\nkey-material\n"
+               "-----END PRIVATE KEY-----\n" + "失敗" * 800 + "\n"
+               "token=short fixture token; native error\n"
+               "prefix " + grant[:12] + "\x1b[31m" + grant[12:] + "\x1b[0m\n"
+               "DB URL https://fixture:raw-pass@example.invalid\n"
+               "Authorization: Bearer sk-fixturevalue0123456789\nlast line\n")
+        tail, capture = redact_stderr(BytesIO(raw.encode()), (grant,))
+        self.assertEqual(capture, "captured")
+        self.assertLessEqual(len(tail.encode()), 4096)
+        self.assertTrue(tail.endswith("last line\n"))
+        self.assertIn("native error", tail)
+        for private in ("key-material", "a" * 20, "short fixture token", grant, "raw-pass", "fixturevalue"):
+            self.assertNotIn(private, tail)
+
+    def test_oversized_stderr_is_drained_but_never_retained(self):
+        stream = BytesIO(b"x" * STDERR_CAPTURE_LIMIT + b"private suffix")
+        self.assertEqual(redact_stderr(stream, ()), ("", "capture_limit"))
+        self.assertEqual(stream.read(), b"")
 
 
 class FormalObservationCheck(unittest.TestCase):
@@ -367,6 +391,48 @@ except Exception:
 
 @unittest.skipUnless(MANIFEST, "set SREBENCH_PRODUCTS_V2_SMOKE_MANIFEST to the built images manifest")
 class ProductNativeContainerTests(unittest.TestCase):
+    def test_failed_container_journals_only_redacted_stderr(self):
+        from harness.storage import Journal
+
+        image = json.loads(Path(MANIFEST).read_text())["products"]["holmesgpt"]["image_id"]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            sockets, inputs = root / "sockets", root / "inputs"
+            sockets.mkdir(mode=0o700)
+            inputs.mkdir(mode=0o755)
+            journal = Journal(root / "journal.sqlite")
+            origins = PrivateOrigins(sockets)
+            kube = KubernetesScope(Lane("lane-01"), start=START, end=START + 900,
+                                   fetch=FakeKube(), check=lambda: None, clock=lambda: NOW)
+            credential = "opaque-single-run-fixture"
+
+            def retain(**payload):
+                journal.append("fixture", "product_cli_diagnostics", **payload)
+
+            with origins.open("model", PrivateHandler), native_cli(
+                "holmesgpt", image, sockets, inputs, {"FIXTURE_CREDENTIAL": credential},
+                kubernetes=kube, observer_port=1, credentials=(credential,), on_failure=retain,
+            ) as (launch, _):
+                program = (
+                    "import json, os, sys\n"
+                    "with open('/input/kubeconfig') as file:\n"
+                    "    print(json.load(file)['users'][0]['user']['token'], file=sys.stderr)\n"
+                    "sys.stderr.write('x' * 131072 + '\\n')\n"
+                    "print(os.environ['FIXTURE_CREDENTIAL'], file=sys.stderr)\n"
+                    "print('runner failed', file=sys.stderr)\n"
+                    "sys.exit(17)"
+                )
+                with self.assertRaisesRegex(RuntimeError, "^Native diagnostic exited with status 17$"):
+                    launch(("python3", "-c", program), None, time.time() + 15, time.time() + 20, kube.active)
+            [event] = journal.events("fixture")
+            record = event["payload"]
+            self.assertEqual(record["exit_code"], 17)
+            self.assertEqual(record["stderr_capture"], "captured")
+            self.assertTrue(record["stderr_tail"].endswith("[redacted]\nrunner failed\n"))
+            self.assertEqual(len(record["stderr_tail"].encode()), 4096)
+            self.assertNotIn(credential, str(record))
+            self.assertNotIn(kube.token, str(record))
+
     def test_native_clients_use_the_scoped_observer_and_kubernetes(self):
         infra = Path(__file__).resolve().parents[1] / "infra" / "product-observation"
         sys.path.insert(0, str(infra))

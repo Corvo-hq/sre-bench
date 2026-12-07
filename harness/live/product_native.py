@@ -27,7 +27,8 @@ def holmes_native_toolsets():
 
 
 @contextmanager
-def native_cli(product, image_id, sockets, inputs, environment, *, kubernetes, observer_port):
+def native_cli(product, image_id, sockets, inputs, environment, *, kubernetes, observer_port,
+               on_failure=None, credentials=()):
     """Keep the model and alert origins supplied by the caller in the same private socket directory."""
     if product not in TELEMETRY or kubernetes.namespace != "sre-bench-lane-01":
         raise ValueError("The pinned observer provides native telemetry for lane-01 only")
@@ -49,4 +50,5 @@ def native_cli(product, image_id, sockets, inputs, environment, *, kubernetes, o
         tls = stack.enter_context(kubernetes_origin(origins, kubernetes, inputs))
         for name in TELEMETRY[product]:
             stack.enter_context(observation_origin(origins, name, port=observer_port, check=kubernetes.active))
-        yield stack.enter_context(cli_container(image_id, sockets, inputs, environment, kubernetes_tls=tls))
+        yield stack.enter_context(cli_container(image_id, sockets, inputs, environment, kubernetes_tls=tls,
+                                                on_failure=on_failure, credentials=(*credentials, kubernetes.token)))

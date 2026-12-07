@@ -66,6 +66,12 @@ Coordinator 持有正式 Lease 期間，為已部署的 observer 設定單輪 UT
 
 固定版 OpenSRE 使用本機 `tool_search` 發現按需載入的工具。模型 gateway 先保留這些工具定義，收到同一對話中對應的搜尋結果才把已核准的定義加入下一次模型請求。Gateway 保留搜尋結果文字，移除供應商專用的延遲載入欄位及參照，並持續拒絕伺服器端工具。新工具定義會改變當輪模型請求的快取前綴，實際 token 與費用依收據記錄。
 
+## 私有執行診斷
+
+產品 CLI 失敗時，coordinator 從 stderr 去除終端控制碼、當輪能力憑證，並套用與觀測入口共用的文字去敏規則，再保留最多 4,096 個 UTF-8 bytes 的尾端。結果連同退出碼寫入僅檔案擁有者可存取的 journal 事件 `product_cli_diagnostics`。超過 1 MiB 的串流會繼續讀到結束，事件只記 `capture_limit`，避免保存截斷的憑證或私鑰。畫面、逐輪快照與網站不輸出 stderr。
+
+產品 gateway 因預算拒絕請求時，私有事件 `model_budget_rejected` 只記錄產品與固定分類。用單輪 journal 對照退出碼、拒絕分類及既有回執。被單輪 token 上限擋在生成前的請求只有拒絕事件，無上游生成回執。若舊輪缺少該事件且未保留 stderr，即使本機可重現，也應保留當次退出原因未知。
+
 ## 驗收
 
 ```bash

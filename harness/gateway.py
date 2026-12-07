@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS gateway_stop (id INTEGER PRIMARY KEY CHECK(id=1));
 
 
 class BudgetLimit(RuntimeError):
-    pass
+    def __init__(self, message, *, reason):
+        super().__init__(message)
+        self.reason = reason
 
 
 class UpstreamFailure(RuntimeError):
@@ -155,9 +157,9 @@ class Budget:
         cloud = db.execute("SELECT recorded_at FROM cloud_budget WHERE id=1").fetchone()
         now = self.journal.clock() if now is None else now
         if cloud is None or not 0 <= now - cloud["recorded_at"] < self.cloud_max_age:
-            raise BudgetLimit("Cloud budget update is missing or stale")
+            raise BudgetLimit("Cloud budget update is missing or stale", reason="cloud_sample_unavailable")
         if db.execute("SELECT 1 FROM gateway_stop").fetchone() or self._exposure(db) >= self.cap:
-            raise BudgetLimit("Combined pilot budget is exhausted or stopped")
+            raise BudgetLimit("Combined pilot budget is exhausted or stopped", reason="gateway_stopped")
 
     def reserve(self, run_id: str, model: str, inputs: int, outputs: int) -> str:
         ident = uuid4().hex
@@ -168,10 +170,10 @@ class Budget:
                                           COALESCE(SUM(COALESCE(output_used,reserved_output)),0)
                                    FROM model_requests WHERE run_id=?""", (run_id,)).fetchone()
             if totals[0] + inputs > self.input_limit or totals[1] + outputs > self.output_limit:
-                raise BudgetLimit("Requested generation exceeds remaining per-run tokens")
+                raise BudgetLimit("Requested generation exceeds remaining per-run tokens", reason="run_token_limit")
             exposure = self._exposure(db) + worst
             if exposure > self.cap:
-                raise BudgetLimit("Requested generation exceeds the combined pilot budget")
+                raise BudgetLimit("Requested generation exceeds the combined pilot budget", reason="combined_budget")
             db.execute("INSERT INTO model_requests VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
                        (ident, run_id, model, inputs, outputs, worst))
             self.journal.record(db, run_id, "model_reserved", id=ident, model=model,
@@ -205,7 +207,8 @@ class Budget:
                                 **({"tool_results": tool_results} if tool_results is not None else {}))
             self._check_thresholds(db, self._exposure(db))
         if status == "reservation_exceeded":
-            raise BudgetLimit("Provider usage exceeded its reservation; the pilot gateway has stopped")
+            raise BudgetLimit("Provider usage exceeded its reservation; the pilot gateway has stopped",
+                              reason="reservation_exceeded")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

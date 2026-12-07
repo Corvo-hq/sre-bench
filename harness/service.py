@@ -169,6 +169,11 @@ class RunService:
             self.journal.append(grant.run_id, "model_policy_rejected", product_id=policy.product_id,
                                 rule=error.rule)
             raise
+        except BudgetLimit as error:
+            if policy is not None:
+                self.journal.append(grant.run_id, "model_budget_rejected", product_id=policy.product_id,
+                                    reason=error.reason)
+            raise
         return {"input_tokens": result} if count_only else result
 
     @staticmethod

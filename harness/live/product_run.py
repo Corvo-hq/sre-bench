@@ -2,6 +2,7 @@
 import argparse
 from contextlib import ExitStack
 from decimal import Decimal
+from functools import partial
 import json
 import math
 from pathlib import Path
@@ -193,6 +194,8 @@ def completed_diagnosis(product, stdout):
 
 def execute(args, product, upstream=None):
     journal = Journal(args.journal)
+    if journal.path.stat().st_mode & 0o077:
+        raise PermissionError("Product journal must be accessible only by its owner")
     budget = Budget(journal)
     budget.preflight()
     cloud = next(e["payload"]["inventory"] for e in reversed(journal.events("")) if e["kind"] == "cloud_budget")
@@ -269,8 +272,10 @@ def execute(args, product, upstream=None):
                                               model_policy=ProductModelPolicy(product, allowed))
                 environment = configure(product, inputs, *grants)
                 stack.enter_context(holmes_alertmanager(alert, check, socket_path=sockets / "alertmanager.sock"))
+                retain_failure = partial(journal.append, run, "product_cli_diagnostics", product=PRODUCT[product])
                 cli, _ = stack.enter_context(native_cli(product, image, sockets, inputs, environment,
-                                                        kubernetes=state["scope"], observer_port=state["port"]))
+                                                        kubernetes=state["scope"], observer_port=state["port"],
+                                                        on_failure=retain_failure, credentials=grants))
                 if product == "opensre":
                     stdout = opensre_launch(cli, BIN + "opensre")(payload, rca_deadline, pr_deadline, check)
                 else:
