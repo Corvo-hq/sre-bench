@@ -1,0 +1,110 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from harness.product_alerts import ALERT_NAME, ProductAlerts, ProductInvestigation, utc
+from harness.service import RunService
+from harness.storage import Journal
+from injector.control import Lane
+
+LABELS = {"alertname": ALERT_NAME, "slo": "checkout_latency", "srebench_lane": "lane-02"}
+TOKENS = {"alertmanager": "A" * 32, "signoz": "S" * 32}
+
+
+class NativeProductAlerts(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.journal = Journal(Path(tmp.name) / "alerts.sqlite")
+        self.now = 2000
+        self.samples = []
+        self.pending = False
+        self.alerts = ProductAlerts(self.journal, self.prometheus, clock=lambda: self.now)
+        self.service = RunService(None, self.journal, None, {}, "W" * 32,
+                                  product_alerts=self.alerts, product_alert_tokens=TOKENS)
+
+    def prometheus(self, query, at):
+        self.assertIn('srebench_lane="lane-02"', query)
+        if '[' in query:
+            self.assertIn('alertstate="firing"', query)
+            shape = "matrix"
+            result = ([{"metric": {**LABELS, "alertstate": "firing"}, "values": self.samples}]
+                      if self.samples else [])
+        else:
+            self.assertNotIn('alertstate', query)
+            shape = "vector"
+            result = [{}] if self.pending else []
+        return {"status": "success", "data": {"resultType": shape, "result": result}}
+
+    def delivery(self, **changes):
+        return {"alerts": [{"status": "firing", "startsAt": utc(2002),
+                            "fingerprint": "01" * 8,
+                            "labels": {**LABELS, "fault": "R06", "private": "hidden"},
+                            "annotations": {"bad": "gold"}, **changes}]}
+
+    def post(self, base, source, payload, token=None):
+        request = Request(f"{base}/webhooks/products/{source}", json.dumps(payload).encode(),
+                          {"Authorization": "Bearer " + (token or TOKENS[source])})
+        with urlopen(request, timeout=3) as response:
+            return json.load(response)["accepted"]
+
+    def test_reference_and_native_delivery_are_required_for_each_entry(self):
+        for product in ("P01", "P02", "P03", "P04"):
+            with self.subTest(product=product), self.service.listen() as base:
+                source = "signoz" if product == "P03" else "alertmanager"
+                other = "alertmanager" if source == "signoz" else "signoz"
+                self.now = 2000
+                self.samples = []
+                launches = []
+                runner = ProductInvestigation(self.alerts, product,
+                                              lambda body, rca, pr, check: launches.append((body, rca, pr)))
+                runner.arm(product, Lane("lane-02"), 1399, 2000)
+                self.now = 2030
+                self.assertEqual(self.post(base, other, self.delivery()), 1)
+                self.assertIsNone(self.alerts.take(product))
+                self.samples = [(2006, "1"), (2010, "1")]
+                self.assertIsNone(self.alerts.take(product))
+                self.assertEqual(self.post(base, source, self.delivery(startsAt="1970-01-01T06:03:22+05:30")), 1)
+                self.assertEqual(self.post(base, source, self.delivery()), 0)
+                runner.investigate(product, lambda: None)
+                (body, rca, pr), = launches
+                self.assertEqual((rca, pr), (2606, 3206))
+                self.assertNotIn("gold", str(body))
+                self.assertNotIn("R06", str(body))
+                if product == "P02":
+                    self.assertIn("benchmark_task", body["annotations"])
+                elif product == "P04":
+                    self.assertEqual(body[0]["labels"]["alertname"], ALERT_NAME)
+                else:
+                    self.assertIn(ALERT_NAME, body)
+                item = next(event["payload"] for event in self.journal.events(product)
+                            if event["kind"] == "product_alert_trigger")
+                self.assertEqual(item["rca_deadline"], utc(2606))
+                self.assertEqual(item["pr_deadline"], utc(3206))
+                with self.assertRaises(RuntimeError):
+                    self.alerts.take(product)
+                runner.close(product)
+
+    def test_stale_wrong_lane_and_cross_capabilities(self):
+        with self.service.listen() as base:
+            self.pending = True
+            with self.assertRaises(RuntimeError):
+                self.alerts.arm("run", "lane-02", "P01", 1399, 2000, alert_timeout=60)
+            self.pending = False
+            self.alerts.arm("run", "lane-02", "P01", 1399, 2000, alert_timeout=60)
+            self.now = 2030
+            self.assertEqual(self.post(base, "alertmanager", self.delivery(startsAt=utc(1999))), 0)
+            self.assertEqual(self.post(base, "alertmanager", self.delivery(status="resolved")), 0)
+            self.assertEqual(self.post(base, "alertmanager", self.delivery(
+                labels={**LABELS, "srebench_lane": "lane-01"})), 0)
+            for token in (TOKENS["signoz"], "W" * 32):
+                with self.assertRaises(HTTPError) as caught:
+                    self.post(base, "alertmanager", self.delivery(), token=token)
+                self.assertEqual(caught.exception.code, 403)
+            self.now = 2061
+            self.assertEqual(self.post(base, "alertmanager", self.delivery()), 0)
+            with self.assertRaises(TimeoutError):
+                self.alerts.take("run")

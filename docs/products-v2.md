@@ -149,3 +149,7 @@ Computer use 在正式輸出封存後操作同一已完成事件和角色，依�
 `bench-cases.corvoai.io` 逐題、逐產品呈現診斷原文、PR、通知、判準、工具與資料限制、觸發類型、速度、token、費用、額度截止與版本。按訊號列實際使用的 connector、資料來源、原生覆蓋缺項與替代方案。控制台唯讀顯示最新已完成輪次的相同欄位與資料時間。兩站的 P03 固定標 **Claude Code ＋ SigNoz MCP** 並列兩者及 SigNoz 版本，`demo-v1` 獨立顯示。沿用同一份有版本的結果與 run ID。審查去敏後以純文字呈現原文，私有 sandbox PR 和完整逐輪結果沿用 Access，匿名頁只提供核准公開的內容。保留失敗、缺項與逾時。 [既有報告站](report-site.md)
 
 設計合併和相關帳號／費用核准後才安裝。開跑前逐產品通過版本、隔離、真實告警、工具覆蓋、模型 receipts、PR 權限、負對照及回復 smoke。先完成 R06 四輪及兩站顯示驗收，再擴大題庫。
+
+### Runner 告警介面
+
+`ProductInvestigation` 由持有 lane Lease 的 `harness.live.pilot.pilot` 呼叫。注入前確認本 lane 的 CheckoutLatency 沒有 pending 或 firing，資格確認後等待 Prometheus 的第一個 firing 樣本和該產品選用的原生 webhook。Coordinator 使用 `RunService` 的 `/webhooks/products/alertmanager` 與 `/webhooks/products/signoz`，兩條路各有 Bearer capability。Webhook 來源時間一律轉 UTC，原生收件與參考 firing 各自寫 journal。每輪最多派送一次，P01/P03 給 stdin、P02 給原生 trigger JSON、P04 給唯讀 Alertmanager 回應。產品啟動介面同時收到相對 firing 的 RCA／PR 截止和 Lease 檢查函式。 [Prometheus firing 時間序列](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/) · [SigNoz webhook](https://signoz.io/docs/alerts-management/notification-channel/webhook/)

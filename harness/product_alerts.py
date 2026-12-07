@@ -1,0 +1,214 @@
+"""Bind native webhook delivery to an independently observed SLO firing."""
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+import math
+import re
+from threading import Lock
+import time
+
+ALERT_NAME = "CheckoutLatency"
+TASK = ("調查這則告警，只查授權的 lane 和時間窗。自行使用可用工具取證，"
+        "回報影響、最可能的根因元件與因果機制，列出可核對的來源及時間。"
+        "若證據支持修正，使用 sandbox 工具提出一份候選 PR。"
+        "透過此部署可用的產品通知入口給出影響、證據與下一步。")
+SOURCES = {"alertmanager", "signoz"}
+
+
+def utc(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def epoch(stamp):
+    if not isinstance(stamp, str):
+        raise ValueError("Expected a timezone-aware alert timestamp")
+    value = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    if value.utcoffset() is None:
+        raise ValueError("Expected a timezone-aware alert timestamp")
+    return value.timestamp()
+
+
+@dataclass(frozen=True)
+class Delivery:
+    source: str
+    fingerprint: str
+    starts_at: str
+    received_at: str
+
+
+@dataclass(frozen=True)
+class ProductTrigger:
+    reference_at: float
+    delivery: Delivery
+    lane: str
+    start: float
+    end: float
+
+    def native(self):
+        labels = {"alertname": ALERT_NAME, "srebench_lane": self.lane, "severity": "warning"}
+        alert = {"labels": labels, "startsAt": self.delivery.starts_at, "status": "firing",
+                 "window": {"start": utc(self.start), "end": utc(self.end)},
+                 "summary": "Checkout latency exceeded its service objective"}
+        return {"alert": alert, "annotations": {"benchmark_task": TASK}}
+
+    def stdin(self):
+        return TASK + "\n" + json.dumps(self.native()["alert"], sort_keys=True, ensure_ascii=False) + "\n"
+
+    def alertmanager(self):
+        payload = self.native()
+        alert = payload["alert"]
+        return [{"labels": alert["labels"], "startsAt": alert["startsAt"],
+                 "endsAt": "0001-01-01T00:00:00Z", "updatedAt": self.delivery.received_at,
+                 "fingerprint": self.delivery.fingerprint,
+                 "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+                 "annotations": {**payload["annotations"], "summary": alert["summary"],
+                                 "window_start": alert["window"]["start"],
+                                 "window_end": alert["window"]["end"]}}]
+
+
+class ProductAlerts:
+    """One active R06 run. The Prometheus callable reads a fixed instant API."""
+    def __init__(self, journal, prometheus, clock=time.time):
+        self.journal = journal
+        self.prometheus = prometheus
+        self.clock = clock
+        self.lock = Lock()
+        self.active = None
+        self.deliveries = {}
+
+    @staticmethod
+    def selector(lane, *, firing=True):
+        state = ',alertstate="firing"' if firing else ""
+        return f'ALERTS{{alertname="{ALERT_NAME}",srebench_lane="{lane}",slo="checkout_latency"{state}}}'
+
+    def _query(self, query, at, result_type):
+        reply = self.prometheus(query, at)
+        if reply["status"] != "success" or reply.get("warnings") or reply["data"]["resultType"] != result_type:
+            raise RuntimeError("Prometheus did not return unambiguous alert evidence")
+        rows = reply["data"]["result"]
+        if not isinstance(rows, list) or len(rows) > 1:
+            raise RuntimeError("Expected at most one reference alert series")
+        return rows
+
+    def arm(self, run, lane, product, baseline_start, injected_after, *, alert_timeout):
+        if not re.fullmatch(r"lane-0[12]", lane) or product not in {"P01", "P02", "P03", "P04"}:
+            raise ValueError("Invalid product alert scope")
+        if not baseline_start < injected_after or not 0 < alert_timeout <= 900:
+            raise ValueError("Invalid product alert window")
+        with self.lock:
+            if self.active is not None:
+                raise RuntimeError("A product alert window is already active")
+            if self._query(self.selector(lane, firing=False), injected_after, "vector"):
+                raise RuntimeError("The reference alert is already pending or firing")
+            self.deliveries.clear()
+            self.active = (run, lane, product, baseline_start, injected_after, injected_after + alert_timeout)
+            self.journal.append(run, "product_alert_armed", lane=lane, product=product, after=injected_after)
+
+    def ingest(self, source, payload):
+        if source not in SOURCES or not isinstance(payload.get("alerts"), list):
+            raise ValueError("Invalid native alert envelope")
+        with self.lock:
+            if self.active is None:
+                return 0
+            run, lane, _, _, after, deadline = self.active
+            now = self.clock()
+            if now > deadline:
+                return 0
+            accepted = 0
+            for alert in payload["alerts"]:
+                if not isinstance(alert, dict) or alert.get("status") != "firing":
+                    continue
+                labels = alert.get("labels")
+                if not isinstance(labels, dict) or any(labels.get(key) != value for key, value in {
+                    "alertname": ALERT_NAME, "srebench_lane": lane, "slo": "checkout_latency",
+                }.items()):
+                    continue
+                fingerprint = alert.get("fingerprint")
+                if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{16,64}", fingerprint):
+                    raise ValueError("Invalid native fingerprint")
+                started = epoch(alert.get("startsAt"))
+                if not after <= started <= now:
+                    continue
+                delivery = Delivery(source, fingerprint, utc(started), utc(now))
+                key = (source, fingerprint, "firing", started)
+                if key not in self.deliveries:
+                    self.journal.append(run, "product_alert_delivery", **asdict(delivery))
+                    self.deliveries[key] = delivery
+                    accepted += 1
+            return accepted
+
+    def close(self, run):
+        with self.lock:
+            if self.active is not None and self.active[0] == run:
+                self.active = None
+                self.deliveries.clear()
+
+    def take(self, run):
+        with self.lock:
+            if self.active is None or self.active[0] != run:
+                raise RuntimeError("Product alert window is not armed")
+            _, lane, product, start, after, deadline = self.active
+            now = self.clock()
+            if now > deadline:
+                raise TimeoutError("Native delivery or reference firing did not arrive in time")
+            seconds = max(1, math.ceil(now - after))
+            rows = self._query(f"{self.selector(lane)}[{seconds}s]", now, "matrix")
+            if not rows:
+                return None
+            row = rows[0]
+            if any(row["metric"].get(key) != value for key, value in {
+                "srebench_lane": lane, "alertname": ALERT_NAME, "slo": "checkout_latency",
+                "alertstate": "firing",
+            }.items()):
+                raise RuntimeError("Prometheus returned a different reference alert")
+            firing = min((stamp for stamp, value in row["values"]
+                          if after <= stamp <= now and value == "1"), default=None)
+            source = "signoz" if product == "P03" else "alertmanager"
+            deliveries = [item for item in self.deliveries.values() if item.source == source]
+            if firing is None or not deliveries:
+                return None
+            delivery = min(deliveries, key=lambda item: (item.received_at, item.starts_at, item.fingerprint))
+            trigger = ProductTrigger(firing, delivery, lane, start, now)
+            if any(event["kind"] == "product_alert_trigger" for event in self.journal.events(run)):
+                raise RuntimeError("A product investigation has already been dispatched")
+            self.journal.append(run, "product_alert_trigger", reference_at=utc(firing), product=product,
+                                source=source, template="trigger-v1",
+                                template_sha256=sha256(TASK.encode()).hexdigest(),
+                                input_sha256=sha256(trigger.stdin().encode()).hexdigest(),
+                                rca_deadline=utc(firing + 600), pr_deadline=utc(firing + 1200))
+            return trigger
+
+
+@dataclass(frozen=True)
+class ProductInvestigation:
+    """Phase hook for the Lease-owning pilot. Launch receives only the native input."""
+    alerts: ProductAlerts
+    product: str
+    launch: object
+    alert_timeout: int = 600
+
+    def arm(self, run, lane, baseline_start, injected_after):
+        self.alerts.arm(run, lane.name, self.product, baseline_start, injected_after,
+                        alert_timeout=self.alert_timeout)
+
+    def investigate(self, run, check_active):
+        while True:
+            check_active()
+            trigger = self.alerts.take(run)
+            if trigger is not None:
+                if self.alerts.clock() >= trigger.reference_at + 600:
+                    raise TimeoutError("Native delivery arrived after the RCA deadline")
+                check_active()
+                if self.product in {"P01", "P03"}:
+                    native_input = trigger.stdin()
+                elif self.product == "P02":
+                    native_input = trigger.native()
+                else:
+                    native_input = trigger.alertmanager()
+                return self.launch(native_input, trigger.reference_at + 600,
+                                   trigger.reference_at + 1200, check_active)
+            time.sleep(2)
+
+    def close(self, run):
+        self.alerts.close(run)

@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
+from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from secrets import token_urlsafe
@@ -30,7 +31,7 @@ class Grant:
 
 class RunService:
     def __init__(self, gateway, journal, kill, lanes, webhook_token: str,
-                 broker_factory=None, model=SONNET):
+                 broker_factory=None, model=SONNET, *, product_alerts=None, product_alert_tokens=None):
         if len(webhook_token) < 32:
             raise ValueError("A high-entropy webhook token is required")
         self.gateway = gateway
@@ -40,6 +41,15 @@ class RunService:
         self.broker_factory = broker_factory
         self.model = model
         self.webhook_digest = self._digest(webhook_token)
+        self.product_alerts = product_alerts
+        tokens = product_alert_tokens or {}
+        if product_alerts is not None and (
+            set(tokens) != {"alertmanager", "signoz"}
+            or any(len(token) < 32 for token in tokens.values())
+            or len({webhook_token, *tokens.values()}) != 3
+        ):
+            raise ValueError("Separate high-entropy native alert capabilities are required")
+        self.product_alert_digests = {source: self._digest(token) for source, token in tokens.items()}
         self.grants = {}
         self.lock = Lock()
         self.base_url = None
@@ -95,6 +105,12 @@ class RunService:
             if digest != self.webhook_digest:
                 raise PermissionError("Invalid webhook capability")
             return {"accepted": webhook.ingest(self.journal, payload, self.lanes)}
+        if path.startswith("/webhooks/products/"):
+            source = path.removeprefix("/webhooks/products/")
+            expected = self.product_alert_digests.get(source)
+            if self.product_alerts is None or expected is None or not compare_digest(digest, expected):
+                raise PermissionError("Invalid native alert capability")
+            return {"accepted": self.product_alerts.ingest(source, payload)}
         self.kill.check()
         with self.lock:
             grant = self.grants.get(digest)
