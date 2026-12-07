@@ -214,6 +214,9 @@ def lane_documents(lane, chart):
         filename: (ROOT / "lane" / filename).read_text()
         for filename in ("mock.py", "payment-hook.cjs")
     })
+    yield config_map("sre-bench-frontend-proxy", ns, {
+        "start.sh": (ROOT / "lane" / "frontend-proxy.sh").read_text(),
+    })
     db_config = {
         filename: (ROOT / "lane" / filename).read_text()
         for filename in ("pg_hba.conf", "db-install.sh", "db-health.sql")
@@ -249,6 +252,14 @@ def lane_documents(lane, chart):
             if name in ("accounting", "product-catalog"):
                 template["metadata"]["labels"]["sre-bench-db-client"] = "true"
             container.setdefault("resources", {}).setdefault("requests", {}).setdefault("cpu", "50m")
+            if name == "frontend-proxy":
+                spec["volumes"] = (spec.get("volumes") or []) + [
+                    config_volume("proxy-start", "sre-bench-frontend-proxy"),
+                ]
+                container["volumeMounts"] = (container.get("volumeMounts") or []) + [
+                    mount("proxy-start", "/sre-bench-proxy", readOnly=True),
+                ]
+                container["command"] = ["/bin/sh", "/sre-bench-proxy/start.sh"]
             if name in ("astronomy-db", "kafka"):
                 doc["spec"]["strategy"] = {"type": "Recreate"}
                 claim, path = {"astronomy-db": ("accounting-db", "/var/lib/postgresql"),
