@@ -19,6 +19,9 @@ else:
     from otlp import counter, histogram_totals, payload, point, post
 
 BUCKET = 15
+EVIDENCE_WAIT_SECONDS = 90
+# Leave one extra bucket for publication and the reader's polling interval.
+OBSERVATION_PUBLICATION_GRACE = EVIDENCE_WAIT_SECONDS + BUCKET
 SAMPLE_MINIMUM = 12
 RETENTION = 240
 CHECKOUT_BURSTS = {"checkout-burst": 6, "checkout-retry-burst": 3}
@@ -202,7 +205,7 @@ def window(start, orders, quotes, payments, ledger, signals, payment_failures):
 
 def publish(bucket, generation, orders, quotes, offered, metrics):
     evidence = read(resource(LEDGER), "evidence.json", {}).get(str(bucket), {})
-    if "receipts" not in evidence and time.time() < bucket + BUCKET + 90:
+    if "receipts" not in evidence and time.time() < bucket + BUCKET + EVIDENCE_WAIT_SECONDS:
         return False
     value = window(bucket, orders, quotes, evidence.get("receipts"), evidence.get("orders"),
                    evidence.get("signals", []), evidence.get("payment_failures", 0))

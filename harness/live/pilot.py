@@ -30,7 +30,7 @@ from .evidence import (CheckoutLog, catalog_cfs_windows, catalog_cpu_frames, cat
 from .kafka_quota import KafkaQuotaFault
 from .observer import query as observe, require_pg_hba_ready
 from . import postgres_lock
-from .probe import BUCKET
+from .probe import BUCKET, OBSERVATION_PUBLICATION_GRACE
 from .product_candidate import candidate_windows
 from .reset import prepare, require_generation, restore as restore_topic, retire_topic, topic_env
 from .variant_rollout import BASE_IMAGES, READER, matches, profile_cleared, rollout, state
@@ -44,6 +44,7 @@ VARIANT_WORKLOADS = {"C01": ("checkout",), "C04": ("accounting",), "N12": ("ship
                      "V24": ("shipping",), "V28": ("shipping",), "I34": ("product-catalog",),
                      "K30": ("checkout",), "K31": ("checkout", "shipping")}
 BASELINE_OBSERVATION_TIMEOUT = 1200
+QUALIFICATION_WINDOW_SECONDS = 270
 RECOVERY_OBSERVATION_TIMEOUT = 720
 WARMUP_SECONDS = 75
 WARMUP_TIMEOUT = 210
@@ -215,10 +216,11 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
         topic, previous = topic_name, baseline
         record("reset_generation", kafka_topic=topic, previous=previous)
 
-    def qualify():
+    def qualify(window_end, publication_deadline):
         check_active()
         checkout_log.follow()
-        return verifier.qualify(lane, mechanism, started, time.time(), consecutive=2)
+        result = verifier.qualify(lane, mechanism, started, min(time.time(), window_end), consecutive=2)
+        return result if time.time() <= publication_deadline else None
 
     def check_active():
         fence.check(lane)
@@ -249,7 +251,8 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
                 checkout_log.follow()
             return verifier.healthy_since(lane, since, time.time(), seconds, mechanism)
 
-        confirmed = until(observation, timeout)
+        confirmed = until(observation, timeout,
+                          f"Independent verifier did not confirm {seconds} seconds of continuous health during {stage}")
         check_workload_generation()
         return confirmed
 
@@ -369,7 +372,12 @@ def run_pilot(args, journal, run, fence, mechanism, planned, *, investigation=No
                 stage = "qualify"
                 require_pg_hba_ready(controls, lane)
                 record("qualify_pg_hba")
-                activated = until(qualify, 270)
+                window_end = time.time() + QUALIFICATION_WINDOW_SECONDS
+                publication_deadline = window_end + OBSERVATION_PUBLICATION_GRACE
+                record("qualification_window", start=started, window_end=window_end,
+                       publication_deadline=publication_deadline)
+                activated = until(lambda: qualify(window_end, publication_deadline), publication_deadline - time.time(),
+                                  "Independent verifier did not confirm consecutive breach windows by the publication deadline")
                 record("qualified", breach_start=activated)
             except (TimeoutError, RuntimeError) as error:
                 qualification_error = error

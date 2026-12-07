@@ -21,6 +21,10 @@
 
 每筆紀錄列出機制與 SLO 共現的完整窗數及全部注入窗數。服務 SLO 來自無注入寫權的 Checkout、Shipping、付款和入帳觀測。部分機制的指標由執行程式提供，再由唯讀 bridge 蒐集。這提供觸發與服務受影響的共現證據。正式長窗告警是否成立由告警管線量測。
 
+資格判定分開記錄採樣截止和發布截止。Pilot 及沿用它的正式產品 runner 在 `qualify_pg_hba` 通過後維持原 270 秒採樣期限。共用 `Runner` 沿用原 300 秒資格階段作為採樣期限。Publisher 最早在窗結束 42 秒後發布，缺付款證據時可等至 90 秒，runner 因此再保留 105 秒收齊截止前已結束的窗。等候期間仍持有 Lease，故障維持啟用。收到合格窗即可繼續，發布截止後逾時則進入還原。Journal 的 `qualification_window` 記錄 `start`、`window_end` 和 `publication_deadline`，可與 publisher log 的發布時間比對。兩個連續 15 秒共現窗、機制訊號、SLO 和健康門檻照原規則判定。使用新版本開跑時，依上方協定另開 cohort。
+
+調查逾時時，先用同一世代的觀測快照比對窗的起訖、`signals`、`measured`、`breached` 與 `invariants_ok`，再對照 publisher log 的寫出時間。若只量到 Checkout 和 Shipping，依窗時間核對 observer bridge 的付款／入帳查詢和 `sre-bench-observer-evidence` 的發布情況。連續健康仍須重算，掉窗與實際超標都會中斷累計。
+
 | 機制 | 觸發訊號來源 |
 | --- | --- |
 | R06 | Product Catalog 的 cgroup 或 cAdvisor CPU 限流計數，另有工作負載 CPU 設定紀錄。 |
