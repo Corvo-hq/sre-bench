@@ -214,6 +214,7 @@ class ProductInvestigation:
     alert_timeout: int = 600
     seal_baseline: object = None
     verify_candidate: object = None
+    healthy_cpu_millicores: int | None = None
 
     def baseline(self, run, lane, start, end, check_active):
         if self.seal_baseline is not None:
