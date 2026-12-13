@@ -1,0 +1,50 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "product-catalog",
+    "namespace": "sre-bench-lane-01",
+    "labels": {
+      "sre-bench-card": "k656"
+    }
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "app": "product-catalog"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "product-catalog"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "name": "product-catalog",
+            "resources": {
+              "limits": {
+                "cpu": "60m",
+                "memory": "32Mi"
+              },
+              "requests": {
+                "cpu": "50m"
+              }
+            },
+            "ports": [
+              {
+                "containerPort": 8080,
+                "name": "service",
+                "protocol": "TCP"
+              }
+            ],
+            "image": "ghcr.io/open-telemetry/demo:3.1.0-product-catalog"
+          }
+        ]
+      }
+    }
+  }
+}

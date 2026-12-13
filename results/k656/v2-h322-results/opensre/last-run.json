@@ -1,0 +1,154 @@
+{
+  "run": "d43eb998bff44de5b0d667e558ed9e58",
+  "exit_code": 1,
+  "events": [
+    {
+      "seq": 2379,
+      "stamp": 1796629523.8688881,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "product_observer_baseline",
+      "payload": {
+        "series": {
+          "checkout": 1,
+          "checkout_p95": 1,
+          "container_cpu_cfs_periods_total": 1,
+          "container_cpu_cfs_throttled_periods_total": 1,
+          "container_cpu_cfs_throttled_seconds_total": 1,
+          "container_cpu_usage_seconds_total": 1,
+          "loki_entries": 30,
+          "tempo_spans": 188,
+          "tempo_traces": 4
+        }
+      }
+    },
+    {
+      "seq": 2385,
+      "stamp": 1796629604.8848858,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "qualified",
+      "payload": {
+        "breach_start": 1796629530,
+        "lane": "lane-01",
+        "mechanism": "R06"
+      }
+    },
+    {
+      "seq": 2388,
+      "stamp": 1796629736.431653,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "product_alert_trigger",
+      "payload": {
+        "input_sha256": "4643358734ca8b9528559e66c7aa41321a1eefecb1058e9b825efe8f02578406",
+        "pr_deadline": "2026-12-07T08:08:44.727000Z",
+        "product": "P01",
+        "rca_deadline": "2026-12-07T07:58:44.727000Z",
+        "reference_at": "2026-12-07T07:48:44.727000Z",
+        "source": "alertmanager",
+        "template": "trigger-v1",
+        "template_sha256": "8e2658ae437aea7633b67e2a3e463e2b90ff5e4f6b4b00047fca1f8540ca1095"
+      }
+    },
+    {
+      "seq": 2389,
+      "stamp": 1796629739.5711322,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "product_observer_fault",
+      "payload": {
+        "series": {
+          "checkout": 1,
+          "checkout_p95": 1,
+          "container_cpu_cfs_periods_total": 1,
+          "container_cpu_cfs_throttled_periods_total": 1,
+          "container_cpu_cfs_throttled_seconds_total": 1,
+          "container_cpu_usage_seconds_total": 1,
+          "loki_entries": 30,
+          "tempo_spans": 188,
+          "tempo_traces": 4
+        }
+      }
+    },
+    {
+      "seq": 2393,
+      "stamp": 1796629868.590752,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "model_receipt",
+      "payload": {
+        "charged_to_guard": 5331,
+        "id": "c370b76e677d4dc78aa3bbe7fba178ad",
+        "model": "claude-sonnet-4-6",
+        "status": "ok",
+        "tokens": {
+          "cache_read": 11099,
+          "cache_write": 0,
+          "cache_write_1h": 0,
+          "input": 2,
+          "output": 133,
+          "reasoning": null
+        },
+        "tool_results": [],
+        "upstream_id": "req_011ChmzweY68DXKLKSijc4hY",
+        "usd_micro": 5331
+      }
+    },
+    {
+      "seq": 2395,
+      "stamp": 1796629871.810003,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "model_receipt",
+      "payload": {
+        "charged_to_guard": 134904,
+        "id": "af80611cfcea4228b6700523f912a301",
+        "model": "claude-sonnet-4-6",
+        "status": "UpstreamFailure",
+        "tokens": null,
+        "upstream_id": null,
+        "usd_micro": null
+      }
+    },
+    {
+      "seq": 2396,
+      "stamp": 1796629872.1792555,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "product_investigation_failed",
+      "payload": {
+        "lane": "lane-01",
+        "mechanism": "R06",
+        "reason": "RuntimeError"
+      }
+    },
+    {
+      "seq": 2407,
+      "stamp": 1796630332.8707895,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "recovery",
+      "payload": {
+        "confirmed_at": 1796630280,
+        "lane": "lane-01",
+        "mechanism": "R06"
+      }
+    },
+    {
+      "seq": 2408,
+      "stamp": 1796630332.875796,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "failed",
+      "payload": {
+        "failed_stage": "product_investigation",
+        "lane": "lane-01",
+        "mechanism": "R06",
+        "reason": "Product investigation did not complete"
+      }
+    },
+    {
+      "seq": 2416,
+      "stamp": 1796630720.4088316,
+      "run_id": "d43eb998bff44de5b0d667e558ed9e58",
+      "kind": "pilot_lease_released",
+      "payload": {
+        "lane": "lane-01",
+        "mechanism": "R06",
+        "source": "pilot-runner"
+      }
+    }
+  ]
+}

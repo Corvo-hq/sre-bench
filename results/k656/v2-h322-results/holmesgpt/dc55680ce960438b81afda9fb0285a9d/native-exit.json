@@ -1,0 +1,6 @@
+{
+  "event": "die",
+  "time_utc": "2026-12-07T08:31:07+00:00",
+  "exit_code": 1,
+  "source": "Operator observed the local Docker events read before rotation."
+}

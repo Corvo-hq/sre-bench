@@ -1,0 +1,172 @@
+{
+  "run": "dc55680ce960438b81afda9fb0285a9d",
+  "model_receipts": 3,
+  "model_known_receipts": 3,
+  "tokens_observed": {
+    "input": 5,
+    "output": 1172,
+    "cache_read": 40396,
+    "cache_write": 21612
+  },
+  "first_input_tokens": 19920,
+  "known_model_usd_micros": 110760,
+  "model_guard_usd_micros": 110760,
+  "tool_steps_observed": 4,
+  "tool_results_observed": [
+    {
+      "name": "TodoWrite",
+      "error": false,
+      "returned_by": "2026-12-07T08:30:11.128318+00:00"
+    },
+    {
+      "name": "list_prometheus_rules",
+      "error": false,
+      "returned_by": "2026-12-07T08:30:21.980880+00:00"
+    },
+    {
+      "name": "tempo_fetch_traces_comparative_sample",
+      "error": false,
+      "returned_by": "2026-12-07T08:30:21.980880+00:00"
+    },
+    {
+      "name": "get_metric_names",
+      "error": false,
+      "returned_by": "2026-12-07T08:30:21.980880+00:00"
+    }
+  ],
+  "receipt_statuses": [
+    "ok",
+    "ok",
+    "ok"
+  ],
+  "stages": {
+    "product_version_verified": {
+      "at": "2026-12-07T08:08:11.920686+00:00",
+      "image_id": "sha256:4b763ba139c9e62ba0d15cc8b294aac69bf9853971b9f189073c8cfabef83916",
+      "pinned_revision": "b213f8741f4eee52b5f1a25ef93ab160931c560c",
+      "product": "P04"
+    },
+    "baseline": {
+      "at": "2026-12-07T08:26:00.822296+00:00",
+      "confirmed_at": 1796631915,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "start": 1796631058.8398428,
+      "variant_images": {
+        "product-catalog": "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/runtime/c7@sha256:0633f4a099287d70620bbb68eb0dc2db3260ee52aee16d88ee8f8d3f42fcfb6f"
+      }
+    },
+    "cfs_sealed": {
+      "at": "2026-12-07T08:26:02.194609+00:00",
+      "windows": 40,
+      "cap_millicores": 1500
+    },
+    "product_observer_baseline": {
+      "at": "2026-12-07T08:26:05.225537+00:00",
+      "series": {
+        "checkout": 1,
+        "checkout_p95": 1,
+        "container_cpu_cfs_periods_total": 1,
+        "container_cpu_cfs_throttled_periods_total": 1,
+        "container_cpu_cfs_throttled_seconds_total": 1,
+        "container_cpu_usage_seconds_total": 1,
+        "loki_entries": 30,
+        "tempo_spans": 188,
+        "tempo_traces": 4
+      }
+    },
+    "qualified": {
+      "at": "2026-12-07T08:27:32.540708+00:00",
+      "breach_start": 1796631975,
+      "lane": "lane-01",
+      "mechanism": "R06"
+    },
+    "product_alert_trigger": {
+      "at": "2026-12-07T08:29:27.091257+00:00",
+      "input_sha256": "34f09fb7ba6c944390c4e0000ddf36ded6b8e335da64d2d85f5ac9e67ce9d57d",
+      "pr_deadline": "2026-12-07T08:49:14.727000Z",
+      "product": "P04",
+      "rca_deadline": "2026-12-07T08:39:14.727000Z",
+      "reference_at": "2026-12-07T08:29:14.727000Z",
+      "source": "alertmanager",
+      "template": "trigger-v1",
+      "template_sha256": "8e2658ae437aea7633b67e2a3e463e2b90ff5e4f6b4b00047fca1f8540ca1095"
+    },
+    "product_observer_fault": {
+      "at": "2026-12-07T08:29:31.305697+00:00",
+      "series": {
+        "checkout": 1,
+        "checkout_p95": 1,
+        "container_cpu_cfs_periods_total": 1,
+        "container_cpu_cfs_throttled_periods_total": 1,
+        "container_cpu_cfs_throttled_seconds_total": 1,
+        "container_cpu_usage_seconds_total": 1,
+        "loki_entries": 30,
+        "tempo_spans": 141,
+        "tempo_traces": 3
+      }
+    },
+    "product_investigation_failed": {
+      "at": "2026-12-07T08:31:08.864118+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "reason": "RuntimeError"
+    },
+    "restore_effective": {
+      "at": "2026-12-07T08:31:18.017698+00:00",
+      "confirmed_at": 1796632278.017592,
+      "lane": "lane-01",
+      "mechanism": "R06"
+    },
+    "recovery_healthy": {
+      "at": "2026-12-07T08:38:28.784878+00:00",
+      "confirmed_at": 1796632665,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "seconds": 300
+    },
+    "fault_orders_reconciled": {
+      "at": "2026-12-07T08:38:33.559738+00:00",
+      "checkout_source": "follow",
+      "count": 516,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "missing_or_duplicate": 0
+    },
+    "failed": {
+      "at": "2026-12-07T08:38:33.576811+00:00",
+      "failed_stage": "product_investigation",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "reason": "Product investigation did not complete"
+    },
+    "catalog_healthy_cpu_restored": {
+      "at": "2026-12-07T08:38:39.211661+00:00",
+      "cap": "1500m",
+      "lane": "lane-01",
+      "observed": null,
+      "previous": null,
+      "uid": "c1bbbb2a-09b9-4332-a53a-8f4c93ebc068"
+    },
+    "post_cleanup_health": {
+      "at": "2026-12-07T08:45:00.127977+00:00",
+      "confirmed_at": 1796633055,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "seconds": 300,
+      "source": "pilot-runner"
+    },
+    "cleanup": {
+      "at": "2026-12-07T08:45:06.207602+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    },
+    "pilot_lease_released": {
+      "at": "2026-12-07T08:45:06.867038+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    }
+  }
+}

@@ -1,0 +1,1634 @@
+terraform_data.signoz_admin[0]: Refreshing state... [id=dd66fd45-5de0-11ab-b173-5d7f3743beb3]
+kubernetes_namespace_v1.public: Refreshing state... [id=sre-bench-public]
+cloudflare_zero_trust_tunnel_cloudflared.public: Refreshing state... [id=69714b06-60b1-4b1c-9f3b-03f123615213]
+cloudflare_zero_trust_access_policy.employees: Refreshing state... [id=2d093263-86f1-46d1-8128-0892877457d5]
+kubernetes_service_v1.demo[0]: Refreshing state... [id=sre-bench-public/demo-console]
+kubernetes_network_policy_v1.default_deny: Refreshing state... [id=sre-bench-public/public-default-deny]
+kubernetes_network_policy_v1.proxy_ingress[0]: Refreshing state... [id=sre-bench-public/public-proxy-ingress]
+kubernetes_service_v1.proxy[0]: Refreshing state... [id=sre-bench-public/public-proxy]
+kubernetes_network_policy_v1.outbound["demo"]: Refreshing state... [id=sre-bench-public/public-demo-egress]
+kubernetes_network_policy_v1.demo_ingress[0]: Refreshing state... [id=sre-bench-public/demo-console-ingress]
+kubernetes_network_policy_v1.outbound["proxy"]: Refreshing state... [id=sre-bench-public/public-proxy-egress]
+kubernetes_network_policy_v1.outbound["connector"]: Refreshing state... [id=sre-bench-public/public-connector-egress]
+kubernetes_config_map_v1.proxy[0]: Refreshing state... [id=sre-bench-public/public-proxy]
+kubernetes_network_policy_v1.private_origins["sre-bench-lane-02"]: Refreshing state... [id=sre-bench-lane-02/public-origin-sre-bench-lane-02]
+kubernetes_network_policy_v1.private_origins["demo-prometheus"]: Refreshing state... [id=sre-bench-observability/public-origin-demo-prometheus]
+kubernetes_network_policy_v1.private_origins["prometheus"]: Refreshing state... [id=sre-bench-observability/public-origin-prometheus]
+kubernetes_network_policy_v1.private_origins["sre-bench-lane-01"]: Refreshing state... [id=sre-bench-lane-01/public-origin-sre-bench-lane-01]
+kubernetes_network_policy_v1.private_origins["signoz"]: Refreshing state... [id=sre-bench-observability/public-origin-signoz]
+cloudflare_zero_trust_access_application.public["cart"]: Refreshing state... [id=6b1fe3c4-cf8e-40f9-8b09-9d968b2bdd8d]
+cloudflare_zero_trust_access_application.public["prometheus"]: Refreshing state... [id=c21f71ad-f5a3-4507-a291-428f04295f43]
+cloudflare_zero_trust_access_application.public["checkout"]: Refreshing state... [id=ecf5b8c9-e368-417b-9e44-79ea97287e4d]
+cloudflare_zero_trust_access_application.public["signoz"]: Refreshing state... [id=bd8c7f36-87fc-4cc4-b88c-f4386eab3b33]
+cloudflare_zero_trust_access_application.public["currency"]: Refreshing state... [id=2e3efcca-fb9b-4121-9c96-88e609a9329f]
+cloudflare_zero_trust_access_application.public["email"]: Refreshing state... [id=b55907b1-f3ec-449a-a121-dd8e53ebca28]
+cloudflare_zero_trust_access_application.public["payment"]: Refreshing state... [id=9cfdab49-0b5e-482d-bd46-87cbfac2c2c8]
+cloudflare_zero_trust_access_application.public["demo"]: Refreshing state... [id=2e40f743-0c47-47bf-a960-1eef2f285769]
+cloudflare_zero_trust_access_application.public["product-catalog"]: Refreshing state... [id=e694c82a-7390-45ce-9969-e1c1a94c4ef6]
+cloudflare_zero_trust_access_application.public["shop_2"]: Refreshing state... [id=ecd1fe03-9fd9-4f7b-97d4-1363c37e1f1c]
+cloudflare_zero_trust_access_application.public["shipping"]: Refreshing state... [id=f2fc2778-96b5-4591-b9f3-0e2a39ee39ec]
+cloudflare_zero_trust_access_application.public["shop_1"]: Refreshing state... [id=1cb5e765-98ce-4316-9b4c-b2135b20bd6b]
+cloudflare_zero_trust_access_application.public["recommendation"]: Refreshing state... [id=7916f501-3b5b-4f56-80d1-e7768d9a13de]
+cloudflare_zero_trust_access_application.public["image-provider"]: Refreshing state... [id=637fb58f-79c2-41b0-87a8-5e4562972dd8]
+cloudflare_zero_trust_access_application.public["ad"]: Refreshing state... [id=7de08f99-b53e-493c-9994-a22e26ec0059]
+cloudflare_zero_trust_access_application.public["quote"]: Refreshing state... [id=c1bf03c9-843b-4e98-b962-be74646a535b]
+cloudflare_zero_trust_access_application.public["cases"]: Refreshing state... [id=947b9c6a-4e68-4890-915d-2ba58a528254]
+kubernetes_deployment_v1.proxy[0]: Refreshing state... [id=sre-bench-public/public-proxy]
+cloudflare_zero_trust_tunnel_cloudflared_config.public: Refreshing state... [id=69714b06-60b1-4b1c-9f3b-03f123615213]
+kubernetes_deployment_v1.demo[0]: Refreshing state... [id=sre-bench-public/demo-console]
+kubernetes_deployment_v1.connector[0]: Refreshing state... [id=sre-bench-public/cloudflared]
+cloudflare_dns_record.public["cases"]: Refreshing state... [id=c92f827128373fa01a373b4b0cf25816]
+cloudflare_dns_record.public["shop_2"]: Refreshing state... [id=be62f91a6b1bc7dc8962313d4fcd491e]
+cloudflare_dns_record.public["signoz"]: Refreshing state... [id=51e5980f16df7d81e828c72553c862d4]
+cloudflare_dns_record.public["prometheus"]: Refreshing state... [id=783632acea67163e5f423de123e1f54c]
+cloudflare_dns_record.public["shop_1"]: Refreshing state... [id=731d9493ea9621bc019ca00df9718227]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+  ~ update in-place
+
+Terraform will perform the following actions:
+
+  # cloudflare_dns_record.public["ad"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-ad.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["cart"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-cart.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["checkout"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-checkout.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["currency"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-currency.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["demo"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-demo.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["email"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-email.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["image-provider"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-image-provider.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["payment"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-payment.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["product-catalog"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-product-catalog.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["quote"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-quote.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["recommendation"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-recommendation.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # cloudflare_dns_record.public["shipping"] will be created
+  + resource "cloudflare_dns_record" "public" {
+      + comment             = "K656 sre-bench=true"
+      + comment_modified_on = (known after apply)
+      + content             = "69714b06-60b1-4b1c-9f3b-03f123615213.cfargotunnel.com"
+      + created_on          = (known after apply)
+      + id                  = (known after apply)
+      + meta                = (known after apply)
+      + modified_on         = (known after apply)
+      + name                = "bench-shipping.corvoai.io"
+      + proxiable           = (known after apply)
+      + proxied             = true
+      + settings            = (known after apply)
+      + tags                = (known after apply)
+      + tags_modified_on    = (known after apply)
+      + ttl                 = 1
+      + type                = "CNAME"
+      + zone_id             = "9d23d8e39ba1122a0af4af8664ba218b"
+    }
+
+  # kubernetes_config_map_v1.proxy[0] will be updated in-place
+  ~ resource "kubernetes_config_map_v1" "proxy" {
+      ~ data        = {
+          ~ "proxy.conf"        = <<-EOT
+                # Use the normalized URI in proxy_pass with a URI. Strip original URI
+                # override headers and the Access cookie/assertion before forwarding.
+                proxy_http_version 1.1;
+                proxy_set_header X-Original-URL "";
+                proxy_set_header X-Rewrite-URL "";
+                proxy_set_header Cf-Access-Jwt-Assertion "";
+                proxy_set_header Cf-Access-Authenticated-User-Email "";
+                proxy_set_header Cookie "";
+                
+                # Avoid logging query strings or auth data.
+                log_format route '$request_method $uri $status';
+                access_log /dev/stdout route;
+                
+                # Limit aggregate query traffic per proxy replica. The key is the listener
+                # port, so changing client IPs or opening more connections cannot bypass it.
+                limit_req_zone $server_port zone=public_queries:1m rate=4r/s;
+                limit_req_zone $server_port zone=signoz_sessions:1m rate=1r/s;
+                limit_req_status 429;
+                
+                upstream signoz_read {
+                    server signoz.sre-bench-observability.svc.cluster.local:8080;
+                }
+                
+                upstream prometheus_read {
+                    server prometheus.sre-bench-observability.svc.cluster.local:9090;
+                }
+                
+                # Bound the time range of the fixed trace query even if called outside the UI.
+                map $msec $trace_start {
+                    "~^(?<trace_bucket>[0-9]{7})[0-9]{3}[.][0-9]{3}$" "${trace_bucket}000000";
+                }
+                map $msec $trace_end {
+                    "~^(?<trace_seconds>[0-9]{10})[.](?<trace_ms>[0-9]{3})$" "$trace_seconds$trace_ms";
+                }
+                
+                server {
+                    listen 8080;
+                    root /srv/cases;
+                
+                    location = / {
+                        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+                        try_files /index.html =404;
+                    }
+                    location = /mechanisms.json {
+                        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+                        try_files $uri =404;
+                    }
+                    location = /pilot-report.html {
+                        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+                        try_files $uri =404;
+                    }
+                    location / { return 404; }
+                }
+                
+                server {
+                    listen 8081;
+                    root /srv/cases;
+                    limit_req zone=public_queries burst=6 nodelay;
+                    proxy_read_timeout 15s;
+                
+                    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+                    location = / {
+                        try_files /prometheus.html =404;
+                    }
+                    location = /api/v1/query {
+                        proxy_pass http://prometheus.sre-bench-observability.svc.cluster.local:9090/api/v1/query;
+                    }
+                    location = /api/v1/query_range {
+                        proxy_pass http://prometheus.sre-bench-observability.svc.cluster.local:9090/api/v1/query_range;
+                    }
+                    location = /api/v1/labels {
+                        proxy_pass http://prometheus.sre-bench-observability.svc.cluster.local:9090/api/v1/labels;
+                    }
+                    location = /api/v1/series {
+                        proxy_pass http://prometheus.sre-bench-observability.svc.cluster.local:9090/api/v1/series;
+                    }
+                    location ~ "^/api/v1/label/[a-zA-Z_][a-zA-Z0-9_]{0,127}/values$" {
+                        proxy_pass http://prometheus_read$uri$is_args$args;
+                    }
+                    location / { return 404; }
+                }
+                
+                server {
+                    listen 8084;
+              -     root /srv/cases;
+              -     client_max_body_size 4k;
+              -     proxy_pass_request_headers off;
+              -     proxy_set_header Authorization $http_authorization;
+              -     proxy_hide_header Set-Cookie;
+              -     proxy_ignore_headers X-Accel-Redirect;
+              -     proxy_hide_header Cache-Control;
+              -     proxy_read_timeout 15s;
+              +     # The native UI uses its existing SigNoz accounts and sessions.
+              +     client_max_body_size 2m;
+              +     proxy_read_timeout 30s;
+                    add_header Cache-Control "no-store" always;
+                    add_header X-Content-Type-Options "nosniff" always;
+              -     add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" always;
+                
+              -     location = / {
+              -         if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+              -         try_files /signoz.html =404;
+              +     if ($uri ~ "%") { return 404; }
+              +     location ~* ^/(?:api/v[0-9]+/register|signup|sign-up)(?:/|$) { return 404; }
+              +     location /api/ {
+              +         limit_req zone=public_queries burst=20 nodelay;
+              +         proxy_pass http://signoz.sre-bench-observability.svc.cluster.local:8080/api/;
+                    }
+              -     location = /signoz.js {
+              -         if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+              -         try_files $uri =404;
+              +     location / {
+              +         proxy_pass http://signoz.sre-bench-observability.svc.cluster.local:8080/;
+                    }
+              -     location = /api/session {
+              -         if ($request_method != POST) { return 405; }
+              -         limit_req zone=signoz_sessions burst=3 nodelay;
+              -         set $args "";
+              -         proxy_set_header Content-Type application/json;
+              -         proxy_pass http://signoz_read/api/v2/sessions/email_password;
+              -     }
+              -     location = /api/traces/recent {
+              -         if ($request_method != GET) { return 405; }
+              -         limit_req zone=public_queries burst=6 nodelay;
+              -         set $args "";
+              -         proxy_method POST;
+              -         proxy_set_header Authorization $http_authorization;
+              -         proxy_set_header Content-Type application/json;
+              -         proxy_set_body '{"schemaVersion":"v1","start":$trace_start,"end":$trace_end,"requestType":"raw","compositeQuery":{"queries":[{"type":"builder_query","spec":{"name":"A","signal":"traces","selectFields":[{"name":"trace_id"},{"name":"service.name"},{"name":"name"}],"order":[{"key":{"name":"timestamp"},"direction":"desc"}],"limit":50}}]}}';
+              -         proxy_pass http://signoz_read/api/v5/query_range;
+              -     }
+              -     location ~ "^/api/traces/(?<trace_id>[0-9a-f]{32})$" {
+              -         if ($request_method != GET) { return 405; }
+              -         limit_req zone=public_queries burst=6 nodelay;
+              -         set $args "";
+              -         proxy_pass_request_body off;
+              -         proxy_set_header Content-Length "";
+              -         proxy_set_header Authorization $http_authorization;
+              -         proxy_pass http://signoz_read/api/v1/traces/$trace_id;
+              -     }
+              -     location / { return 404; }
+                }
+              - 
+                server {
+                    listen 8082;
+                
+                    # The demo's gateway also serves flag controls, load generation and
+                    # telemetry receivers. Keep those routes behind the private gateway.
+                    location ~ ^/(feature|flagservice/|loadgen/|loadgen$|otlp-http/|jaeger/|grafana/|opamp/|telemetry/|profiles/|chatbot/) {
+                        return 404;
+                    }
+                    # Do not forward encoded second-pass escapes to Envoy.
+                    if ($uri ~ "%") { return 404; }
+                
+                    location / {
+                        proxy_pass http://frontend-proxy.sre-bench-lane-01.svc.cluster.local:8080/;
+                    }
+                }
+                server {
+                    listen 8083;
+                
+                    # The demo's gateway also serves flag controls, load generation and
+                    # telemetry receivers. Keep those routes behind the private gateway.
+                    location ~ ^/(feature|flagservice/|loadgen/|loadgen$|otlp-http/|jaeger/|grafana/|opamp/|telemetry/|profiles/|chatbot/) {
+                        return 404;
+                    }
+                    # Do not forward encoded second-pass escapes to Envoy.
+                    if ($uri ~ "%") { return 404; }
+                
+                    location / {
+                        proxy_pass http://frontend-proxy.sre-bench-lane-02.svc.cluster.local:8080/;
+                    }
+                }
+            EOT
+            # (6 unchanged elements hidden)
+        }
+        id          = "sre-bench-public/public-proxy"
+        # (2 unchanged attributes hidden)
+
+        # (1 unchanged block hidden)
+    }
+
+  # kubernetes_deployment_v1.proxy[0] will be updated in-place
+  ~ resource "kubernetes_deployment_v1" "proxy" {
+        id               = "sre-bench-public/public-proxy"
+        # (1 unchanged attribute hidden)
+
+      ~ spec {
+            # (5 unchanged attributes hidden)
+
+          ~ template {
+              ~ metadata {
+                  ~ annotations      = {
+                      ~ "sre-bench-config-sha256" = "c15cfc3661ec05fc204a79ce8c04114969e7df1f1553b677b01ac50255ea1b31" -> "84587eccfbea7a3e8c74e32c1eafa3a8ad172824158afc061caad9c2a5f635ed"
+                    }
+                    name             = null
+                    # (6 unchanged attributes hidden)
+                }
+
+                # (1 unchanged block hidden)
+            }
+
+            # (2 unchanged blocks hidden)
+        }
+
+        # (1 unchanged block hidden)
+    }
+
+  # kubernetes_network_policy_v1.outbound["demo"] will be updated in-place
+  ~ resource "kubernetes_network_policy_v1" "outbound" {
+        id = "sre-bench-public/public-demo-egress"
+
+      ~ spec {
+            # (1 unchanged attribute hidden)
+
+          ~ egress {
+              ~ ports {
+                  ~ port     = "9090" -> "8080"
+                    # (2 unchanged attributes hidden)
+                }
+              ~ to {
+                  ~ namespace_selector {
+                      ~ match_labels = {
+                          ~ "kubernetes.io/metadata.name" = "sre-bench-observability" -> "sre-bench-lane-01"
+                        }
+                    }
+                  ~ pod_selector {
+                      ~ match_labels = {
+                          + "opentelemetry.io/name" = "ad"
+                          - "sre-bench-app"         = "prometheus" -> null
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-02"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "ad"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-01"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "cart"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-02"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "cart"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-01"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "currency"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-02"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "currency"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "9090"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-observability"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench-app" = "prometheus"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8081"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-01"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "image-provider"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8081"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-02"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "image-provider"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-01"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "product-catalog"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-02"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "product-catalog"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-01"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "app" = "sre-bench-quote-proxy"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-02"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "app" = "sre-bench-quote-proxy"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-01"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "recommendation"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-02"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "opentelemetry.io/name" = "recommendation"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-01"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "app" = "sre-bench-shipping-proxy"
+                        }
+                    }
+                }
+            }
+          + egress {
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+              + to {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-lane-02"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "app" = "sre-bench-shipping-proxy"
+                        }
+                    }
+                }
+            }
+
+            # (2 unchanged blocks hidden)
+        }
+
+        # (1 unchanged block hidden)
+    }
+
+  # kubernetes_network_policy_v1.private_origins["ad-sre-bench-lane-01"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-ad-sre-bench-lane-01"
+          + namespace        = "sre-bench-lane-01"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "ad"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["ad-sre-bench-lane-02"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-ad-sre-bench-lane-02"
+          + namespace        = "sre-bench-lane-02"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "ad"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["cart-sre-bench-lane-01"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-cart-sre-bench-lane-01"
+          + namespace        = "sre-bench-lane-01"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "cart"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["cart-sre-bench-lane-02"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-cart-sre-bench-lane-02"
+          + namespace        = "sre-bench-lane-02"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "cart"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["currency-sre-bench-lane-01"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-currency-sre-bench-lane-01"
+          + namespace        = "sre-bench-lane-01"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "currency"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["currency-sre-bench-lane-02"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-currency-sre-bench-lane-02"
+          + namespace        = "sre-bench-lane-02"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "currency"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["image-provider-sre-bench-lane-01"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-image-provider-sre-bench-lane-01"
+          + namespace        = "sre-bench-lane-01"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8081"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "image-provider"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["image-provider-sre-bench-lane-02"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-image-provider-sre-bench-lane-02"
+          + namespace        = "sre-bench-lane-02"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8081"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "image-provider"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["product-catalog-sre-bench-lane-01"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-product-catalog-sre-bench-lane-01"
+          + namespace        = "sre-bench-lane-01"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "product-catalog"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["product-catalog-sre-bench-lane-02"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-product-catalog-sre-bench-lane-02"
+          + namespace        = "sre-bench-lane-02"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "product-catalog"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["quote-sre-bench-lane-01"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-quote-sre-bench-lane-01"
+          + namespace        = "sre-bench-lane-01"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "app" = "sre-bench-quote-proxy"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["quote-sre-bench-lane-02"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-quote-sre-bench-lane-02"
+          + namespace        = "sre-bench-lane-02"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "app" = "sre-bench-quote-proxy"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["recommendation-sre-bench-lane-01"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-recommendation-sre-bench-lane-01"
+          + namespace        = "sre-bench-lane-01"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "recommendation"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["recommendation-sre-bench-lane-02"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-recommendation-sre-bench-lane-02"
+          + namespace        = "sre-bench-lane-02"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "opentelemetry.io/name" = "recommendation"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["shipping-sre-bench-lane-01"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-shipping-sre-bench-lane-01"
+          + namespace        = "sre-bench-lane-01"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "app" = "sre-bench-shipping-proxy"
+                }
+            }
+        }
+    }
+
+  # kubernetes_network_policy_v1.private_origins["shipping-sre-bench-lane-02"] will be created
+  + resource "kubernetes_network_policy_v1" "private_origins" {
+      + id = (known after apply)
+
+      + metadata {
+          + generation       = (known after apply)
+          + labels           = {
+              + "sre-bench"      = "true"
+              + "sre-bench-card" = "k656"
+            }
+          + name             = "public-origin-shipping-sre-bench-lane-02"
+          + namespace        = "sre-bench-lane-02"
+          + resource_version = (known after apply)
+          + uid              = (known after apply)
+        }
+
+      + spec {
+          + policy_types = [
+              + "Ingress",
+            ]
+
+          + ingress {
+              + from {
+                  + namespace_selector {
+                      + match_labels = {
+                          + "kubernetes.io/metadata.name" = "sre-bench-public"
+                        }
+                    }
+                  + pod_selector {
+                      + match_labels = {
+                          + "sre-bench"      = "true"
+                          + "sre-bench-app"  = "demo-console"
+                          + "sre-bench-card" = "k656"
+                        }
+                    }
+                }
+              + ports {
+                  + port     = "8080"
+                  + protocol = "TCP"
+                }
+            }
+
+          + pod_selector {
+              + match_labels = {
+                  + "app" = "sre-bench-shipping-proxy"
+                }
+            }
+        }
+    }
+
+Plan: 28 to add, 3 to change, 0 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to:
+/home/[redacted]/.cache/corvo-srebench/demo-publish-preview.tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "/home/[redacted]/.cache/corvo-srebench/demo-publish-preview.tfplan"

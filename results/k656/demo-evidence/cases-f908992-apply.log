@@ -1,0 +1,29 @@
+kubernetes_config_map_v1.proxy[0]: Modifying... [id=sre-bench-public/public-proxy]
+kubernetes_config_map_v1.proxy[0]: Modifications complete after 1s [id=sre-bench-public/public-proxy]
+kubernetes_deployment_v1.proxy[0]: Modifying... [id=sre-bench-public/public-proxy]
+kubernetes_deployment_v1.proxy[0]: Modifications complete after 8s [id=sre-bench-public/public-proxy]
+
+Apply complete! Resources: 0 added, 2 changed, 0 destroyed.
+
+Outputs:
+
+access_app_ids = {
+  "ad" = "7de08f99-b53e-493c-9994-a22e26ec0059"
+  "cart" = "6b1fe3c4-cf8e-40f9-8b09-9d968b2bdd8d"
+  "cases" = "947b9c6a-4e68-4890-915d-2ba58a528254"
+  "checkout" = "ecf5b8c9-e368-417b-9e44-79ea97287e4d"
+  "currency" = "2e3efcca-fb9b-4121-9c96-88e609a9329f"
+  "demo" = "2e40f743-0c47-47bf-a960-1eef2f285769"
+  "email" = "b55907b1-f3ec-449a-a121-dd8e53ebca28"
+  "image-provider" = "637fb58f-79c2-41b0-87a8-5e4562972dd8"
+  "payment" = "9cfdab49-0b5e-482d-bd46-87cbfac2c2c8"
+  "product-catalog" = "e694c82a-7390-45ce-9969-e1c1a94c4ef6"
+  "prometheus" = "c21f71ad-f5a3-4507-a291-428f04295f43"
+  "quote" = "c1bf03c9-843b-4e98-b962-be74646a535b"
+  "recommendation" = "7916f501-3b5b-4f56-80d1-e7768d9a13de"
+  "shipping" = "f2fc2778-96b5-4591-b9f3-0e2a39ee39ec"
+  "shop_1" = "1cb5e765-98ce-4316-9b4c-b2135b20bd6b"
+  "shop_2" = "ecd1fe03-9fd9-4f7b-97d4-1363c37e1f1c"
+  "signoz" = "bd8c7f36-87fc-4cc4-b88c-f4386eab3b33"
+}
+tunnel_id = "69714b06-60b1-4b1c-9f3b-03f123615213"

@@ -1,0 +1,34 @@
+The push refers to repository [asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/demo-console]
+44136fa355b3: Waiting
+d24e45344b41: Waiting
+5c74a19175b6: Waiting
+2d35ebdb57d9: Waiting
+5c74a19175b6: Waiting
+2d35ebdb57d9: Waiting
+44136fa355b3: Waiting
+d24e45344b41: Waiting
+5c74a19175b6: Waiting
+2d35ebdb57d9: Waiting
+44136fa355b3: Waiting
+d24e45344b41: Waiting
+d24e45344b41: Waiting
+5c74a19175b6: Waiting
+2d35ebdb57d9: Waiting
+44136fa355b3: Waiting
+d24e45344b41: Waiting
+5c74a19175b6: Waiting
+2d35ebdb57d9: Waiting
+44136fa355b3: Waiting
+d24e45344b41: Layer already exists
+0c1a564c7d4a: Layer already exists
+eaf2d44aa812: Layer already exists
+4d335853a31a: Layer already exists
+6299806f3af2: Waiting
+5c74a19175b6: Waiting
+2d35ebdb57d9: Layer already exists
+44136fa355b3: Already exists
+6f6fa290b4c7: Layer already exists
+80cfa101ad35: Layer already exists
+5c74a19175b6: Pushed
+6299806f3af2: Pushed
+worker-20261205143243: digest: sha256:24c42388747751c820b6d03fadcf400220c0fe226d239cba965b0099e5ee695b size: 856

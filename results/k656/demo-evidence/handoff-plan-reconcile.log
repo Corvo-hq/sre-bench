@@ -1,0 +1,630 @@
+terraform_data.signoz_admin[0]: Refreshing state... [id=dd66fd45-5de0-11ab-b173-5d7f3743beb3]
+cloudflare_zero_trust_tunnel_cloudflared.public: Refreshing state... [id=69714b06-60b1-4b1c-9f3b-03f123615213]
+cloudflare_zero_trust_access_policy.employees: Refreshing state... [id=2d093263-86f1-46d1-8128-0892877457d5]
+kubernetes_namespace_v1.public: Refreshing state... [id=sre-bench-public]
+kubernetes_network_policy_v1.default_deny: Refreshing state... [id=sre-bench-public/public-default-deny]
+kubernetes_service_v1.proxy[0]: Refreshing state... [id=sre-bench-public/public-proxy]
+kubernetes_network_policy_v1.proxy_ingress[0]: Refreshing state... [id=sre-bench-public/public-proxy-ingress]
+kubernetes_network_policy_v1.outbound["proxy"]: Refreshing state... [id=sre-bench-public/public-proxy-egress]
+kubernetes_network_policy_v1.outbound["connector"]: Refreshing state... [id=sre-bench-public/public-connector-egress]
+kubernetes_config_map_v1.proxy[0]: Refreshing state... [id=sre-bench-public/public-proxy]
+cloudflare_zero_trust_access_application.public["shop_2"]: Refreshing state... [id=ecd1fe03-9fd9-4f7b-97d4-1363c37e1f1c]
+cloudflare_zero_trust_access_application.public["signoz"]: Refreshing state... [id=bd8c7f36-87fc-4cc4-b88c-f4386eab3b33]
+cloudflare_zero_trust_access_application.public["prometheus"]: Refreshing state... [id=c21f71ad-f5a3-4507-a291-428f04295f43]
+cloudflare_zero_trust_access_application.public["cases"]: Refreshing state... [id=947b9c6a-4e68-4890-915d-2ba58a528254]
+cloudflare_zero_trust_access_application.public["shop_1"]: Refreshing state... [id=1cb5e765-98ce-4316-9b4c-b2135b20bd6b]
+kubernetes_network_policy_v1.private_origins["sre-bench-lane-02"]: Refreshing state... [id=sre-bench-lane-02/public-origin-sre-bench-lane-02]
+kubernetes_network_policy_v1.private_origins["prometheus"]: Refreshing state... [id=sre-bench-observability/public-origin-prometheus]
+kubernetes_network_policy_v1.private_origins["signoz"]: Refreshing state... [id=sre-bench-observability/public-origin-signoz]
+kubernetes_network_policy_v1.private_origins["sre-bench-lane-01"]: Refreshing state... [id=sre-bench-lane-01/public-origin-sre-bench-lane-01]
+kubernetes_deployment_v1.proxy[0]: Refreshing state... [id=sre-bench-public/public-proxy]
+cloudflare_zero_trust_tunnel_cloudflared_config.public: Refreshing state... [id=69714b06-60b1-4b1c-9f3b-03f123615213]
+kubernetes_deployment_v1.connector[0]: Refreshing state... [id=sre-bench-public/cloudflared]
+cloudflare_dns_record.public["shop_2"]: Refreshing state... [id=be62f91a6b1bc7dc8962313d4fcd491e]
+cloudflare_dns_record.public["shop_1"]: Refreshing state... [id=731d9493ea9621bc019ca00df9718227]
+cloudflare_dns_record.public["cases"]: Refreshing state... [id=c92f827128373fa01a373b4b0cf25816]
+cloudflare_dns_record.public["signoz"]: Refreshing state... [id=51e5980f16df7d81e828c72553c862d4]
+cloudflare_dns_record.public["prometheus"]: Refreshing state... [id=783632acea67163e5f423de123e1f54c]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place
+
+Terraform will perform the following actions:
+
+  # cloudflare_zero_trust_tunnel_cloudflared_config.public will be updated in-place
+  ~ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "public" {
+      ~ config     = {
+          ~ ingress = [
+              ~ {
+                  ~ hostname       = "bench-ad.corvoai.io" -> "bench-cases.corvoai.io"
+                  ~ origin_request = {
+                      ~ access           = {
+                          ~ aud_tag   = [
+                              ~ "848649f57227fb0d00ceb54046c59abe2f1df9368ccf7fdb92ac587040d7045d" -> "2fd9d500937d74b17c81767ae9c16a582f5c2a08a8d68881ac83536c39357e33",
+                            ]
+                            # (2 unchanged attributes hidden)
+                        }
+                      - http_host_header = "bench-ad.corvoai.io" -> null
+                    }
+                  ~ service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> "http://public-proxy.sre-bench-public.svc.cluster.local:8080"
+                },
+              ~ {
+                  ~ hostname       = "bench-cart.corvoai.io" -> "bench-prometheus.corvoai.io"
+                  ~ origin_request = {
+                      ~ access           = {
+                          ~ aud_tag   = [
+                              ~ "561c2b4ea069a3c1b5ee2214725194dc3b87d409c24bf80395d75be21cd5b94f" -> "84cf4abab3be63c8adff18160400dbfceeb3e973d2e850ee7f1853be7a212cef",
+                            ]
+                            # (2 unchanged attributes hidden)
+                        }
+                      - http_host_header = "bench-cart.corvoai.io" -> null
+                    }
+                  ~ service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> "http://public-proxy.sre-bench-public.svc.cluster.local:8081"
+                },
+              ~ {
+                  ~ hostname       = "bench-cases.corvoai.io" -> "bench-shop-1.corvoai.io"
+                  ~ origin_request = {
+                      ~ access = {
+                          ~ aud_tag   = [
+                              ~ "2fd9d500937d74b17c81767ae9c16a582f5c2a08a8d68881ac83536c39357e33" -> "5e60724623e2f861f9d18f160da57131c568410562dffbf665ec3df50c5e33ec",
+                            ]
+                            # (2 unchanged attributes hidden)
+                        }
+                    }
+                  ~ service        = "http://public-proxy.sre-bench-public.svc.cluster.local:8080" -> "http://public-proxy.sre-bench-public.svc.cluster.local:8082"
+                },
+              ~ {
+                  ~ hostname       = "bench-checkout.corvoai.io" -> "bench-shop-2.corvoai.io"
+                  ~ origin_request = {
+                      ~ access           = {
+                          ~ aud_tag   = [
+                              ~ "db02fa20e006eb6ffd360dc720cebb8d4dd1a219fb8d3e5b3d0ca6934a3ad00e" -> "7c3cb3ea60b42262d871143c191186d3b5b155a0f835a23c39c213b07ad3a370",
+                            ]
+                            # (2 unchanged attributes hidden)
+                        }
+                      - http_host_header = "bench-checkout.corvoai.io" -> null
+                    }
+                  ~ service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> "http://public-proxy.sre-bench-public.svc.cluster.local:8083"
+                },
+              ~ {
+                  ~ hostname       = "bench-currency.corvoai.io" -> "bench-signoz.corvoai.io"
+                  ~ origin_request = {
+                      ~ access           = {
+                          ~ aud_tag   = [
+                              ~ "1b839b3f58679c8140d85a05f4ec971ba79866789ee98efe6a05459664d863f9" -> "27d741fc794b0c8eda635b80a1f55344eda2ee8912981a075604c1f70c1b9df7",
+                            ]
+                            # (2 unchanged attributes hidden)
+                        }
+                      - http_host_header = "bench-currency.corvoai.io" -> null
+                    }
+                  ~ service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> "http://public-proxy.sre-bench-public.svc.cluster.local:8084"
+                },
+              ~ {
+                  - hostname       = "bench-demo.corvoai.io" -> null
+                  - origin_request = {
+                      - access           = {
+                          - aud_tag   = [
+                              - "d8bfa15bd97ea7ff0c5df29ee9c7eda4be5595d724ab7b5a69f5fb875b96586f",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                      - http_host_header = "bench-demo.corvoai.io" -> null
+                    } -> null
+                  ~ service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> "http_status:404"
+                },
+              - {
+                  - hostname       = "bench-email.corvoai.io" -> null
+                  - origin_request = {
+                      - access           = {
+                          - aud_tag   = [
+                              - "c50d6499d6252132d4bcaae548ceda5eb0d0afed4845ba22fe4382baf6e1b5c3",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                      - http_host_header = "bench-email.corvoai.io" -> null
+                    } -> null
+                  - service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> null
+                },
+              - {
+                  - hostname       = "bench-image-provider.corvoai.io" -> null
+                  - origin_request = {
+                      - access           = {
+                          - aud_tag   = [
+                              - "e4d8f68224f873a7518043e52f27889ab59ab0176aaf385fb8b6b1b885b4b978",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                      - http_host_header = "bench-image-provider.corvoai.io" -> null
+                    } -> null
+                  - service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> null
+                },
+              - {
+                  - hostname       = "bench-payment.corvoai.io" -> null
+                  - origin_request = {
+                      - access           = {
+                          - aud_tag   = [
+                              - "a22a999a4d212d54a6d4a6cb1219219d37921260c052c2b75763e63a24812c24",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                      - http_host_header = "bench-payment.corvoai.io" -> null
+                    } -> null
+                  - service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> null
+                },
+              - {
+                  - hostname       = "bench-product-catalog.corvoai.io" -> null
+                  - origin_request = {
+                      - access           = {
+                          - aud_tag   = [
+                              - "28cbef6cc55d49527c306bc3abf6e1bd53e7b9394df9079832de497a92203a1c",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                      - http_host_header = "bench-product-catalog.corvoai.io" -> null
+                    } -> null
+                  - service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> null
+                },
+              - {
+                  - hostname       = "bench-prometheus.corvoai.io" -> null
+                  - origin_request = {
+                      - access = {
+                          - aud_tag   = [
+                              - "84cf4abab3be63c8adff18160400dbfceeb3e973d2e850ee7f1853be7a212cef",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                    } -> null
+                  - service        = "http://public-proxy.sre-bench-public.svc.cluster.local:8081" -> null
+                },
+              - {
+                  - hostname       = "bench-quote.corvoai.io" -> null
+                  - origin_request = {
+                      - access           = {
+                          - aud_tag   = [
+                              - "9d73531dc1defb69439d514ad2073208f68b2b46a6c80ff8b2b101af3a077ccb",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                      - http_host_header = "bench-quote.corvoai.io" -> null
+                    } -> null
+                  - service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> null
+                },
+              - {
+                  - hostname       = "bench-recommendation.corvoai.io" -> null
+                  - origin_request = {
+                      - access           = {
+                          - aud_tag   = [
+                              - "1674b0adfab9b7d06f6eb6cb44a0594b2cf9ae76743b1d87a814c665a657ceda",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                      - http_host_header = "bench-recommendation.corvoai.io" -> null
+                    } -> null
+                  - service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> null
+                },
+              - {
+                  - hostname       = "bench-shipping.corvoai.io" -> null
+                  - origin_request = {
+                      - access           = {
+                          - aud_tag   = [
+                              - "87fe7b0df3f2b72d22ebda01f423a9b3f24b1f0e3e6a9b864a3d2c4f3dfad288",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                      - http_host_header = "bench-shipping.corvoai.io" -> null
+                    } -> null
+                  - service        = "http://demo-console.sre-bench-public.svc.cluster.local:8090" -> null
+                },
+              - {
+                  - hostname       = "bench-shop-1.corvoai.io" -> null
+                  - origin_request = {
+                      - access = {
+                          - aud_tag   = [
+                              - "5e60724623e2f861f9d18f160da57131c568410562dffbf665ec3df50c5e33ec",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                    } -> null
+                  - service        = "http://public-proxy.sre-bench-public.svc.cluster.local:8082" -> null
+                },
+              - {
+                  - hostname       = "bench-shop-2.corvoai.io" -> null
+                  - origin_request = {
+                      - access = {
+                          - aud_tag   = [
+                              - "7c3cb3ea60b42262d871143c191186d3b5b155a0f835a23c39c213b07ad3a370",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                    } -> null
+                  - service        = "http://public-proxy.sre-bench-public.svc.cluster.local:8083" -> null
+                },
+              - {
+                  - hostname       = "bench-signoz.corvoai.io" -> null
+                  - origin_request = {
+                      - access = {
+                          - aud_tag   = [
+                              - "27d741fc794b0c8eda635b80a1f55344eda2ee8912981a075604c1f70c1b9df7",
+                            ] -> null
+                          - required  = true -> null
+                          - team_name = "corvo-ai" -> null
+                        } -> null
+                    } -> null
+                  - service        = "http://public-proxy.sre-bench-public.svc.cluster.local:8084" -> null
+                },
+              - {
+                  - service = "http_status:404" -> null
+                },
+            ]
+        }
+      ~ created_at = "2026-12-05T14:23:35Z" -> (known after apply)
+        id         = "69714b06-60b1-4b1c-9f3b-03f123615213"
+      ~ source     = "cloudflare" -> (known after apply)
+      ~ version    = 3 -> (known after apply)
+        # (2 unchanged attributes hidden)
+    }
+
+  # kubernetes_deployment_v1.proxy[0] will be updated in-place
+  ~ resource "kubernetes_deployment_v1" "proxy" {
+        id               = "sre-bench-public/public-proxy"
+        # (1 unchanged attribute hidden)
+
+      ~ spec {
+            # (5 unchanged attributes hidden)
+
+          ~ template {
+              ~ metadata {
+                  ~ annotations      = {
+                      ~ "sre-bench-config-sha256" = "25f9d6898579de0256c6b804a5c2045a7c566006b126981dcf117dc1e3239a02" -> "106cbb588d71c6569e32952d523f84094472eeb2143982dc6c6c2bbdc66627c7"
+                    }
+                    name             = null
+                    # (6 unchanged attributes hidden)
+                }
+
+                # (1 unchanged block hidden)
+            }
+
+            # (2 unchanged blocks hidden)
+        }
+
+        # (1 unchanged block hidden)
+    }
+
+  # kubernetes_network_policy_v1.outbound["connector"] will be updated in-place
+  ~ resource "kubernetes_network_policy_v1" "outbound" {
+        id = "sre-bench-public/public-connector-egress"
+
+      ~ spec {
+            # (1 unchanged attribute hidden)
+
+          ~ egress {
+              ~ ports {
+                  ~ port     = "8090" -> "8081"
+                    # (2 unchanged attributes hidden)
+                }
+              ~ to {
+                  ~ pod_selector {
+                      ~ match_labels = {
+                          ~ "sre-bench-app"  = "demo-console" -> "public-proxy"
+                            # (2 unchanged elements hidden)
+                        }
+                    }
+
+                    # (1 unchanged block hidden)
+                }
+            }
+          ~ egress {
+              ~ ports {
+                  ~ port     = "8081" -> "8082"
+                    # (2 unchanged attributes hidden)
+                }
+
+                # (1 unchanged block hidden)
+            }
+          ~ egress {
+              ~ ports {
+                  ~ port     = "8082" -> "8083"
+                    # (2 unchanged attributes hidden)
+                }
+
+                # (1 unchanged block hidden)
+            }
+          ~ egress {
+              ~ ports {
+                  ~ port     = "8083" -> "8084"
+                    # (2 unchanged attributes hidden)
+                }
+
+                # (1 unchanged block hidden)
+            }
+          ~ egress {
+              ~ ports {
+                  ~ port     = "8084" -> "443"
+                    # (2 unchanged attributes hidden)
+                }
+              ~ to {
+                  + ip_block {
+                      + cidr = "104.19.194.29/32"
+                    }
+                  - namespace_selector {
+                      - match_labels = {
+                          - "kubernetes.io/metadata.name" = "sre-bench-public"
+                        } -> null
+                    }
+                  - pod_selector {
+                      - match_labels = {
+                          - "sre-bench"      = "true"
+                          - "sre-bench-app"  = "public-proxy"
+                          - "sre-bench-card" = "k656"
+                        } -> null
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "104.19.195.29/32"
+                    }
+                }
+            }
+          ~ egress {
+              ~ ports {
+                  ~ port     = "443" -> "7844"
+                    # (2 unchanged attributes hidden)
+                }
+              ~ to {
+                  ~ ip_block {
+                      ~ cidr   = "104.19.194.29/32" -> "198.41.192.167/32"
+                        # (1 unchanged attribute hidden)
+                    }
+                }
+              ~ to {
+                  ~ ip_block {
+                      ~ cidr   = "104.19.195.29/32" -> "198.41.192.67/32"
+                        # (1 unchanged attribute hidden)
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.192.57/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.192.107/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.192.27/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.192.7/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.192.227/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.192.47/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.192.37/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.192.77/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.13/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.193/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.33/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.233/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.53/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.63/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.113/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.73/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.43/32"
+                    }
+                }
+              + to {
+                  + ip_block {
+                      + cidr = "198.41.200.23/32"
+                    }
+                }
+            }
+          - egress {
+              - ports {
+                  - end_port = 0 -> null
+                  - port     = "7844" -> null
+                  - protocol = "TCP" -> null
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.107/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.167/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.227/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.27/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.37/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.47/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.57/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.67/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.7/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.192.77/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.113/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.13/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.193/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.23/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.233/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.33/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.43/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.53/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.63/32" -> null
+                      - except = [] -> null
+                    }
+                }
+              - to {
+                  - ip_block {
+                      - cidr   = "198.41.200.73/32" -> null
+                      - except = [] -> null
+                    }
+                }
+            }
+
+            # (3 unchanged blocks hidden)
+        }
+
+        # (1 unchanged block hidden)
+    }
+
+Plan: 0 to add, 3 to change, 0 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to:
+/home/[redacted]/.cache/corvo-srebench/demo-handoff-reconcile.tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "/home/[redacted]/.cache/corvo-srebench/demo-handoff-reconcile.tfplan"

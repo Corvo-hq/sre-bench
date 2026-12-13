@@ -1,0 +1,36 @@
+[5:5:1205/232141.213887:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:208] open /home/[redacted]/.config/google-chrome/Crash Reports/settings.dat: Read-only file system (30)
+[5:5:1205/232141.213966:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:208] open /home/[redacted]/.config/google-chrome/Crash Reports/settings.dat: Read-only file system (30)
+
+(process:5): dconf-CRITICAL **: 23:21:41.218: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.218: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.218: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.218: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.218: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.218: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.218: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.220: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.220: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.220: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.220: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.220: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.220: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+[5:24:1205/232141.225403:ERROR:third_party/crashpad/crashpad/util/file/file_io_posix.cc:208] open /home/[redacted]/.config/google-chrome/Crash Reports/settings.dat: Read-only file system (30)
+
+(process:5): dconf-CRITICAL **: 23:21:41.245: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+
+(process:5): dconf-CRITICAL **: 23:21:41.246: unable to create file '/run/user/1000/dconf/user': Read-only file system.  dconf will not work properly.
+[5:5:1205/232141.290848:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.systemd1.Manager.StartTransientUnit: object_path= /org/freedesktop/systemd1: org.freedesktop.DBus.Error.InvalidArgs: Process 5 is a kernel thread, refusing.
+[5:24:1205/232141.355649:ERROR:crypto/nss_util.cc:256] Error initializing NSS with a persistent database (sql:/home/[redacted]/.pki/nssdb): NSS error code: -8126
+91380 bytes written to file /home/[redacted]/.cache/corvo-srebench/demo-evidence/window-r06-live-evidence.png

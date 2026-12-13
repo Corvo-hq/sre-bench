@@ -1,0 +1,111 @@
+{
+  "run": "aa7e4ceaa47242bcb36185ac12403e26",
+  "model_receipts": 0,
+  "model_known_receipts": 0,
+  "tokens_observed": {
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_write": 0
+  },
+  "first_input_tokens": null,
+  "known_model_usd_micros": 0,
+  "model_guard_usd_micros": 0,
+  "tool_steps_observed": null,
+  "tool_results_observed": [],
+  "receipt_statuses": [],
+  "stages": {
+    "product_version_verified": {
+      "at": "2026-12-07T06:09:16.846503+00:00",
+      "image_id": "sha256:98694d78ff9a36b626ec0a5c101a5bc7ee6042a34223750e2d37f31b8c9f1d11",
+      "pinned_revision": "214e4a4c6d4756092687378dd41b7841398bf0ad",
+      "product": "P01"
+    },
+    "baseline": {
+      "at": "2026-12-07T06:23:19.432574+00:00",
+      "confirmed_at": 1796624550,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "start": 1796623938.054289,
+      "variant_images": {
+        "product-catalog": "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/runtime/c7@sha256:0633f4a099287d70620bbb68eb0dc2db3260ee52aee16d88ee8f8d3f42fcfb6f"
+      }
+    },
+    "cfs_sealed": {
+      "at": "2026-12-07T06:23:22.061801+00:00",
+      "windows": 40,
+      "cap_millicores": 1500
+    },
+    "product_observer_baseline": {
+      "at": "2026-12-07T06:23:22.892875+00:00",
+      "series": {
+        "container_cpu_cfs_periods_total": 1,
+        "container_cpu_cfs_throttled_periods_total": 1,
+        "container_cpu_usage_seconds_total": 1,
+        "srebench_checkout_requests_total": 2
+      }
+    },
+    "qualification_timeout": {
+      "at": "2026-12-07T06:28:00.601403+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "reason": "Independent verifier did not confirm the required window"
+    },
+    "restore_effective": {
+      "at": "2026-12-07T06:28:09.770697+00:00",
+      "confirmed_at": 1796624889.7705398,
+      "lane": "lane-01",
+      "mechanism": "R06"
+    },
+    "recovery_healthy": {
+      "at": "2026-12-07T06:35:18.886547+00:00",
+      "confirmed_at": 1796625270,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "seconds": 300
+    },
+    "fault_orders_reconciled": {
+      "at": "2026-12-07T06:35:22.549830+00:00",
+      "checkout_source": "follow",
+      "count": 461,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "missing_or_duplicate": 0
+    },
+    "failed": {
+      "at": "2026-12-07T06:35:22.569986+00:00",
+      "failed_stage": "qualify",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "reason": "Independent verifier did not confirm the required window"
+    },
+    "catalog_healthy_cpu_restored": {
+      "at": "2026-12-07T06:35:27.937237+00:00",
+      "cap": "1500m",
+      "lane": "lane-01",
+      "observed": null,
+      "previous": null,
+      "uid": "c1bbbb2a-09b9-4332-a53a-8f4c93ebc068"
+    },
+    "post_cleanup_health": {
+      "at": "2026-12-07T06:41:45.721789+00:00",
+      "confirmed_at": 1796625660,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "seconds": 300,
+      "source": "pilot-runner"
+    },
+    "cleanup": {
+      "at": "2026-12-07T06:41:49.469366+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    },
+    "pilot_lease_released": {
+      "at": "2026-12-07T06:41:50.094804+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    }
+  }
+}

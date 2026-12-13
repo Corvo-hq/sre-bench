@@ -1,0 +1,60 @@
+{
+  "run": "66a0bc8fe4804b8c9e95eed08c826b73",
+  "model_receipts": 0,
+  "model_known_receipts": 0,
+  "tokens_observed": {
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_write": 0
+  },
+  "first_input_tokens": null,
+  "known_model_usd_micros": 0,
+  "model_guard_usd_micros": 0,
+  "tool_steps_observed": null,
+  "tool_results_observed": [],
+  "receipt_statuses": [],
+  "stages": {
+    "product_version_verified": {
+      "at": "2026-12-07T06:52:38.284507+00:00",
+      "image_id": "sha256:98694d78ff9a36b626ec0a5c101a5bc7ee6042a34223750e2d37f31b8c9f1d11",
+      "pinned_revision": "214e4a4c6d4756092687378dd41b7841398bf0ad",
+      "product": "P01"
+    },
+    "failed": {
+      "at": "2026-12-07T07:02:37.087776+00:00",
+      "failed_stage": "baseline",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "reason": "Product run interrupted"
+    },
+    "catalog_healthy_cpu_restored": {
+      "at": "2026-12-07T07:02:41.537802+00:00",
+      "cap": "1500m",
+      "lane": "lane-01",
+      "observed": null,
+      "previous": null,
+      "uid": "c1bbbb2a-09b9-4332-a53a-8f4c93ebc068"
+    },
+    "post_cleanup_health": {
+      "at": "2026-12-07T07:09:01.189648+00:00",
+      "confirmed_at": 1796627295,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "seconds": 300,
+      "source": "pilot-runner"
+    },
+    "cleanup": {
+      "at": "2026-12-07T07:09:04.994833+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    },
+    "pilot_lease_released": {
+      "at": "2026-12-07T07:09:05.649709+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    }
+  }
+}

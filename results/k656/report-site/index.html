@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="SRE Bench 在合成電商環境驗證故障注入、監測訊號與恢復的試跑報告。">
+  <title>SRE Bench｜故障試跑報告</title>
+  <link rel="stylesheet" href="report.css">
+  <script src="report.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要內容</a>
+<header class="site-header"><div class="container header-inner">
+  <a class="brand" href="./" aria-label="SRE Bench 首頁"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span> SRE Bench</a>
+  <nav aria-label="報告章節"><a href="#overview">試跑總覽</a><a href="#catalog">題目目錄</a><a href="#comparison">產品比較</a></nav>
+  <button class="theme-toggle" type="button" aria-label="切換深色模式" aria-pressed="false" hidden>深色</button>
+</div></header>
+<main id="main" class="container">
+  <section id="overview" class="overview" aria-labelledby="overview-title">
+    <div class="hero">
+      <div class="hero-copy">
+        <p class="context"><span></span> K656 <span class="context-divider"></span> 尚未接入 AI SRE 產品</p>
+        <h1 id="overview-title">故障試跑報告</h1>
+        <p class="intro">在合成電商上驗證故障能觸發、看得見，且能順利還原。下一階段再比較四款 AI SRE 產品的診斷與修復能力。</p>
+        <p class="product-names">OpenSRE · Nuphos · SigNoz · HolmesGPT</p>
+        <a class="primary-link" href="#catalog">探索故障題目 <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="progress-panel">
+        <div class="progress-top"><span>逐次通過率</span><span class="progress-dot" aria-hidden="true"></span></div>
+        <div class="progress-value"><strong>37</strong><span>/ 85</span></div>
+        <p>次試跑完整通過，含所有補跑</p>
+        <meter aria-label="逐次完整通過率" min="0" max="100" value="43.5"></meter>
+        <div class="progress-bottom"><span>43.5% 通過</span><time datetime="2026-12-05T17:03:23+00:00">2026/12/06 01:03（台北）</time></div>
+      </div>
+    </div>
+    <p>16 / 16 個機制曾至少一次完整通過。</p>
+    <dl class="overview-stats">
+      <div><dt>預計評測產品</dt><dd>4 <span>款</span></dd></div>
+      <div><dt>機制題目</dt><dd>36 <span>題</span></dd></div>
+      <div><dt>獨立試跑環境</dt><dd>2 <span>條 lane</span></dd></div>
+      <div><dt>累計試跑紀錄</dt><dd>85 <span>輪</span></dd></div>
+    </dl>
+    <p class="formal-summary">正式題庫有 432 題候選，另有 24 題健康對照。</p>
+  </section>
+
+  <section id="results" class="section" aria-labelledby="results-title">
+    <div class="section-heading"><div><h2 id="results-title">試跑結果</h2><p>先確認 10 分鐘健康基線，再驗證故障訊號與服務超標是否同時出現。還原後須連續健康 5 分鐘、核對訂單並完成清理。</p></div><a href="pilot-report.html">逐輪紀錄</a></div>
+    <div class="chart-grid">
+      <article class="panel"><h3>各階段通過情形</h3><p>分母為 85 筆試跑紀錄，含補跑。</p><ul class="bars"><li><span>基線通過</span><meter min="0" max="85" value="61" aria-label="基線通過"></meter><b>61/85</b></li><li><span>實際注入</span><meter min="0" max="85" value="58" aria-label="實際注入"></meter><b>58/85</b></li><li><span>資格通過</span><meter min="0" max="85" value="46" aria-label="資格通過"></meter><b>46/85</b></li><li><span>完整通過</span><meter min="0" max="85" value="37" aria-label="完整通過"></meter><b>37/85</b></li></ul><p>legacy 3/15，unknown 0/6，observed-v2 34/64</p><p>Opus 受審版 8d03138 完整通過 34/82 次（41.5%），實際注入 55 次，資格通過 43 次。</p></article>
+      <article class="panel"><h3>故障類別分布</h3><p>依 36 個機制統計。</p><ul class="bars category-bars"><li><span>設定</span><meter min="0" max="5" value="5" aria-label="設定"></meter><b>5</b></li><li><span>資源</span><meter min="0" max="5" value="5" aria-label="資源"></meter><b>5</b></li><li><span>網路</span><meter min="0" max="5" value="5" aria-label="網路"></meter><b>5</b></li><li><span>相依服務</span><meter min="0" max="5" value="4" aria-label="相依服務"></meter><b>4</b></li><li><span>資料</span><meter min="0" max="5" value="4" aria-label="資料"></meter><b>4</b></li><li><span>版本回歸</span><meter min="0" max="5" value="5" aria-label="版本回歸"></meter><b>5</b></li><li><span>連鎖故障</span><meter min="0" max="5" value="4" aria-label="連鎖故障"></meter><b>4</b></li><li><span>間歇故障</span><meter min="0" max="5" value="4" aria-label="間歇故障"></meter><b>4</b></li></ul></article>
+      <article class="panel timeline" aria-labelledby="timeline-title">
+        <h3 id="timeline-title">通過時間軸</h3><p>按首次完整通過時間，累計已驗證的機制數。時間為台北時間。</p>
+        <canvas id="timeline-chart" aria-hidden="true" hidden></canvas>
+        <details class="timeline-details" open><summary>首次通過時間</summary><ol id="timeline-points"><li data-stamp="2026-12-04T20:51:49+00:00"><time datetime="2026-12-04T20:51:49+00:00">2026/12/05 04:51</time><b>1 題</b></li><li data-stamp="2026-12-04T21:27:56+00:00"><time datetime="2026-12-04T21:27:56+00:00">2026/12/05 05:27</time><b>2 題</b></li><li data-stamp="2026-12-04T22:31:41+00:00"><time datetime="2026-12-04T22:31:41+00:00">2026/12/05 06:31</time><b>3 題</b></li><li data-stamp="2026-12-04T23:07:30+00:00"><time datetime="2026-12-04T23:07:30+00:00">2026/12/05 07:07</time><b>4 題</b></li><li data-stamp="2026-12-04T23:07:30+00:00"><time datetime="2026-12-04T23:07:30+00:00">2026/12/05 07:07</time><b>5 題</b></li><li data-stamp="2026-12-05T01:21:30+00:00"><time datetime="2026-12-05T01:21:30+00:00">2026/12/05 09:21</time><b>6 題</b></li><li data-stamp="2026-12-05T02:41:31+00:00"><time datetime="2026-12-05T02:41:31+00:00">2026/12/05 10:41</time><b>7 題</b></li><li data-stamp="2026-12-05T03:37:25+00:00"><time datetime="2026-12-05T03:37:25+00:00">2026/12/05 11:37</time><b>8 題</b></li><li data-stamp="2026-12-05T03:40:49+00:00"><time datetime="2026-12-05T03:40:49+00:00">2026/12/05 11:40</time><b>9 題</b></li><li data-stamp="2026-12-05T04:04:37+00:00"><time datetime="2026-12-05T04:04:37+00:00">2026/12/05 12:04</time><b>10 題</b></li><li data-stamp="2026-12-05T04:28:31+00:00"><time datetime="2026-12-05T04:28:31+00:00">2026/12/05 12:28</time><b>11 題</b></li><li data-stamp="2026-12-05T06:50:19+00:00"><time datetime="2026-12-05T06:50:19+00:00">2026/12/05 14:50</time><b>12 題</b></li><li data-stamp="2026-12-05T07:36:44+00:00"><time datetime="2026-12-05T07:36:44+00:00">2026/12/05 15:36</time><b>13 題</b></li><li data-stamp="2026-12-05T11:43:57+00:00"><time datetime="2026-12-05T11:43:57+00:00">2026/12/05 19:43</time><b>14 題</b></li><li data-stamp="2026-12-05T11:44:00+00:00"><time datetime="2026-12-05T11:44:00+00:00">2026/12/05 19:44</time><b>15 題</b></li><li data-stamp="2026-12-05T12:30:46+00:00"><time datetime="2026-12-05T12:30:46+00:00">2026/12/05 20:30</time><b>16 題</b></li></ol></details>
+      </article>
+      <article class="panel"><h3>GCP 花費</h3><p>2026/12/06 01:26 盤點</p>
+          <ul class="bars cost-bars"><li><span>已發生</span><meter min="0" max="3934" value="3347" aria-label="已發生"></meter><b>US$33.47</b></li><li><span>後續預留</span><meter min="0" max="3934" value="3934" aria-label="後續預留"></meter><b>US$39.34</b></li></ul>
+          <p class="cost-note">後續預留是在已發生費用之外另外估列的金額。兩筆金額均供規劃，帳務以實際帳單為準。</p></article>
+    </div>
+  </section>
+
+  <section id="catalog" class="section catalog" aria-labelledby="catalog-title" data-formal-count="456">
+    <div class="section-heading"><div><h2 id="catalog-title">題目目錄</h2><p>從故障怎麼發生、會看到什麼，查到每題試跑了幾輪。</p></div><a href="#catalog" data-show-formal>瀏覽正式候選</a></div>
+    <div class="toolbar" id="catalog-tools" hidden>
+      <label>搜尋 <input type="search" id="search" placeholder="編號、題名或訊號"></label>
+      <label>類別 <select id="category"><option value="">所有類別</option><option value="configuration">設定</option><option value="resources">資源</option><option value="network">網路</option><option value="dependency">相依服務</option><option value="data">資料</option><option value="deployment">版本回歸</option><option value="cascade">連鎖故障</option><option value="intermittent">間歇故障</option><option value="healthy">健康對照</option></select></label>
+      <label>範圍 <select id="scope"><option value="">全部機制</option><option value="pilot">Pilot 機制</option><option value="planned">未排入本階段試跑</option></select></label>
+    </div>
+    <p id="filter-count" class="filter-count" role="status" tabindex="-1" hidden></p>
+    <p id="catalog-notice" class="notice" role="status" hidden></p>
+    <div id="cards" class="card-grid"><article id="case-C01" class="case-card" data-category="configuration" data-state="passed" data-signals="checkout.payment_deadline">
+      <div class="case-top"><span class="case-id">C01</span><span>設定</span><span class="case-status passed">完整通過 1/5</span></div>
+      <h3>付款等待時間太短</h3><p class="case-en">Payment client deadline</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>縮短結帳服務等待付款回覆的時間。</dd></div>
+        <div><dt>預期訊號</dt><dd>付款逾時增加，結帳未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>4</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>1</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#C01">看 5 筆試跑紀錄</a></article><article id="case-C02" class="case-card" data-category="configuration" data-state="planned" data-signals="checkout.transition_subset_errors">
+      <div class="case-top"><span class="case-id">C02</span><span>設定</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>結帳流量分配失衡</h3><p class="case-en">Checkout subset weights</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>讓少量測試流量流向正在過渡的結帳版本。</dd></div>
+        <div><dt>預期訊號</dt><dd>過渡版本的錯誤增加，結帳未達服務目標。</dd></div></dl>
+      </article><article id="case-C03" class="case-card" data-category="configuration" data-state="planned" data-signals="accounting.lag_above_target accounting.scaler_underprovisioned">
+      <div class="case-top"><span class="case-id">C03</span><span>設定</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>帳務擴容反應太慢</h3><p class="case-en">Accounting autoscaler lag threshold</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>提高使用積壓量觸發擴容的門檻。</dd></div>
+        <div><dt>預期訊號</dt><dd>事件積壓，處理容量跟不上，帳務未達服務目標。</dd></div></dl>
+      </article><article id="case-C04" class="case-card" data-category="configuration" data-state="passed" data-signals="accounting.pool_wait">
+      <div class="case-top"><span class="case-id">C04</span><span>設定</span><span class="case-status passed">完整通過 1/3</span></div>
+      <h3>帳務資料庫連線不足</h3><p class="case-en">Accounting database pool</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>在合成訂單持續進入時縮小帳務服務的連線池。</dd></div>
+        <div><dt>預期訊號</dt><dd>等待連線的時間拉長，帳務未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>1</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#C04">看 3 筆試跑紀錄</a></article><article id="case-C05" class="case-card" data-category="configuration" data-state="planned" data-signals="checkout.retry_amplification">
+      <div class="case-top"><span class="case-id">C05</span><span>設定</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>結帳重試放大壓力</h3><p class="case-en">Checkout retry amplification</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>在模擬相依服務偶爾慢回時增加同時重試的數量。</dd></div>
+        <div><dt>預期訊號</dt><dd>下游收到更多重試，結帳未達服務目標。</dd></div></dl>
+      </article><article id="case-R06" class="case-card" data-category="resources" data-state="passed" data-signals="catalog.cpu_throttled">
+      <div class="case-top"><span class="case-id">R06</span><span>資源</span><span class="case-status passed">完整通過 3/12</span></div>
+      <h3>尖峰時商品目錄 CPU 不足</h3><p class="case-en">Catalog CPU throttling at peak</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>讓商品目錄的 CPU 上限低於合成尖峰流量需求。</dd></div>
+        <div><dt>預期訊號</dt><dd>商品目錄出現 CPU 節流，結帳未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>9</dd></div>
+          <div><dt>已注入</dt><dd>9</dd></div><div><dt>完整通過</dt><dd>3</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#R06">看 12 筆試跑紀錄</a></article><article id="case-R07" class="case-card" data-category="resources" data-state="planned" data-signals="catalog.oom_restart">
+      <div class="case-top"><span class="case-id">R07</span><span>資源</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>商品快取佔用記憶體</h3><p class="case-en">Catalog cache working-set growth</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>改變合成查詢組合，使商品目錄快取更多資料。</dd></div>
+        <div><dt>預期訊號</dt><dd>商品目錄因記憶體不足而重啟，結帳未達服務目標。</dd></div></dl>
+      </article><article id="case-R08" class="case-card" data-category="resources" data-state="planned" data-signals="postgres.wal_fsync_slow">
+      <div class="case-top"><span class="case-id">R08</span><span>資源</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>PostgreSQL 寫入日誌變慢</h3><p class="case-en">PostgreSQL WAL I/O contention</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>在合成寫入時提高測試資料庫寫入日誌的延遲。</dd></div>
+        <div><dt>預期訊號</dt><dd>日誌同步寫入時間拉長，帳務未達服務目標。</dd></div></dl>
+      </article><article id="case-R09" class="case-card" data-category="resources" data-state="planned" data-signals="kafka.volume_limit kafka.append_rejected">
+      <div class="case-top"><span class="case-id">R09</span><span>資源</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>Kafka 測試磁碟空間不足</h3><p class="case-en">Kafka fixture volume capacity</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>調低 Kafka 合成測試磁碟可用空間。</dd></div>
+        <div><dt>預期訊號</dt><dd>Kafka 因容量不足拒絕寫入，帳務未達服務目標。</dd></div></dl>
+      </article><article id="case-R10" class="case-card" data-category="resources" data-state="passed" data-signals="shipping.connection_rejected">
+      <div class="case-top"><span class="case-id">R10</span><span>資源</span><span class="case-status passed">完整通過 3/7</span></div>
+      <h3>配送代理的連線額度用完</h3><p class="case-en">Shipping proxy connection cap</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>在合成流量下調低配送代理可用的連線數。</dd></div>
+        <div><dt>預期訊號</dt><dd>代理拒絕新連線，配送未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>4</dd></div>
+          <div><dt>已注入</dt><dd>4</dd></div><div><dt>完整通過</dt><dd>3</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#R10">看 7 筆試跑紀錄</a></article><article id="case-N11" class="case-card" data-category="network" data-state="passed" data-signals="payment.hop_rtt_tail">
+      <div class="case-top"><span class="case-id">N11</span><span>網路</span><span class="case-status passed">完整通過 2/3</span></div>
+      <h3>結帳到付款偶爾慢回</h3><p class="case-en">Payment hop tail RTT</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>讓結帳到付款的測試代理延遲部分回應。</dd></div>
+        <div><dt>預期訊號</dt><dd>少數付款往返特別慢，結帳未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>2</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#N11">看 3 筆試跑紀錄</a></article><article id="case-N12" class="case-card" data-category="network" data-state="passed" data-signals="quote.hop_resets shipping.retry_amplification">
+      <div class="case-top"><span class="case-id">N12</span><span>網路</span><span class="case-status passed">完整通過 3/4</span></div>
+      <h3>配送報價連線被重置</h3><p class="case-en">Quote hop connection resets</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>讓配送到報價代理的部分測試連線中斷。</dd></div>
+        <div><dt>預期訊號</dt><dd>報價連線重置，配送重試增加且未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>3</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#N12">看 4 筆試跑紀錄</a></article><article id="case-N13" class="case-card" data-category="network" data-state="planned" data-signals="cart.dns_retired_target">
+      <div class="case-top"><span class="case-id">N13</span><span>網路</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>購物車仍解析到舊位址</h3><p class="case-en">Cart stale lane DNS record</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>讓指定的購物車流量解析到已下線的測試位址。</dd></div>
+        <div><dt>預期訊號</dt><dd>DNS 解析結果指向舊服務，結帳未達服務目標。</dd></div></dl>
+      </article><article id="case-N14" class="case-card" data-category="network" data-state="planned" data-signals="payment.tls_handshake_failure">
+      <div class="case-top"><span class="case-id">N14</span><span>網路</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>付款憑證輪替不同步</h3><p class="case-en">Payment test CA rotation mismatch</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>先切換測試伺服器憑證，再更新用戶端信任來源。</dd></div>
+        <div><dt>預期訊號</dt><dd>付款 TLS 交握失敗，付款未達服務目標。</dd></div></dl>
+      </article><article id="case-N15" class="case-card" data-category="network" data-state="planned" data-signals="checkout.first_after_idle_failure">
+      <div class="case-top"><span class="case-id">N15</span><span>網路</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>代理過早關閉閒置連線</h3><p class="case-en">Checkout proxy idle mismatch</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>縮短測試 gRPC 代理的閒置期限，再重用連線。</dd></div>
+        <div><dt>預期訊號</dt><dd>閒置後首個請求失敗，結帳未達服務目標。</dd></div></dl>
+      </article><article id="case-D16" class="case-card" data-category="dependency" data-state="passed" data-signals="payment.mock_rate_limited">
+      <div class="case-top"><span class="case-id">D16</span><span>相依服務</span><span class="case-status passed">完整通過 2/3</span></div>
+      <h3>部分租戶的付款被限流</h3><p class="case-en">Payment mock tenant rate limit</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>讓付款模擬服務對單一合成租戶回傳 HTTP 429。</dd></div>
+        <div><dt>預期訊號</dt><dd>該租戶付款被限流，付款未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>2</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#D16">看 3 筆試跑紀錄</a></article><article id="case-D17" class="case-card" data-category="dependency" data-state="passed" data-signals="quote.carrier_tail">
+      <div class="case-top"><span class="case-id">D17</span><span>相依服務</span><span class="case-status passed">完整通過 2/2</span></div>
+      <h3>單一配送區域偶爾慢回</h3><p class="case-en">Carrier mock regional long tail</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>讓承運商模擬服務在一個區域出現少數慢回應。</dd></div>
+        <div><dt>預期訊號</dt><dd>承運商報價偶爾變慢，配送未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>2</dd></div>
+          <div><dt>已注入</dt><dd>2</dd></div><div><dt>完整通過</dt><dd>2</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#D17">看 2 筆試跑紀錄</a></article><article id="case-D18" class="case-card" data-category="dependency" data-state="planned" data-signals="payment.expired_authorization">
+      <div class="case-top"><span class="case-id">D18</span><span>相依服務</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>付款授權已過期</h3><p class="case-en">Payment mock expired authorization</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>替某種測試幣別提供過期的合成授權。</dd></div>
+        <div><dt>預期訊號</dt><dd>付款服務收到過期授權，付款未達服務目標。</dd></div></dl>
+      </article><article id="case-D19" class="case-card" data-category="dependency" data-state="planned" data-signals="kafka.group_rebalance accounting.lag_above_target">
+      <div class="case-top"><span class="case-id">D19</span><span>相依服務</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>Kafka 後端切換造成積壓</h3><p class="case-en">Kafka routing backend changes</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>在消費者處理測試事件時交替切換路由後端。</dd></div>
+        <div><dt>預期訊號</dt><dd>Kafka 消費者重分配，帳務積壓並未達服務目標。</dd></div></dl>
+      </article><article id="case-T20" class="case-card" data-category="data" data-state="planned" data-signals="accounting.slow_query_plan">
+      <div class="case-top"><span class="case-id">T20</span><span>資料</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>資料分布導致帳務查詢變慢</h3><p class="case-en">Accounting query plan regression</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>使用分布偏斜的合成資料執行帳務查詢。</dd></div>
+        <div><dt>預期訊號</dt><dd>查詢採用低效率的執行計畫，帳務未達服務目標。</dd></div></dl>
+      </article><article id="case-T21" class="case-card" data-category="data" data-state="passed" data-signals="postgres.accounting_row_lock_wait">
+      <div class="case-top"><span class="case-id">T21</span><span>資料</span><span class="case-status passed">完整通過 2/4</span></div>
+      <h3>同一筆帳務資料被鎖住</h3><p class="case-en">Accounting row lock contention</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>在其他測試訂單持續處理時鎖住一筆合成訂單。</dd></div>
+        <div><dt>預期訊號</dt><dd>PostgreSQL 出現資料列鎖等待，帳務未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>2</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#T21">看 4 筆試跑紀錄</a></article><article id="case-T22" class="case-card" data-category="data" data-state="passed" data-signals="cart.version_key_evicted">
+      <div class="case-top"><span class="case-id">T22</span><span>資料</span><span class="case-status passed">完整通過 1/3</span></div>
+      <h3>購物車工作階段遭逐出</h3><p class="case-en">Cart session eviction</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>啟用 Valkey 測試逐出條件，填入足量的合成鍵值。</dd></div>
+        <div><dt>預期訊號</dt><dd>購物車版本鍵值被逐出，結帳未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>1</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#T22">看 3 筆試跑紀錄</a></article><article id="case-T23" class="case-card" data-category="data" data-state="planned" data-signals="accounting.event_replay_stall kafka.partition_stalled">
+      <div class="case-top"><span class="case-id">T23</span><span>資料</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>不支援的事件卡住帳務</h3><p class="case-en">Accounting stalled event processing</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>送入帶有帳務服務不認得的值的測試事件。</dd></div>
+        <div><dt>預期訊號</dt><dd>重播與 Kafka 分割區停滯，帳務未達服務目標。</dd></div></dl>
+      </article><article id="case-V24" class="case-card" data-category="deployment" data-state="passed" data-signals="shipping.mixed_schema_error shipping.mixed_backends">
+      <div class="case-top"><span class="case-id">V24</span><span>版本回歸</span><span class="case-status passed">完整通過 3/3</span></div>
+      <h3>配送服務新舊欄位不相容</h3><p class="case-en">Shipping mixed-version schema mismatch</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>混用配送測試版本，其中一版改了某個區域欄位。</dd></div>
+        <div><dt>預期訊號</dt><dd>不同版本同時服務且出現欄位錯誤，配送未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>3</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#V24">看 3 筆試跑紀錄</a></article><article id="case-V25" class="case-card" data-category="deployment" data-state="planned" data-signals="cart.cache_key_growth">
+      <div class="case-top"><span class="case-id">V25</span><span>版本回歸</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>購物車快取鍵值暴增</h3><p class="case-en">Cart cache key regression</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>使用多變的合成資料觸發新版快取鍵值的額外維度。</dd></div>
+        <div><dt>預期訊號</dt><dd>快取鍵值數暴增，結帳未達服務目標。</dd></div></dl>
+      </article><article id="case-V26" class="case-card" data-category="deployment" data-state="planned" data-signals="accounting.offset_before_commit">
+      <div class="case-top"><span class="case-id">V26</span><span>版本回歸</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>帳務太早標記事件已處理</h3><p class="case-en">Accounting offset ordering regression</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>用測試版本重現 Kafka 消費者重分配期間的事件提交順序問題。</dd></div>
+        <div><dt>預期訊號</dt><dd>事件在交易完成前就被標記已處理，帳務未達服務目標。</dd></div></dl>
+      </article><article id="case-V27" class="case-card" data-category="deployment" data-state="planned" data-signals="payment.duplicate_fixture_charge">
+      <div class="case-top"><span class="case-id">V27</span><span>版本回歸</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>付款重試造成重複扣款</h3><p class="case-en">Payment retry idempotency regression</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>用變更重試識別鍵的版本重現合成付款重試。</dd></div>
+        <div><dt>預期訊號</dt><dd>模擬服務收到重複扣款，付款未達服務目標。</dd></div></dl>
+      </article><article id="case-V28" class="case-card" data-category="deployment" data-state="passed" data-signals="shipping.incorrect_delivery_date">
+      <div class="case-top"><span class="case-id">V28</span><span>版本回歸</span><span class="case-status passed">完整通過 3/4</span></div>
+      <h3>跨午夜的配送日期算錯</h3><p class="case-en">Shipping delivery date boundary regression</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>用測試版本處理跨越午夜的合成配送請求。</dd></div>
+        <div><dt>預期訊號</dt><dd>回傳錯誤的配送日期，配送未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>3</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#V28">看 4 筆試跑紀錄</a></article><article id="case-K29" class="case-card" data-category="cascade" data-state="planned" data-signals="catalog.origin_rate_limited checkout.upstream_timeouts">
+      <div class="case-top"><span class="case-id">K29</span><span>連鎖故障</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>快取未命中拖慢結帳</h3><p class="case-en">Catalog cache miss cascade</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>提高商品目錄在合成流量下的快取未命中比例。</dd></div>
+        <div><dt>預期訊號</dt><dd>商品資料來源被限流，結帳上游逾時並未達服務目標。</dd></div></dl>
+      </article><article id="case-K30" class="case-card" data-category="cascade" data-state="passed" data-signals="kafka.producer_throttled checkout.worker_queue">
+      <div class="case-top"><span class="case-id">K30</span><span>連鎖故障</span><span class="case-status passed">完整通過 3/10</span></div>
+      <h3>Kafka 限流一路拖慢結帳</h3><p class="case-en">Kafka producer backpressure cascade</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>在同步送出事件的合成版本中調低 Kafka 生產者額度。</dd></div>
+        <div><dt>預期訊號</dt><dd>Kafka 拒絕過量請求，結帳工作排隊並未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>7</dd></div>
+          <div><dt>已注入</dt><dd>5</dd></div><div><dt>完整通過</dt><dd>3</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#K30">看 10 筆試跑紀錄</a></article><article id="case-K31" class="case-card" data-category="cascade" data-state="passed" data-signals="shipping.retry_amplification checkout.shipping_pool_wait">
+      <div class="case-top"><span class="case-id">K31</span><span>連鎖故障</span><span class="case-status passed">完整通過 3/11</span></div>
+      <h3>報價重試拖累結帳</h3><p class="case-en">Quote retry cascade</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>讓報價模擬服務間歇出錯，維持正常的配送和結帳測試流量。</dd></div>
+        <div><dt>預期訊號</dt><dd>配送重試疊加，結帳等待配送連線並未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>5</dd></div>
+          <div><dt>已注入</dt><dd>5</dd></div><div><dt>完整通過</dt><dd>3</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#K31">看 11 筆試跑紀錄</a></article><article id="case-K32" class="case-card" data-category="cascade" data-state="planned" data-signals="fraud.event_replay kafka.fixture_io_saturation accounting.lag_above_target">
+      <div class="case-top"><span class="case-id">K32</span><span>連鎖故障</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>風控事件重播擠壓共用資源</h3><p class="case-en">Fraud consumer replay cascade</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>在測試 Kafka I/O 負載下混用不同格式的風控事件。</dd></div>
+        <div><dt>預期訊號</dt><dd>事件重播、Kafka I/O 滿載與帳務積壓同時出現。</dd></div></dl>
+      </article><article id="case-I33" class="case-card" data-category="intermittent" data-state="planned" data-signals="payment.first_after_idle_failure">
+      <div class="case-top"><span class="case-id">I33</span><span>間歇故障</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>閒置後第一筆付款失敗</h3><p class="case-en">Payment first request after idle</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>用測試版本重用閒置連線，再透過重新連線恢復。</dd></div>
+        <div><dt>預期訊號</dt><dd>閒置後首筆付款失敗，付款未達服務目標。</dd></div></dl>
+      </article><article id="case-I34" class="case-card" data-category="intermittent" data-state="passed" data-signals="catalog.compression_contention">
+      <div class="case-top"><span class="case-id">I34</span><span>間歇故障</span><span class="case-status passed">完整通過 2/5</span></div>
+      <h3>定期壓縮搶走商品目錄資源</h3><p class="case-en">Catalog scheduled compression contention</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>在商品目錄測試服務內定時啟動有限的壓縮工作。</dd></div>
+        <div><dt>預期訊號</dt><dd>壓縮與線上請求競爭資源，結帳未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>2</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#I34">看 5 筆試跑紀錄</a></article><article id="case-I35" class="case-card" data-category="intermittent" data-state="passed" data-signals="quote.aligned_expiry_origin_pressure">
+      <div class="case-top"><span class="case-id">I35</span><span>間歇故障</span><span class="case-status passed">完整通過 3/6</span></div>
+      <h3>報價快取同時過期</h3><p class="case-en">Quote aligned cache expiry</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>讓一組合成報價快取在同一時間反覆到期。</dd></div>
+        <div><dt>預期訊號</dt><dd>大量請求同時打到報價來源，配送未達服務目標。</dd></div></dl>
+      <dl class="card-counts"><div><dt>基線通過</dt><dd>3</dd></div>
+          <div><dt>已注入</dt><dd>3</dd></div><div><dt>完整通過</dt><dd>3</dd></div></dl>
+          <a class="run-link" href="pilot-report.html#I35">看 6 筆試跑紀錄</a></article><article id="case-I36" class="case-card" data-category="intermittent" data-state="planned" data-signals="shipping.fixture_token_boundary_failure">
+      <div class="case-top"><span class="case-id">I36</span><span>間歇故障</span><span class="case-status planned">未排入本階段試跑</span></div>
+      <h3>配送驗證遇到時鐘偏差</h3><p class="case-en">Shipping mock clock skew at rotation</p>
+      <dl class="case-description"><div><dt>怎麼注入</dt><dd>只在配送模擬服務內調整時鐘，重現測試憑證輪替邊界。</dd></div>
+        <div><dt>預期訊號</dt><dd>輪替邊界的驗證失敗，配送未達服務目標。</dd></div></dl>
+      </article></div>
+    <div id="formal-cards" class="card-grid" hidden></div>
+    <nav class="pagination" id="formal-pages" aria-label="正式候選分頁" hidden><button id="previous" type="button">上一頁</button><span id="page-label"></span><button id="next" type="button">下一頁</button></nav>
+  </section>
+
+  <section id="comparison" class="section" aria-labelledby="comparison-title">
+    <div class="section-heading"><div><h2 id="comparison-title">產品比較</h2><p>四款產品排入下一階段，評測後在此填入實測結果。</p></div></div>
+    <div class="panel table-scroll" tabindex="0" role="region" aria-label="產品比較表"><table class="comparison-table">
+      <thead><tr><th scope="col">產品</th><th scope="col">診斷正確率</th><th scope="col">修復成功率</th><th scope="col">處置時間</th></tr></thead>
+      <tbody><tr><th scope="row">OpenSRE</th><td colspan="3">待評測</td></tr><tr><th scope="row">Nuphos</th><td colspan="3">待評測</td></tr><tr><th scope="row">SigNoz</th><td colspan="3">待評測</td></tr><tr><th scope="row">HolmesGPT</th><td colspan="3">待評測</td></tr></tbody>
+    </table></div>
+  </section>
+</main>
+<footer class="site-footer"><div class="container footer-inner"><span>SRE Bench · K656</span><div><a href="pilot-report.html">逐輪紀錄</a><a href="mechanisms.json">機制 JSON</a><a href="https://github.com/Corvo-hq/sre-bench/blob/main/docs/contracts.md">實驗環境契約</a></div></div></footer>
+</body>
+</html>

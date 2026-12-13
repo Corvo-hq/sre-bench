@@ -1,0 +1,46 @@
+{
+  "run": "b33eafdba6594137aff3ff1e0391b3ce",
+  "model_receipts": 0,
+  "model_known_receipts": 0,
+  "tokens_observed": {
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_write": 0
+  },
+  "first_input_tokens": null,
+  "known_model_usd_micros": 0,
+  "model_guard_usd_micros": 0,
+  "tool_steps_observed": null,
+  "tool_results_observed": [],
+  "receipt_statuses": [],
+  "stages": {
+    "failed": {
+      "at": "2026-12-07T06:02:07.686871+00:00",
+      "failed_stage": "product_scope",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "reason": "[X509: NO_CERTIFICATE_OR_CRL_FOUND] no certificate or crl found (_ssl.c:4413)"
+    },
+    "post_cleanup_health": {
+      "at": "2026-12-07T06:08:13.046060+00:00",
+      "confirmed_at": 1796623650,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "seconds": 300,
+      "source": "pilot-runner"
+    },
+    "cleanup": {
+      "at": "2026-12-07T06:08:18.948422+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    },
+    "pilot_lease_released": {
+      "at": "2026-12-07T06:08:20.431035+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    }
+  }
+}

@@ -1,0 +1,265 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 4.58kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.13.9-bookworm@sha256:4f26056fb6ace322265b99c8441e7adae065a56720432e4e722ca921217a68e3
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34
+#3 DONE 0.0s
+
+#4 [source 1/4] FROM docker.io/library/python:3.13.9-bookworm@sha256:4f26056fb6ace322265b99c8441e7adae065a56720432e4e722ca921217a68e3
+#4 resolve docker.io/library/python:3.13.9-bookworm@sha256:4f26056fb6ace322265b99c8441e7adae065a56720432e4e722ca921217a68e3 0.0s done
+#4 DONE 0.0s
+
+#5 [stage-8 1/2] FROM docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34
+#5 resolve docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34 0.0s done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 4.76kB done
+#6 DONE 0.0s
+
+#7 [source 4/4] WORKDIR /src
+#7 CACHED
+
+#8 [source 2/4] COPY demo_products/versions.py /tmp/product-sources.py
+#8 CACHED
+
+#9 [source 3/4] RUN set -eu;     python3 /tmp/product-sources.py "opensre" > /tmp/product-source;     read -r url revision < /tmp/product-source;     test "$url" = "https://github.com/Tracer-Cloud/opensre.git";     test "$revision" = "214e4a4c6d4756092687378dd41b7841398bf0ad";     git init -q /src;     git -C /src fetch --depth=1 "$url" "$revision";     git -C /src checkout --detach FETCH_HEAD;     test "$(git -C /src rev-parse HEAD)" = "$revision";     mkdir -p /opt/product/bin;     cp /tmp/product-source /opt/product/source.txt
+#9 CACHED
+
+#10 [opensre 1/1] RUN pip install --no-cache-dir uv==0.13.0  && UV_PROJECT_ENVIRONMENT=/opt/product/venv uv sync --locked --no-dev --no-editable  && /opt/product/venv/bin/opensre --json ask --help >/dev/null
+#10 CACHED
+
+#11 [stage-8 2/2] COPY --from=built /opt/product /opt/product
+#11 CACHED
+
+#12 exporting to image
+#12 exporting layers done
+#12 exporting manifest sha256:45a7d9694b262a0c9d8634a45e9c37b498db42af45e5181aa0e142409895d1a7 done
+#12 exporting config sha256:79fa7a1a8bca34f5b09c31d6cd56729c2dfbaf89b0e4b8daf9efe0653d57785b done
+#12 exporting attestation manifest sha256:bf1d1e621bbeeeedf94ae50cc9d4662802074432d9b970039cc79af8474fbb22 done
+#12 exporting manifest list sha256:98694d78ff9a36b626ec0a5c101a5bc7ee6042a34223750e2d37f31b8c9f1d11 done
+#12 naming to docker.io/sre-bench-products-v2/opensre:214e4a4c6d47 done
+#12 unpacking to docker.io/sre-bench-products-v2/opensre:214e4a4c6d47 done
+#12 DONE 0.0s
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 4.58kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
+#3 DONE 0.0s
+
+#4 [internal] load metadata for docker.io/library/python:3.13.9-bookworm@sha256:4f26056fb6ace322265b99c8441e7adae065a56720432e4e722ca921217a68e3
+#4 DONE 0.0s
+
+#5 [internal] load metadata for docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34
+#5 DONE 0.0s
+
+#6 [node 1/1] FROM docker.io/library/node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
+#6 resolve docker.io/library/node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 0.0s done
+#6 DONE 0.0s
+
+#7 [source 1/4] FROM docker.io/library/python:3.13.9-bookworm@sha256:4f26056fb6ace322265b99c8441e7adae065a56720432e4e722ca921217a68e3
+#7 resolve docker.io/library/python:3.13.9-bookworm@sha256:4f26056fb6ace322265b99c8441e7adae065a56720432e4e722ca921217a68e3 0.0s done
+#7 DONE 0.0s
+
+#8 [stage-8 1/2] FROM docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34
+#8 resolve docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34 0.0s done
+#8 DONE 0.0s
+
+#9 [go 1/1] FROM docker.io/library/golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+#9 resolve docker.io/library/golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 0.0s done
+#9 DONE 0.0s
+
+#10 [internal] load build context
+#10 transferring context: 9.74kB done
+#10 DONE 0.0s
+
+#11 [signoz-agent 4/7] RUN go mod verify  && go build -mod=readonly -buildvcs=true -trimpath -o /opt/product/bin/signoz-mcp-server ./cmd/server  && go version -m /opt/product/bin/signoz-mcp-server > /opt/product/mcp-build.txt  && grep -F "vcs.revision=$(git rev-parse HEAD)" /opt/product/mcp-build.txt  && /opt/product/bin/signoz-mcp-server --version  && install -m 0755 /usr/local/bin/node /opt/product/bin/node
+#11 CACHED
+
+#12 [source 4/4] WORKDIR /src
+#12 CACHED
+
+#13 [source 2/4] COPY demo_products/versions.py /tmp/product-sources.py
+#13 CACHED
+
+#14 [signoz-agent 3/7] COPY --from=node /usr/local/lib/node_modules/npm /opt/npm
+#14 CACHED
+
+#15 [source 3/4] RUN set -eu;     python3 /tmp/product-sources.py "signoz-agent" > /tmp/product-source;     read -r url revision < /tmp/product-source;     test "$url" = "https://github.com/SigNoz/signoz-mcp-server.git";     test "$revision" = "bfa8835ed77fa774b8dd55fb72775604d2620749";     git init -q /src;     git -C /src fetch --depth=1 "$url" "$revision";     git -C /src checkout --detach FETCH_HEAD;     test "$(git -C /src rev-parse HEAD)" = "$revision";     mkdir -p /opt/product/bin;     cp /tmp/product-source /opt/product/source.txt
+#15 CACHED
+
+#16 [signoz-agent 2/7] COPY --from=node /usr/local/bin/node /usr/local/bin/node
+#16 CACHED
+
+#17 [signoz-agent 5/7] COPY infra/products-v2/claude-code/package*.json /opt/product/claude-code/
+#17 CACHED
+
+#18 [signoz-agent 1/7] COPY --from=go /usr/local/go /usr/local/go
+#18 CACHED
+
+#19 [signoz-agent 6/7] RUN set -eu;     case "amd64" in amd64) claude_arch=x64 ;; arm64) claude_arch=arm64 ;; *) exit 1 ;; esac;     node /opt/npm/bin/npm-cli.js --prefix /opt/product/claude-code ci --ignore-scripts --omit=dev --no-audit --no-fund;     ln -s "../claude-code/node_modules/@anthropic-ai/claude-code-linux-$claude_arch/claude" /opt/product/bin/claude;     DISABLE_AUTOUPDATER=1 /opt/product/bin/claude --version | grep -E '^2[.]1[.]337([[:space:]]|$)'
+#19 CACHED
+
+#20 [signoz-agent 7/7] COPY infra/products-v2/signoz-mcp-readonly.py /opt/product/bin/signoz-mcp-readonly.py
+#20 DONE 0.0s
+
+#8 [stage-8 1/2] FROM docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34
+#8 CACHED
+
+#21 [stage-8 2/2] COPY --from=built /opt/product /opt/product
+#21 DONE 0.3s
+
+#22 exporting to image
+#22 exporting layers
+#22 exporting layers 14.4s done
+#22 exporting manifest sha256:c23e5451bb035115dbf6595df06ed514ab8d12dd0d003b664580a888a201b082 done
+#22 exporting config sha256:d735fa5521ccd7503059f57db8a16cf9dd2e24a8f90efa1ad8a965c4c83c47a7 done
+#22 exporting attestation manifest sha256:f8f118fcd0e5a90b4ede2cc296857216865bf9bace40b494acce8e8836072ce8 done
+#22 exporting manifest list sha256:99a1b8ed682a0b3f8dcdcbdb7178c03eed6efaf200178c69fa06bf4d1489b6d8 done
+#22 naming to docker.io/sre-bench-products-v2/signoz-agent:bfa8835ed77f done
+#22 unpacking to docker.io/sre-bench-products-v2/signoz-agent:bfa8835ed77f
+#22 unpacking to docker.io/sre-bench-products-v2/signoz-agent:bfa8835ed77f 1.7s done
+#22 DONE 16.2s
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 4.58kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for registry.k8s.io/kubectl:v1.36.4@sha256:b8d523e7b8cdc5e3caa0f8891ee9f504abf137dec786e6e0ddd33e4f272c2f13
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34
+#3 DONE 0.0s
+
+#4 [internal] load metadata for docker.io/library/python:3.13.9-bookworm@sha256:4f26056fb6ace322265b99c8441e7adae065a56720432e4e722ca921217a68e3
+#4 DONE 0.0s
+
+#5 [stage-8 1/2] FROM docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34
+#5 resolve docker.io/library/python:3.13.9-slim-bookworm@sha256:b685a4fa58bb19d1814d78a1ec0f0208f351452724f78b20212c984d6e124a34 0.0s done
+#5 DONE 0.0s
+
+#6 [source 1/4] FROM docker.io/library/python:3.13.9-bookworm@sha256:4f26056fb6ace322265b99c8441e7adae065a56720432e4e722ca921217a68e3
+#6 resolve docker.io/library/python:3.13.9-bookworm@sha256:4f26056fb6ace322265b99c8441e7adae065a56720432e4e722ca921217a68e3 0.0s done
+#6 DONE 0.0s
+
+#7 [kubectl 1/1] FROM registry.k8s.io/kubectl:v1.36.4@sha256:b8d523e7b8cdc5e3caa0f8891ee9f504abf137dec786e6e0ddd33e4f272c2f13
+#7 resolve registry.k8s.io/kubectl:v1.36.4@sha256:b8d523e7b8cdc5e3caa0f8891ee9f504abf137dec786e6e0ddd33e4f272c2f13 0.0s done
+#7 DONE 0.0s
+
+#8 [internal] load build context
+#8 transferring context: 362B done
+#8 DONE 0.0s
+
+#9 [holmesgpt 2/4] COPY infra/products-v2/jq.sha256 /tmp/jq.sha256
+#9 CACHED
+
+#10 [holmesgpt 3/4] RUN set -eu;     cd /tmp;     jq_artifact="jq-linux-amd64";     curl -fsSL "https://github.com/jqlang/jq/releases/download/jq-1.8.1/$jq_artifact" -o "$jq_artifact";     grep -F "  $jq_artifact" jq.sha256 | sha256sum --check -;     install -m 0755 "$jq_artifact" /opt/product/bin/jq;     /opt/product/bin/jq --version
+#10 CACHED
+
+#11 [source 2/4] COPY demo_products/versions.py /tmp/product-sources.py
+#11 CACHED
+
+#12 [source 3/4] RUN set -eu;     python3 /tmp/product-sources.py "holmesgpt" > /tmp/product-source;     read -r url revision < /tmp/product-source;     test "$url" = "https://github.com/HolmesGPT/holmesgpt.git";     test "$revision" = "b213f8741f4eee52b5f1a25ef93ab160931c560c";     git init -q /src;     git -C /src fetch --depth=1 "$url" "$revision";     git -C /src checkout --detach FETCH_HEAD;     test "$(git -C /src rev-parse HEAD)" = "$revision";     mkdir -p /opt/product/bin;     cp /tmp/product-source /opt/product/source.txt
+#12 CACHED
+
+#13 [holmesgpt 1/4] COPY --from=kubectl /bin/kubectl /opt/product/bin/kubectl
+#13 CACHED
+
+#14 [source 4/4] WORKDIR /src
+#14 CACHED
+
+#15 [holmesgpt 4/4] RUN pip install --no-cache-dir uv==0.13.0 poetry==2.2.1 poetry-plugin-export==1.9.0  && poetry export --only main --format=requirements.txt --output=/tmp/holmes-requirements.txt  && python3 -m venv /opt/product/venv  && uv pip install --python /opt/product/venv/bin/python --no-deps --require-hashes -r /tmp/holmes-requirements.txt  && uv pip install --python /opt/product/venv/bin/python --no-deps .  && /opt/product/venv/bin/holmes investigate alertmanager --help >/dev/null
+#15 CACHED
+
+#16 [stage-8 2/2] COPY --from=built /opt/product /opt/product
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:ac1a9be1b9b19d07ec9cc980beee9a3eb25e0cf987b1ac1fb1eb44a5ddc0d0de done
+#17 exporting config sha256:2923bc787c47d2b8b36d3981303dd1a5714ccda01016c521bc6c9b127042f9dd done
+#17 exporting attestation manifest sha256:c84698c95f5c55e877a5757136efbc29346bc048cbe8fa1fbe2c503727cd454c done
+#17 exporting manifest list sha256:4b763ba139c9e62ba0d15cc8b294aac69bf9853971b9f189073c8cfabef83916 done
+#17 naming to docker.io/sre-bench-products-v2/holmesgpt:b213f8741f4e done
+#17 unpacking to docker.io/sre-bench-products-v2/holmesgpt:b213f8741f4e done
+#17 DONE 0.0s
+From https://github.com/nuphos/nuphos
+ * branch            3575b08463fda1ab1a8daad7a272fd30b32ce464 -> FETCH_HEAD
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from backend.Dockerfile
+#1 transferring dockerfile: 1.04kB done
+#1 DONE 0.0s
+
+#2 resolve image config for docker-image://docker.io/docker/dockerfile:1.7
+#2 DONE 0.8s
+
+#3 docker-image://docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+#3 resolve docker.io/docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e done
+#3 CACHED
+
+#4 [internal] load metadata for docker.io/oven/bun:1.4.3-alpine@sha256:629e17411f1f129dbec3af78d5af9c9f2a937435c80349437206c6b0b7422373
+#4 DONE 0.0s
+
+#5 [internal] load .dockerignore
+#5 transferring context:
+#5 transferring context: 2B done
+#5 DONE 0.0s
+
+#6 [deps 1/4] FROM docker.io/oven/bun:1.4.3-alpine@sha256:629e17411f1f129dbec3af78d5af9c9f2a937435c80349437206c6b0b7422373
+#6 resolve docker.io/oven/bun:1.4.3-alpine@sha256:629e17411f1f129dbec3af78d5af9c9f2a937435c80349437206c6b0b7422373 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 15.70MB 0.1s done
+#7 DONE 0.1s
+
+#8 [runtime 4/8] COPY apps/backend/package.json ./package.json
+#8 CACHED
+
+#9 [runtime 5/8] COPY apps/backend/tsconfig.json ./tsconfig.json
+#9 CACHED
+
+#10 [deps 3/4] COPY apps/backend/package.json apps/backend/bun.lock ./
+#10 CACHED
+
+#11 [runtime 3/8] COPY --from=deps /app/node_modules ./node_modules
+#11 CACHED
+
+#12 [runtime 6/8] COPY apps/backend/src ./src
+#12 CACHED
+
+#13 [runtime 7/8] COPY apps/backend/scripts ./scripts
+#13 CACHED
+
+#14 [deps 2/4] WORKDIR /app
+#14 CACHED
+
+#15 [deps 4/4] RUN bun install --frozen-lockfile --production
+#15 CACHED
+
+#16 [runtime 8/8] COPY --chmod=0755 apps/backend/bin/nuphos-admin /usr/local/bin/nuphos-admin
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:a06f69a5f2454e9707c29588fefbb6d9bae208964b9557901a60c09c3d614bae done
+#17 exporting config sha256:ae6698af29dc75fb77add4560ac89ea20d2bf84cb914582391387cdd5690d9fe done
+#17 exporting attestation manifest sha256:952f61bb2dc35252fe867ff510e4f5209b671c1c94f6728986a83e715a206938 done
+#17 exporting manifest list sha256:ba383bb555a3fa745cf71fc906187834a32e89a304baa0a4f66aa0b370b1cc84 done
+#17 naming to docker.io/sre-bench-products-v2/nuphos-backend:3575b08463fd done
+#17 unpacking to docker.io/sre-bench-products-v2/nuphos-backend:3575b08463fd done
+#17 DONE 0.0s
+Image manifest: /home/[redacted]/.cache/corvo-srebench/k656-v2-h322-images.json

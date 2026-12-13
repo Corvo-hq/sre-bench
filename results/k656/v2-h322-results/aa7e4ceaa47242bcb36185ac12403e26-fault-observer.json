@@ -1,0 +1,16 @@
+{
+  "run": "aa7e4ceaa47242bcb36185ac12403e26",
+  "phase": "fault",
+  "start": "2026-12-07T06:23:30+00:00",
+  "end": "2026-12-07T06:25:30+00:00",
+  "metrics": {
+    "checkout": 1,
+    "checkout_p95": 1,
+    "container_cpu_usage_seconds_total": 1,
+    "container_cpu_cfs_periods_total": 1,
+    "container_cpu_cfs_throttled_periods_total": 1,
+    "container_cpu_cfs_throttled_seconds_total": 1
+  },
+  "loki_entries": 30,
+  "tempo_traces": 0
+}

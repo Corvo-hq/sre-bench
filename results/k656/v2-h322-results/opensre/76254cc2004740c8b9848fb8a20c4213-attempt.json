@@ -1,0 +1,75 @@
+{
+  "run": "76254cc2004740c8b9848fb8a20c4213",
+  "model_receipts": 0,
+  "model_known_receipts": 0,
+  "tokens_observed": {
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_write": 0
+  },
+  "first_input_tokens": null,
+  "known_model_usd_micros": 0,
+  "model_guard_usd_micros": 0,
+  "tool_steps_observed": null,
+  "tool_results_observed": [],
+  "receipt_statuses": [],
+  "stages": {
+    "product_version_verified": {
+      "at": "2026-12-07T07:09:47.924620+00:00",
+      "image_id": "sha256:98694d78ff9a36b626ec0a5c101a5bc7ee6042a34223750e2d37f31b8c9f1d11",
+      "pinned_revision": "214e4a4c6d4756092687378dd41b7841398bf0ad",
+      "product": "P01"
+    },
+    "baseline": {
+      "at": "2026-12-07T07:24:01.444090+00:00",
+      "confirmed_at": 1796628195,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "start": 1796627549.8049116,
+      "variant_images": {
+        "product-catalog": "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/runtime/c7@sha256:0633f4a099287d70620bbb68eb0dc2db3260ee52aee16d88ee8f8d3f42fcfb6f"
+      }
+    },
+    "cfs_sealed": {
+      "at": "2026-12-07T07:24:02.787231+00:00",
+      "windows": 40,
+      "cap_millicores": 1500
+    },
+    "failed": {
+      "at": "2026-12-07T07:24:03.918764+00:00",
+      "failed_stage": "product_baseline",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "reason": "HTTP Error 429: Too Many Requests"
+    },
+    "catalog_healthy_cpu_restored": {
+      "at": "2026-12-07T07:24:08.551008+00:00",
+      "cap": "1500m",
+      "lane": "lane-01",
+      "observed": null,
+      "previous": null,
+      "uid": "c1bbbb2a-09b9-4332-a53a-8f4c93ebc068"
+    },
+    "post_cleanup_health": {
+      "at": "2026-12-07T07:30:18.019439+00:00",
+      "confirmed_at": 1796628570,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "seconds": 300,
+      "source": "pilot-runner"
+    },
+    "cleanup": {
+      "at": "2026-12-07T07:30:24.006531+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    },
+    "pilot_lease_released": {
+      "at": "2026-12-07T07:30:24.680844+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    }
+  }
+}

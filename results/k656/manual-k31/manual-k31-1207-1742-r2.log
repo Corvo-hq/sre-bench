@@ -1,0 +1,22 @@
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "reset_generation", "kafka_topic": "k656-pilot-484bfe82240f4d12a493da842a279dae", "previous": {"accounting": "orders", "checkout": "orders"}}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "reset", "checks": ["database", "dns_tls", "kafka", "manifest", "mocks", "payment_namespace", "pg_hba", "probe_namespace", "service_connectivity", "valkey", "workspace"], "traffic": "checkout-retry-burst"}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "warmup_started", "start": 1796636575.639648}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "warmup", "confirmed_at": 1796636655}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "baseline_started", "start": 1796636701.6717148}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "baseline", "start": 1796636701.6717148, "confirmed_at": 1796637315, "variant_images": {"checkout": "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/runtime/c1@sha256:e744861749808f3c86fe52be203f4c3d0304c1d868744fbef7fe465bc0b1f761", "shipping": "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/runtime/c2@sha256:99d3d7007728f0bb74b2176653999d6c8cd6167464b6e17e64ab1c06e635c0d1"}}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "inject", "started": 1796637359.2853012}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "qualify_pg_hba"}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "qualification_timeout", "reason": "Independent verifier did not confirm the required window"}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "restore"}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "restore_effective", "confirmed_at": 1796637690.4025297}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "stabilize_started", "start": 1796637690.4025297}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "stabilized", "confirmed_at": 1796637735}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "recovery_started", "start": 1796637782.911388}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "recovery_healthy", "confirmed_at": 1796638095, "seconds": 300}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "fault_orders_reconciled", "count": 1881, "missing_or_duplicate": 0, "checkout_source": "follow"}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "recovery", "confirmed_at": 1796638095}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "failed", "failed_stage": "qualify", "reason": "Independent verifier did not confirm the required window"}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "post_cleanup_health", "source": "pilot-runner", "confirmed_at": 1796638485, "seconds": 300}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "cleanup", "source": "pilot-runner"}
+{"run": "484bfe82240f4d12a493da842a279dae", "lane": "lane-02", "mechanism": "K31", "stage": "pilot_lease_released", "source": "pilot-runner"}
+exit=1

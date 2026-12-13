@@ -1,0 +1,12 @@
+s...sopensre: ValueError
+signoz-agent: ValueError
+...............................[session/query] sessionId=149a828e-cdd9-4664-8d49-e145cd301b02 resume=none apiType=native baseUrl=native
+Could not publish runtime session state Error: ACP connection closed
+    at Connection.close (file:///opt/nuphos-claude-agent-acp/node_modules/@agentclientprotocol/sdk/dist/jsonrpc.js:589:37)
+    at Connection.receive (file:///opt/nuphos-claude-agent-acp/node_modules/@agentclientprotocol/sdk/dist/jsonrpc.js:653:18)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+....................................
+----------------------------------------------------------------------
+Ran 72 tests in 28.474s
+
+OK (skipped=2)
