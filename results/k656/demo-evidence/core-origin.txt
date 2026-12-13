@@ -1,0 +1,5 @@
+Catalogue entries: {'public': 36, 'formal': 432, 'replacement': 144}
+Four anonymous private-origin paths return 403
+Worker loopback rejects requests without a bridge key
+lane-01 Prometheus query successful
+lane-02 Prometheus query successful

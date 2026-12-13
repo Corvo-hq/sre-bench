@@ -1,0 +1,13 @@
+{
+  "app_id": 6093227,
+  "installation_id": 189942939,
+  "selection": "selected",
+  "repositories": [
+    "Corvo-hq/sre-bench-sandbox"
+  ],
+  "permissions": {
+    "contents": "read",
+    "pull_requests": "write",
+    "metadata": "read"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "status": "pending_review",
+  "published_at": null,
+  "results": [
+    {
+      "product_id": "opensre",
+      "case_id": "R06",
+      "round": 1,
+      "diagnosis": "not_scored",
+      "repair": "not_attempted",
+      "rca": null,
+      "pr_url": null,
+      "outcome": "no_rca",
+      "completed_at": "2026-12-07T08:05:20.408832Z",
+      "timing": {
+        "rca_ms": null
+      },
+      "usage": {
+        "input_tokens": null,
+        "output_tokens": null,
+        "cache_write_tokens": null,
+        "cache_read_tokens": null,
+        "usd_micros": null
+      },
+      "pricing_at": null,
+      "missing_reasons": {
+        "usage.input_tokens": "upstream_interrupted",
+        "usage.output_tokens": "upstream_interrupted",
+        "usage.cache_write_tokens": "upstream_interrupted",
+        "usage.cache_read_tokens": "upstream_interrupted",
+        "usage.usd_micros": "upstream_interrupted",
+        "timing.rca_ms": "no_rca"
+      }
+    }
+  ]
+}

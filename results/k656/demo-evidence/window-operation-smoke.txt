@@ -1,0 +1,22 @@
+lane-01 ad OK
+lane-01 cart OK
+lane-01 checkout write disabled
+lane-01 currency OK
+lane-01 email write disabled
+lane-01 image-provider OK
+lane-01 payment write disabled
+lane-01 product-catalog OK
+lane-01 quote OK
+lane-01 recommendation OK
+lane-01 shipping OSError
+lane-02 ad OK
+lane-02 cart OK
+lane-02 checkout write disabled
+lane-02 currency OK
+lane-02 email write disabled
+lane-02 image-provider OK
+lane-02 payment write disabled
+lane-02 product-catalog OK
+lane-02 quote OK
+lane-02 recommendation OK
+lane-02 shipping OSError

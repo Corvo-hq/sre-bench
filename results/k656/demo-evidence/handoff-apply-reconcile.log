@@ -1,0 +1,19 @@
+kubernetes_network_policy_v1.outbound["connector"]: Modifying... [id=sre-bench-public/public-connector-egress]
+cloudflare_zero_trust_tunnel_cloudflared_config.public: Modifying... [id=69714b06-60b1-4b1c-9f3b-03f123615213]
+kubernetes_network_policy_v1.outbound["connector"]: Modifications complete after 1s [id=sre-bench-public/public-connector-egress]
+kubernetes_deployment_v1.proxy[0]: Modifying... [id=sre-bench-public/public-proxy]
+cloudflare_zero_trust_tunnel_cloudflared_config.public: Modifications complete after 2s [id=69714b06-60b1-4b1c-9f3b-03f123615213]
+kubernetes_deployment_v1.proxy[0]: Modifications complete after 8s [id=sre-bench-public/public-proxy]
+
+Apply complete! Resources: 0 added, 3 changed, 0 destroyed.
+
+Outputs:
+
+access_app_ids = {
+  "cases" = "947b9c6a-4e68-4890-915d-2ba58a528254"
+  "prometheus" = "c21f71ad-f5a3-4507-a291-428f04295f43"
+  "shop_1" = "1cb5e765-98ce-4316-9b4c-b2135b20bd6b"
+  "shop_2" = "ecd1fe03-9fd9-4f7b-97d4-1363c37e1f1c"
+  "signoz" = "bd8c7f36-87fc-4cc4-b88c-f4386eab3b33"
+}
+tunnel_id = "69714b06-60b1-4b1c-9f3b-03f123615213"

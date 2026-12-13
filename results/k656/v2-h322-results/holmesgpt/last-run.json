@@ -1,0 +1,212 @@
+{
+  "run": "dc55680ce960438b81afda9fb0285a9d",
+  "exit_code": 1,
+  "events": [
+    {
+      "seq": 2438,
+      "stamp": 1796631965.225537,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "product_observer_baseline",
+      "payload": {
+        "series": {
+          "checkout": 1,
+          "checkout_p95": 1,
+          "container_cpu_cfs_periods_total": 1,
+          "container_cpu_cfs_throttled_periods_total": 1,
+          "container_cpu_cfs_throttled_seconds_total": 1,
+          "container_cpu_usage_seconds_total": 1,
+          "loki_entries": 30,
+          "tempo_spans": 188,
+          "tempo_traces": 4
+        }
+      }
+    },
+    {
+      "seq": 2444,
+      "stamp": 1796632052.5407076,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "qualified",
+      "payload": {
+        "breach_start": 1796631975,
+        "lane": "lane-01",
+        "mechanism": "R06"
+      }
+    },
+    {
+      "seq": 2447,
+      "stamp": 1796632167.0912573,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "product_alert_trigger",
+      "payload": {
+        "input_sha256": "34f09fb7ba6c944390c4e0000ddf36ded6b8e335da64d2d85f5ac9e67ce9d57d",
+        "pr_deadline": "2026-12-07T08:49:14.727000Z",
+        "product": "P04",
+        "rca_deadline": "2026-12-07T08:39:14.727000Z",
+        "reference_at": "2026-12-07T08:29:14.727000Z",
+        "source": "alertmanager",
+        "template": "trigger-v1",
+        "template_sha256": "8e2658ae437aea7633b67e2a3e463e2b90ff5e4f6b4b00047fca1f8540ca1095"
+      }
+    },
+    {
+      "seq": 2448,
+      "stamp": 1796632171.3056967,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "product_observer_fault",
+      "payload": {
+        "series": {
+          "checkout": 1,
+          "checkout_p95": 1,
+          "container_cpu_cfs_periods_total": 1,
+          "container_cpu_cfs_throttled_periods_total": 1,
+          "container_cpu_cfs_throttled_seconds_total": 1,
+          "container_cpu_usage_seconds_total": 1,
+          "loki_entries": 30,
+          "tempo_spans": 141,
+          "tempo_traces": 3
+        }
+      }
+    },
+    {
+      "seq": 2451,
+      "stamp": 1796632198.622699,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "model_receipt",
+      "payload": {
+        "charged_to_guard": 77473,
+        "id": "8bb77ab2c50b4f3f8567ee1fdb0751f2",
+        "model": "claude-sonnet-4-6",
+        "status": "ok",
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 19917,
+          "cache_write_1h": 0,
+          "input": 3,
+          "output": 185,
+          "reasoning": null
+        },
+        "tool_results": [],
+        "upstream_id": "req_011Chn3xk4rHGs8VP6S4scXo",
+        "usd_micro": 77473
+      }
+    },
+    {
+      "seq": 2453,
+      "stamp": 1796632211.1283183,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "model_receipt",
+      "payload": {
+        "charged_to_guard": 15496,
+        "id": "cbf18338d1744fff9370a78a46df1045",
+        "model": "claude-sonnet-4-6",
+        "status": "ok",
+        "tokens": {
+          "cache_read": 19917,
+          "cache_write": 562,
+          "cache_write_1h": 0,
+          "input": 1,
+          "output": 494,
+          "reasoning": null
+        },
+        "tool_results": [
+          {
+            "error": false,
+            "id_sha256": "832094bc1d539d4080b9bab362e2185617b71dd246799f00c05919d4ebcda361",
+            "name": "TodoWrite"
+          }
+        ],
+        "upstream_id": "req_011Chn3yHmLHyhMukGbvTqoy",
+        "usd_micro": 15496
+      }
+    },
+    {
+      "seq": 2455,
+      "stamp": 1796632221.98088,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "model_receipt",
+      "payload": {
+        "charged_to_guard": 17791,
+        "id": "adbda3b3c7a84038a389a6c40cb01f44",
+        "model": "claude-sonnet-4-6",
+        "status": "ok",
+        "tokens": {
+          "cache_read": 20479,
+          "cache_write": 1133,
+          "cache_write_1h": 0,
+          "input": 1,
+          "output": 493,
+          "reasoning": null
+        },
+        "tool_results": [
+          {
+            "error": false,
+            "id_sha256": "832094bc1d539d4080b9bab362e2185617b71dd246799f00c05919d4ebcda361",
+            "name": "TodoWrite"
+          },
+          {
+            "error": false,
+            "id_sha256": "b6feaa630a64b1b01c5eb4ba73a45919a49dc6abd64a4be2e4c6468d02f8cea8",
+            "name": "list_prometheus_rules"
+          },
+          {
+            "error": false,
+            "id_sha256": "54dd2016f16d8553a7d5289d416dcebad14f50a8e1b592eb354ed24264e9c70d",
+            "name": "tempo_fetch_traces_comparative_sample"
+          },
+          {
+            "error": false,
+            "id_sha256": "342756a2ffb8971540e113ed77f8b777c346998f1ecf8a7355495cd579cf8e33",
+            "name": "get_metric_names"
+          }
+        ],
+        "upstream_id": "req_011Chn3zFjKuG4uavGxPAJ3e",
+        "usd_micro": 17791
+      }
+    },
+    {
+      "seq": 2456,
+      "stamp": 1796632268.8641176,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "product_investigation_failed",
+      "payload": {
+        "lane": "lane-01",
+        "mechanism": "R06",
+        "reason": "RuntimeError"
+      }
+    },
+    {
+      "seq": 2467,
+      "stamp": 1796632713.5718832,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "recovery",
+      "payload": {
+        "confirmed_at": 1796632665,
+        "lane": "lane-01",
+        "mechanism": "R06"
+      }
+    },
+    {
+      "seq": 2468,
+      "stamp": 1796632713.5768108,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "failed",
+      "payload": {
+        "failed_stage": "product_investigation",
+        "lane": "lane-01",
+        "mechanism": "R06",
+        "reason": "Product investigation did not complete"
+      }
+    },
+    {
+      "seq": 2476,
+      "stamp": 1796633106.8670378,
+      "run_id": "dc55680ce960438b81afda9fb0285a9d",
+      "kind": "pilot_lease_released",
+      "payload": {
+        "lane": "lane-01",
+        "mechanism": "R06",
+        "source": "pilot-runner"
+      }
+    }
+  ]
+}

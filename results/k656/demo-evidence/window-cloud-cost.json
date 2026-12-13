@@ -1,0 +1,1 @@
+{"source": "gcp_resource_inventory_estimate", "accrued_usd_micro": 28871501, "reserved_usd_micro": 39342117, "inventory": {"first_created": 1796413955.0, "node_count": 3, "node_ceiling": 3, "visible_disks": 15, "registry_gib": 0.7068919176235795, "hourly_usd": "1.414254840804991146473035420", "build_minutes": 49, "build_allowance_minutes": 120}}

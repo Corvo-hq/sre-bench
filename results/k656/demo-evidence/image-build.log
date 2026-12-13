@@ -1,0 +1,53 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 690B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.13.9-alpine@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/fullstorydev/grpcurl:v1.9.3@sha256:085e183ca334eb4e81ca81ee12cbb2b2737505d1d77f5e33dabc5d066593d998
+#3 DONE 1.3s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 2B done
+#4 DONE 0.0s
+
+#5 [stage-1 4/5] ADD --chmod=0444 --checksum=sha256:28e2c4badedcbed88543afdafc8c60f9d9e9e5cc499ee3b7098a6438d3deaf85 https://raw.githubusercontent.com/open-telemetry/opentelemetry-demo/3.1.0/pb/demo.proto /app/demo.proto
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 29.98kB done
+#6 DONE 0.0s
+
+#7 [stage-1 1/5] FROM docker.io/library/python:3.13.9-alpine@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+#7 resolve docker.io/library/python:3.13.9-alpine@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1 0.0s done
+#7 DONE 0.0s
+
+#8 [grpcurl 1/1] FROM docker.io/fullstorydev/grpcurl:v1.9.3@sha256:085e183ca334eb4e81ca81ee12cbb2b2737505d1d77f5e33dabc5d066593d998
+#8 resolve docker.io/fullstorydev/grpcurl:v1.9.3@sha256:085e183ca334eb4e81ca81ee12cbb2b2737505d1d77f5e33dabc5d066593d998 0.0s done
+#8 DONE 0.0s
+
+#9 [stage-1 2/5] WORKDIR /app
+#9 CACHED
+
+#10 [stage-1 3/5] COPY --from=grpcurl /bin/grpcurl /usr/local/bin/grpcurl
+#10 CACHED
+
+#11 [stage-1 4/5] ADD --chmod=0444 --checksum=sha256:28e2c4badedcbed88543afdafc8c60f9d9e9e5cc499ee3b7098a6438d3deaf85 https://raw.githubusercontent.com/open-telemetry/opentelemetry-demo/3.1.0/pb/demo.proto /app/demo.proto
+#11 CACHED
+
+#12 [stage-1 5/5] COPY server.py bridge.py services.json index.html app.js style.css /app/
+#12 DONE 0.0s
+
+#13 exporting to image
+#13 exporting layers 0.0s done
+#13 exporting manifest sha256:ef8423a5a7cab43829506d84d22482c3fa1a8c6a331a65f430cd53798eed2850 done
+#13 exporting config sha256:c2d7e58580bb2e25c04cf206cfef64e7726e9d49f886e48fbeb4a783ac20bb83 done
+#13 exporting attestation manifest sha256:292c2d98f0b40d2b809fd5a1dfbd57709c10b97a5805a348e22551f6fb82cb79 done
+#13 exporting manifest list sha256:24c42388747751c820b6d03fadcf400220c0fe226d239cba965b0099e5ee695b done
+#13 naming to asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/demo-console:worker-20261205143243
+#13 naming to asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/demo-console:worker-20261205143243 done
+#13 unpacking to asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/demo-console:worker-20261205143243 done
+#13 DONE 0.1s

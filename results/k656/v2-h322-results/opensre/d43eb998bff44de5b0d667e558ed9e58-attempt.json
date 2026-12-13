@@ -1,0 +1,150 @@
+{
+  "run": "d43eb998bff44de5b0d667e558ed9e58",
+  "model_receipts": 2,
+  "model_known_receipts": 1,
+  "tokens_observed": {
+    "input": 2,
+    "output": 133,
+    "cache_read": 11099,
+    "cache_write": 0
+  },
+  "first_input_tokens": 11101,
+  "known_model_usd_micros": 5331,
+  "model_guard_usd_micros": 140235,
+  "tool_steps_observed": 0,
+  "tool_results_observed": [],
+  "receipt_statuses": [
+    "ok",
+    "UpstreamFailure"
+  ],
+  "stages": {
+    "product_version_verified": {
+      "at": "2026-12-07T07:31:47.535464+00:00",
+      "image_id": "sha256:98694d78ff9a36b626ec0a5c101a5bc7ee6042a34223750e2d37f31b8c9f1d11",
+      "pinned_revision": "214e4a4c6d4756092687378dd41b7841398bf0ad",
+      "product": "P01"
+    },
+    "baseline": {
+      "at": "2026-12-07T07:45:19.465891+00:00",
+      "confirmed_at": 1796629470,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "start": 1796628868.6639802,
+      "variant_images": {
+        "product-catalog": "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/runtime/c7@sha256:0633f4a099287d70620bbb68eb0dc2db3260ee52aee16d88ee8f8d3f42fcfb6f"
+      }
+    },
+    "cfs_sealed": {
+      "at": "2026-12-07T07:45:20.856634+00:00",
+      "windows": 40,
+      "cap_millicores": 1500
+    },
+    "product_observer_baseline": {
+      "at": "2026-12-07T07:45:23.868888+00:00",
+      "series": {
+        "checkout": 1,
+        "checkout_p95": 1,
+        "container_cpu_cfs_periods_total": 1,
+        "container_cpu_cfs_throttled_periods_total": 1,
+        "container_cpu_cfs_throttled_seconds_total": 1,
+        "container_cpu_usage_seconds_total": 1,
+        "loki_entries": 30,
+        "tempo_spans": 188,
+        "tempo_traces": 4
+      }
+    },
+    "qualified": {
+      "at": "2026-12-07T07:46:44.884886+00:00",
+      "breach_start": 1796629530,
+      "lane": "lane-01",
+      "mechanism": "R06"
+    },
+    "product_alert_trigger": {
+      "at": "2026-12-07T07:48:56.431653+00:00",
+      "input_sha256": "4643358734ca8b9528559e66c7aa41321a1eefecb1058e9b825efe8f02578406",
+      "pr_deadline": "2026-12-07T08:08:44.727000Z",
+      "product": "P01",
+      "rca_deadline": "2026-12-07T07:58:44.727000Z",
+      "reference_at": "2026-12-07T07:48:44.727000Z",
+      "source": "alertmanager",
+      "template": "trigger-v1",
+      "template_sha256": "8e2658ae437aea7633b67e2a3e463e2b90ff5e4f6b4b00047fca1f8540ca1095"
+    },
+    "product_observer_fault": {
+      "at": "2026-12-07T07:48:59.571132+00:00",
+      "series": {
+        "checkout": 1,
+        "checkout_p95": 1,
+        "container_cpu_cfs_periods_total": 1,
+        "container_cpu_cfs_throttled_periods_total": 1,
+        "container_cpu_cfs_throttled_seconds_total": 1,
+        "container_cpu_usage_seconds_total": 1,
+        "loki_entries": 30,
+        "tempo_spans": 188,
+        "tempo_traces": 4
+      }
+    },
+    "product_investigation_failed": {
+      "at": "2026-12-07T07:51:12.179255+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "reason": "RuntimeError"
+    },
+    "restore_effective": {
+      "at": "2026-12-07T07:51:21.663508+00:00",
+      "confirmed_at": 1796629881.6633577,
+      "lane": "lane-01",
+      "mechanism": "R06"
+    },
+    "recovery_healthy": {
+      "at": "2026-12-07T07:58:48.318901+00:00",
+      "confirmed_at": 1796630280,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "seconds": 300
+    },
+    "fault_orders_reconciled": {
+      "at": "2026-12-07T07:58:52.858161+00:00",
+      "checkout_source": "follow",
+      "count": 578,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "missing_or_duplicate": 0
+    },
+    "failed": {
+      "at": "2026-12-07T07:58:52.875796+00:00",
+      "failed_stage": "product_investigation",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "reason": "Product investigation did not complete"
+    },
+    "catalog_healthy_cpu_restored": {
+      "at": "2026-12-07T07:58:58.329347+00:00",
+      "cap": "1500m",
+      "lane": "lane-01",
+      "observed": null,
+      "previous": null,
+      "uid": "c1bbbb2a-09b9-4332-a53a-8f4c93ebc068"
+    },
+    "post_cleanup_health": {
+      "at": "2026-12-07T08:05:13.733342+00:00",
+      "confirmed_at": 1796630670,
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "seconds": 300,
+      "source": "pilot-runner"
+    },
+    "cleanup": {
+      "at": "2026-12-07T08:05:19.771088+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    },
+    "pilot_lease_released": {
+      "at": "2026-12-07T08:05:20.408832+00:00",
+      "lane": "lane-01",
+      "mechanism": "R06",
+      "source": "pilot-runner"
+    }
+  }
+}

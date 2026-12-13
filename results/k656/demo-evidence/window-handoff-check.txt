@@ -1,0 +1,18 @@
+leases []
+22:58:08 demo_phase {'phase': 'preparing'}
+22:58:35 demo_phase {'phase': 'warmup'}
+23:00:48 demo_phase {'phase': 'baseline'}
+23:11:45 demo_baseline_verified {'seconds': 600}
+23:11:46 demo_inject_intent {}
+23:11:48 demo_phase {'phase': 'qualifying'}
+23:12:57 demo_qualified {'breach_start': 1796483520}
+23:12:57 demo_phase {'phase': 'active'}
+23:13:34 demo_restore_requested {}
+23:13:36 demo_phase {'phase': 'restoring'}
+23:13:42 demo_restore_effective {}
+23:13:42 demo_phase {'phase': 'recovering'}
+23:21:00 demo_recovery_verified {'seconds': 300, 'orders': 172}
+23:21:00 demo_phase {'phase': 'cleaning'}
+23:21:13 demo_lease_released {'state': 'healthy'}
+lane-01 profile empty; cleanup complete; base image and original topic; 28 deployments ready
+lane-02 profile empty; cleanup complete; base image and original topic; 30 deployments ready

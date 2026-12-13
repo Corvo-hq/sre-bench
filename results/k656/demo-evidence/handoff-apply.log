@@ -1,0 +1,102 @@
+cloudflare_dns_record.public["ad"]: Destroying... [id=d25977303d7eded3e759a86b08b90e3f]
+cloudflare_dns_record.public["payment"]: Destroying... [id=16291d2c7e8c171f579624249ed2f3e5]
+cloudflare_dns_record.public["quote"]: Destroying... [id=dd44459eb909d8a5f30dfb582495c009]
+cloudflare_dns_record.public["recommendation"]: Destroying... [id=93929d852f7b6e8e53c39de08b887ad0]
+cloudflare_dns_record.public["email"]: Destroying... [id=b13ba0a4cfe23d293830ebd51804824a]
+cloudflare_dns_record.public["cart"]: Destroying... [id=60b07aeaa9aa89890767b95e60257d41]
+cloudflare_dns_record.public["currency"]: Destroying... [id=31802660759d02636401f4685f3a9fae]
+cloudflare_dns_record.public["shipping"]: Destroying... [id=0ec8ac28b30f76162f1902461038dd05]
+cloudflare_dns_record.public["product-catalog"]: Destroying... [id=826c7162d6f3aa19458cb507240d7dd1]
+cloudflare_dns_record.public["image-provider"]: Destroying... [id=14d5365c5edfd9af33ce7e9f94f6db01]
+cloudflare_dns_record.public["ad"]: Destruction complete after 1s
+cloudflare_dns_record.public["demo"]: Destroying... [id=ec4bf25c7ee223416d0cb9acf7113c9d]
+cloudflare_dns_record.public["product-catalog"]: Destruction complete after 1s
+cloudflare_dns_record.public["currency"]: Destruction complete after 1s
+cloudflare_dns_record.public["payment"]: Destruction complete after 1s
+cloudflare_dns_record.public["checkout"]: Destroying... [id=31d54c5ce40fcfda8ab863ae812b5588]
+cloudflare_dns_record.public["quote"]: Destruction complete after 1s
+cloudflare_dns_record.public["shipping"]: Destruction complete after 1s
+cloudflare_dns_record.public["image-provider"]: Destruction complete after 1s
+cloudflare_dns_record.public["demo"]: Destruction complete after 0s
+cloudflare_dns_record.public["checkout"]: Destruction complete after 0s
+cloudflare_dns_record.public["email"]: Destruction complete after 1s
+cloudflare_dns_record.public["recommendation"]: Destruction complete after 1s
+cloudflare_dns_record.public["cart"]: Destruction complete after 1s
+kubernetes_service_v1.demo[0]: Destroying... [id=sre-bench-public/demo-console]
+kubernetes_deployment_v1.demo[0]: Destroying... [id=sre-bench-public/demo-console]
+kubernetes_config_map_v1.proxy[0]: Modifying... [id=sre-bench-public/public-proxy]
+kubernetes_deployment_v1.demo[0]: Destruction complete after 0s
+kubernetes_network_policy_v1.private_origins["product-catalog-sre-bench-lane-02"]: Destroying... [id=sre-bench-lane-02/public-origin-product-catalog-sre-bench-lane-02]
+kubernetes_network_policy_v1.private_origins["currency-sre-bench-lane-02"]: Destroying... [id=sre-bench-lane-02/public-origin-currency-sre-bench-lane-02]
+kubernetes_network_policy_v1.private_origins["image-provider-sre-bench-lane-02"]: Destroying... [id=sre-bench-lane-02/public-origin-image-provider-sre-bench-lane-02]
+kubernetes_network_policy_v1.private_origins["demo-prometheus"]: Destroying... [id=sre-bench-observability/public-origin-demo-prometheus]
+cloudflare_zero_trust_access_application.public["cart"]: Destroying... [id=6b1fe3c4-cf8e-40f9-8b09-9d968b2bdd8d]
+cloudflare_zero_trust_access_application.public["recommendation"]: Destroying... [id=7916f501-3b5b-4f56-80d1-e7768d9a13de]
+cloudflare_zero_trust_access_application.public["ad"]: Destroying... [id=7de08f99-b53e-493c-9994-a22e26ec0059]
+kubernetes_network_policy_v1.outbound["demo"]: Destroying... [id=sre-bench-public/public-demo-egress]
+kubernetes_service_v1.demo[0]: Destruction complete after 0s
+kubernetes_network_policy_v1.private_origins["ad-sre-bench-lane-02"]: Destroying... [id=sre-bench-lane-02/public-origin-ad-sre-bench-lane-02]
+kubernetes_network_policy_v1.private_origins["image-provider-sre-bench-lane-02"]: Destruction complete after 0s
+kubernetes_network_policy_v1.private_origins["cart-sre-bench-lane-01"]: Destroying... [id=sre-bench-lane-01/public-origin-cart-sre-bench-lane-01]
+kubernetes_network_policy_v1.private_origins["currency-sre-bench-lane-02"]: Destruction complete after 0s
+cloudflare_zero_trust_access_application.public["demo"]: Destroying... [id=2e40f743-0c47-47bf-a960-1eef2f285769]
+kubernetes_network_policy_v1.outbound["demo"]: Destruction complete after 0s
+cloudflare_zero_trust_access_application.public["image-provider"]: Destroying... [id=637fb58f-79c2-41b0-87a8-5e4562972dd8]
+kubernetes_network_policy_v1.private_origins["demo-prometheus"]: Destruction complete after 0s
+kubernetes_network_policy_v1.private_origins["quote-sre-bench-lane-01"]: Destroying... [id=sre-bench-lane-01/public-origin-quote-sre-bench-lane-01]
+kubernetes_network_policy_v1.private_origins["product-catalog-sre-bench-lane-02"]: Destruction complete after 0s
+kubernetes_network_policy_v1.private_origins["image-provider-sre-bench-lane-01"]: Destroying... [id=sre-bench-lane-01/public-origin-image-provider-sre-bench-lane-01]
+kubernetes_network_policy_v1.private_origins["ad-sre-bench-lane-02"]: Destruction complete after 0s
+kubernetes_network_policy_v1.private_origins["recommendation-sre-bench-lane-01"]: Destroying... [id=sre-bench-lane-01/public-origin-recommendation-sre-bench-lane-01]
+kubernetes_config_map_v1.proxy[0]: Modifications complete after 0s [id=sre-bench-public/public-proxy]
+kubernetes_network_policy_v1.private_origins["product-catalog-sre-bench-lane-01"]: Destroying... [id=sre-bench-lane-01/public-origin-product-catalog-sre-bench-lane-01]
+kubernetes_network_policy_v1.private_origins["cart-sre-bench-lane-01"]: Destruction complete after 0s
+cloudflare_zero_trust_access_application.public["product-catalog"]: Destroying... [id=e694c82a-7390-45ce-9969-e1c1a94c4ef6]
+kubernetes_network_policy_v1.private_origins["image-provider-sre-bench-lane-01"]: Destruction complete after 1s
+kubernetes_network_policy_v1.private_origins["shipping-sre-bench-lane-01"]: Destroying... [id=sre-bench-lane-01/public-origin-shipping-sre-bench-lane-01]
+kubernetes_network_policy_v1.private_origins["quote-sre-bench-lane-01"]: Destruction complete after 1s
+kubernetes_network_policy_v1.private_origins["recommendation-sre-bench-lane-01"]: Destruction complete after 1s
+cloudflare_zero_trust_access_application.public["email"]: Destroying... [id=b55907b1-f3ec-449a-a121-dd8e53ebca28]
+cloudflare_zero_trust_access_application.public["payment"]: Destroying... [id=9cfdab49-0b5e-482d-bd46-87cbfac2c2c8]
+kubernetes_network_policy_v1.private_origins["product-catalog-sre-bench-lane-01"]: Destruction complete after 1s
+kubernetes_network_policy_v1.private_origins["shipping-sre-bench-lane-02"]: Destroying... [id=sre-bench-lane-02/public-origin-shipping-sre-bench-lane-02]
+kubernetes_network_policy_v1.private_origins["shipping-sre-bench-lane-01"]: Destruction complete after 0s
+kubernetes_network_policy_v1.demo_ingress[0]: Destroying... [id=sre-bench-public/demo-console-ingress]
+kubernetes_network_policy_v1.private_origins["shipping-sre-bench-lane-02"]: Destruction complete after 0s
+kubernetes_network_policy_v1.private_origins["currency-sre-bench-lane-01"]: Destroying... [id=sre-bench-lane-01/public-origin-currency-sre-bench-lane-01]
+kubernetes_network_policy_v1.demo_ingress[0]: Destruction complete after 0s
+cloudflare_zero_trust_access_application.public["currency"]: Destroying... [id=2e3efcca-fb9b-4121-9c96-88e609a9329f]
+kubernetes_network_policy_v1.private_origins["currency-sre-bench-lane-01"]: Destruction complete after 0s
+cloudflare_zero_trust_access_application.public["checkout"]: Destroying... [id=ecf5b8c9-e368-417b-9e44-79ea97287e4d]
+cloudflare_zero_trust_access_application.public["cart"]: Destruction complete after 1s
+kubernetes_network_policy_v1.private_origins["recommendation-sre-bench-lane-02"]: Destroying... [id=sre-bench-lane-02/public-origin-recommendation-sre-bench-lane-02]
+cloudflare_zero_trust_access_application.public["ad"]: Destruction complete after 1s
+kubernetes_network_policy_v1.private_origins["quote-sre-bench-lane-02"]: Destroying... [id=sre-bench-lane-02/public-origin-quote-sre-bench-lane-02]
+kubernetes_network_policy_v1.private_origins["recommendation-sre-bench-lane-02"]: Destruction complete after 0s
+kubernetes_network_policy_v1.private_origins["ad-sre-bench-lane-01"]: Destroying... [id=sre-bench-lane-01/public-origin-ad-sre-bench-lane-01]
+cloudflare_zero_trust_access_application.public["recommendation"]: Destruction complete after 1s
+kubernetes_network_policy_v1.private_origins["cart-sre-bench-lane-02"]: Destroying... [id=sre-bench-lane-02/public-origin-cart-sre-bench-lane-02]
+cloudflare_zero_trust_access_application.public["email"]: Destruction complete after 0s
+cloudflare_zero_trust_access_application.public["shipping"]: Destroying... [id=f2fc2778-96b5-4591-b9f3-0e2a39ee39ec]
+kubernetes_network_policy_v1.private_origins["quote-sre-bench-lane-02"]: Destruction complete after 0s
+cloudflare_zero_trust_access_application.public["quote"]: Destroying... [id=c1bf03c9-843b-4e98-b962-be74646a535b]
+kubernetes_network_policy_v1.private_origins["ad-sre-bench-lane-01"]: Destruction complete after 0s
+cloudflare_zero_trust_access_application.public["image-provider"]: Destruction complete after 1s
+kubernetes_network_policy_v1.private_origins["cart-sre-bench-lane-02"]: Destruction complete after 0s
+cloudflare_zero_trust_access_application.public["product-catalog"]: Destruction complete after 1s
+cloudflare_zero_trust_access_application.public["demo"]: Destruction complete after 2s
+cloudflare_zero_trust_access_application.public["checkout"]: Destruction complete after 1s
+cloudflare_zero_trust_access_application.public["payment"]: Destruction complete after 1s
+cloudflare_zero_trust_access_application.public["currency"]: Destruction complete after 1s
+cloudflare_zero_trust_access_application.public["quote"]: Destruction complete after 1s
+cloudflare_zero_trust_access_application.public["shipping"]: Destruction complete after 1s
+
+Error: Error in function call
+
+  on demo.tf line 44, in locals:
+  44:   demo_services = jsondecode(file("${path.module}/../demo/services.json"))
+    ├────────────────
+    │ while calling file(path)
+    │ path.module is "."
+
+Call to function "file" failed: function returned an inconsistent result.

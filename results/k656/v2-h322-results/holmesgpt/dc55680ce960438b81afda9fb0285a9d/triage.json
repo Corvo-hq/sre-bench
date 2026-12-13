@@ -1,0 +1,15 @@
+{
+  "native_exit": {
+    "event": "die",
+    "time_utc": "2026-12-07T08:31:07+00:00",
+    "exit_code": 1,
+    "source": "Operator observed the local Docker events read before rotation."
+  },
+  "model_reservations": 3,
+  "equivalent_inputs_settled": 67418,
+  "output_tokens_settled": 1172,
+  "known_cost_usd_micros": 110760,
+  "journaled_policy_rejections": 0,
+  "budget_exhausted_at": null,
+  "exit_reason": null
+}

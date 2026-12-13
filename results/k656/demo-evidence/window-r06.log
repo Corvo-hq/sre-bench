@@ -1,0 +1,17 @@
+phase=preflight run=30475a5d83c1439db4a261b235f2d324
+22:52:24 phase=preparing
+22:52:49 phase=warmup
+22:56:19 phase=cleaning
+22:56:28 phase=failed
+22:56:28 completed=failed
+phase=preflight run=f9bdebbdece54c6c9fdeb885ac792d27
+22:58:08 phase=preparing
+22:58:38 phase=warmup
+23:00:48 phase=baseline
+23:11:49 phase=qualifying
+23:12:59 phase=active
+23:13:39 phase=restoring
+23:13:44 phase=recovering
+23:21:04 phase=cleaning
+23:21:13 phase=healthy
+23:21:13 completed=healthy

@@ -1,0 +1,10 @@
+{"run": "d83f56fc925147328bde4b8821935953", "lane": "lane-02", "mechanism": "K31", "stage": "reset_generation", "kafka_topic": "k656-pilot-d83f56fc925147328bde4b8821935953", "previous": {"accounting": "orders", "checkout": "orders"}}
+{"run": "d83f56fc925147328bde4b8821935953", "lane": "lane-02", "mechanism": "K31", "stage": "reset", "checks": ["database", "dns_tls", "kafka", "manifest", "mocks", "payment_namespace", "pg_hba", "probe_namespace", "service_connectivity", "valkey", "workspace"], "traffic": "checkout-retry-burst"}
+{"run": "d83f56fc925147328bde4b8821935953", "lane": "lane-02", "mechanism": "K31", "stage": "warmup_started", "start": 1796634833.1751091}
+{"run": "d83f56fc925147328bde4b8821935953", "lane": "lane-02", "mechanism": "K31", "stage": "warmup", "confirmed_at": 1796634915}
+{"run": "d83f56fc925147328bde4b8821935953", "lane": "lane-02", "mechanism": "K31", "stage": "baseline_started", "start": 1796634959.5612357}
+{"run": "d83f56fc925147328bde4b8821935953", "lane": "lane-02", "mechanism": "K31", "stage": "failed", "failed_stage": "baseline", "reason": "Independent verifier did not confirm the required window"}
+{"run": "d83f56fc925147328bde4b8821935953", "lane": "lane-02", "mechanism": "K31", "stage": "post_cleanup_health", "source": "pilot-runner", "confirmed_at": 1796636490, "seconds": 300}
+{"run": "d83f56fc925147328bde4b8821935953", "lane": "lane-02", "mechanism": "K31", "stage": "cleanup", "source": "pilot-runner"}
+{"run": "d83f56fc925147328bde4b8821935953", "lane": "lane-02", "mechanism": "K31", "stage": "pilot_lease_released", "source": "pilot-runner"}
+exit=1

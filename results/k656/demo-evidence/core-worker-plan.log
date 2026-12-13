@@ -1,0 +1,108 @@
+terraform_data.signoz_admin[0]: Refreshing state... [id=dd66fd45-5de0-11ab-b173-5d7f3743beb3]
+cloudflare_zero_trust_tunnel_cloudflared.public: Refreshing state... [id=69714b06-60b1-4b1c-9f3b-03f123615213]
+kubernetes_namespace_v1.public: Refreshing state... [id=sre-bench-public]
+cloudflare_zero_trust_access_policy.employees: Refreshing state... [id=2d093263-86f1-46d1-8128-0892877457d5]
+kubernetes_network_policy_v1.default_deny: Refreshing state... [id=sre-bench-public/public-default-deny]
+kubernetes_network_policy_v1.demo_ingress[0]: Refreshing state... [id=sre-bench-public/demo-console-ingress]
+kubernetes_service_v1.demo[0]: Refreshing state... [id=sre-bench-public/demo-console]
+kubernetes_network_policy_v1.proxy_ingress[0]: Refreshing state... [id=sre-bench-public/public-proxy-ingress]
+kubernetes_service_v1.proxy[0]: Refreshing state... [id=sre-bench-public/public-proxy]
+kubernetes_network_policy_v1.outbound["demo"]: Refreshing state... [id=sre-bench-public/public-demo-egress]
+kubernetes_network_policy_v1.outbound["connector"]: Refreshing state... [id=sre-bench-public/public-connector-egress]
+kubernetes_config_map_v1.proxy[0]: Refreshing state... [id=sre-bench-public/public-proxy]
+kubernetes_network_policy_v1.outbound["proxy"]: Refreshing state... [id=sre-bench-public/public-proxy-egress]
+kubernetes_network_policy_v1.private_origins["demo-prometheus"]: Refreshing state... [id=sre-bench-observability/public-origin-demo-prometheus]
+kubernetes_network_policy_v1.private_origins["prometheus"]: Refreshing state... [id=sre-bench-observability/public-origin-prometheus]
+kubernetes_network_policy_v1.private_origins["sre-bench-lane-01"]: Refreshing state... [id=sre-bench-lane-01/public-origin-sre-bench-lane-01]
+kubernetes_network_policy_v1.private_origins["sre-bench-lane-02"]: Refreshing state... [id=sre-bench-lane-02/public-origin-sre-bench-lane-02]
+kubernetes_network_policy_v1.private_origins["signoz"]: Refreshing state... [id=sre-bench-observability/public-origin-signoz]
+kubernetes_deployment_v1.proxy[0]: Refreshing state... [id=sre-bench-public/public-proxy]
+cloudflare_zero_trust_access_application.public["checkout"]: Refreshing state... [id=ecf5b8c9-e368-417b-9e44-79ea97287e4d]
+cloudflare_zero_trust_access_application.public["currency"]: Refreshing state... [id=2e3efcca-fb9b-4121-9c96-88e609a9329f]
+cloudflare_zero_trust_access_application.public["quote"]: Refreshing state... [id=c1bf03c9-843b-4e98-b962-be74646a535b]
+cloudflare_zero_trust_access_application.public["payment"]: Refreshing state... [id=9cfdab49-0b5e-482d-bd46-87cbfac2c2c8]
+cloudflare_zero_trust_access_application.public["email"]: Refreshing state... [id=b55907b1-f3ec-449a-a121-dd8e53ebca28]
+cloudflare_zero_trust_access_application.public["signoz"]: Refreshing state... [id=bd8c7f36-87fc-4cc4-b88c-f4386eab3b33]
+cloudflare_zero_trust_access_application.public["shipping"]: Refreshing state... [id=f2fc2778-96b5-4591-b9f3-0e2a39ee39ec]
+cloudflare_zero_trust_access_application.public["recommendation"]: Refreshing state... [id=7916f501-3b5b-4f56-80d1-e7768d9a13de]
+cloudflare_zero_trust_access_application.public["cases"]: Refreshing state... [id=947b9c6a-4e68-4890-915d-2ba58a528254]
+cloudflare_zero_trust_access_application.public["shop_2"]: Refreshing state... [id=ecd1fe03-9fd9-4f7b-97d4-1363c37e1f1c]
+cloudflare_zero_trust_access_application.public["cart"]: Refreshing state... [id=6b1fe3c4-cf8e-40f9-8b09-9d968b2bdd8d]
+cloudflare_zero_trust_access_application.public["product-catalog"]: Refreshing state... [id=e694c82a-7390-45ce-9969-e1c1a94c4ef6]
+cloudflare_zero_trust_access_application.public["prometheus"]: Refreshing state... [id=c21f71ad-f5a3-4507-a291-428f04295f43]
+cloudflare_zero_trust_access_application.public["shop_1"]: Refreshing state... [id=1cb5e765-98ce-4316-9b4c-b2135b20bd6b]
+cloudflare_zero_trust_access_application.public["image-provider"]: Refreshing state... [id=637fb58f-79c2-41b0-87a8-5e4562972dd8]
+cloudflare_zero_trust_access_application.public["demo"]: Refreshing state... [id=2e40f743-0c47-47bf-a960-1eef2f285769]
+cloudflare_zero_trust_access_application.public["ad"]: Refreshing state... [id=7de08f99-b53e-493c-9994-a22e26ec0059]
+cloudflare_zero_trust_tunnel_cloudflared_config.public: Refreshing state... [id=69714b06-60b1-4b1c-9f3b-03f123615213]
+kubernetes_deployment_v1.demo[0]: Refreshing state... [id=sre-bench-public/demo-console]
+kubernetes_deployment_v1.connector[0]: Refreshing state... [id=sre-bench-public/cloudflared]
+cloudflare_dns_record.public["shop_1"]: Refreshing state... [id=731d9493ea9621bc019ca00df9718227]
+cloudflare_dns_record.public["signoz"]: Refreshing state... [id=51e5980f16df7d81e828c72553c862d4]
+cloudflare_dns_record.public["cases"]: Refreshing state... [id=c92f827128373fa01a373b4b0cf25816]
+cloudflare_dns_record.public["shop_2"]: Refreshing state... [id=be62f91a6b1bc7dc8962313d4fcd491e]
+cloudflare_dns_record.public["prometheus"]: Refreshing state... [id=783632acea67163e5f423de123e1f54c]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place
+
+Terraform will perform the following actions:
+
+  # kubernetes_deployment_v1.demo[0] will be updated in-place
+  ~ resource "kubernetes_deployment_v1" "demo" {
+        id               = "sre-bench-public/demo-console"
+        # (1 unchanged attribute hidden)
+
+      ~ spec {
+            # (5 unchanged attributes hidden)
+
+          ~ template {
+              ~ spec {
+                    # (18 unchanged attributes hidden)
+
+                  ~ container {
+                      ~ image                      = "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/demo-console@sha256:5c6aebf1c29e18e366990cd635a92fc5142b0b4eb265e009e9c92498519448e4" -> "asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/demo-console@sha256:24c42388747751c820b6d03fadcf400220c0fe226d239cba965b0099e5ee695b"
+                        name                       = "console"
+                        # (9 unchanged attributes hidden)
+
+                      + volume_mount {
+                          + mount_path        = "/bridge"
+                          + mount_propagation = "None"
+                          + name              = "bridge"
+                          + read_only         = true
+                        }
+
+                        # (8 unchanged blocks hidden)
+                    }
+
+                  + volume {
+                      + name = "bridge"
+
+                      + secret {
+                          + default_mode = "0644"
+                          + optional     = true
+                          + secret_name  = "demo-bridge"
+                        }
+                    }
+
+                    # (3 unchanged blocks hidden)
+                }
+
+                # (1 unchanged block hidden)
+            }
+
+            # (2 unchanged blocks hidden)
+        }
+
+        # (1 unchanged block hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: /home/[redacted]/.cache/corvo-srebench/demo-core.tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "/home/[redacted]/.cache/corvo-srebench/demo-core.tfplan"

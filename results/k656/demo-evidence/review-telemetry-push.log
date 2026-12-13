@@ -1,0 +1,38 @@
+The push refers to repository [asia-east1-docker.pkg.dev/corvo-qa/sre-bench-k656/demo-console]
+d24e45344b41: Waiting
+ee91735c73c4: Waiting
+2d35ebdb57d9: Waiting
+44136fa355b3: Waiting
+d24e45344b41: Waiting
+ee91735c73c4: Waiting
+2d35ebdb57d9: Waiting
+44136fa355b3: Waiting
+44136fa355b3: Waiting
+d24e45344b41: Waiting
+ee91735c73c4: Waiting
+2d35ebdb57d9: Waiting
+2d35ebdb57d9: Waiting
+44136fa355b3: Waiting
+d24e45344b41: Waiting
+ee91735c73c4: Waiting
+d24e45344b41: Layer already exists
+ee91735c73c4: Waiting
+2d35ebdb57d9: Waiting
+44136fa355b3: Waiting
+0c1a564c7d4a: Waiting
+10b75fa71666: Waiting
+2d35ebdb57d9: Layer already exists
+0c1a564c7d4a: Layer already exists
+80cfa101ad35: Layer already exists
+4d335853a31a: Waiting
+f4c439d27d9a: Waiting
+6f6fa290b4c7: Layer already exists
+44136fa355b3: Already exists
+eaf2d44aa812: Layer already exists
+8a9a294e042b: Waiting
+4d335853a31a: Layer already exists
+ee91735c73c4: Pushed
+8a9a294e042b: Pushed
+10b75fa71666: Pushed
+f4c439d27d9a: Pushed
+opus-telemetry-20261205: digest: sha256:9f92a148f91cf4e3addd174a82aa0d03d3fc31318da3817da3962ca3c0a1a3f8 size: 856

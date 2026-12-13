@@ -1,0 +1,12 @@
+{
+  "pricing_at": "2026-12-07T07:58:25Z",
+  "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "model": "claude-sonnet-4-6",
+  "usd_per_million": {
+    "input": 3,
+    "output": 15,
+    "cache_read": 0.3,
+    "cache_write_5m": 3.75,
+    "cache_write_1h": 6
+  }
+}

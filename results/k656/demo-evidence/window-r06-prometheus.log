@@ -1,0 +1,4 @@
+lane-01 {"catalog_series": "205", "p95_seconds": "0.00475", "rpc_per_second": null}
+lane-02 {"catalog_series": "336", "p95_seconds": "0.06075845665961944", "rpc_per_second": null}
+lane-01 {"catalog_series": "205", "p95_seconds": "0.004749999999999999", "rpc_per_second": null}
+lane-02 {"catalog_series": "336", "p95_seconds": "0.0586040145985402", "rpc_per_second": null}
